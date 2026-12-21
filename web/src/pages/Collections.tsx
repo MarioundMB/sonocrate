@@ -1,11 +1,12 @@
 import { Heart, MoreHorizontal, Shuffle, Trash2 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlbumCard, Cover, Empty, ErrorNote, Grid, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
+import { AlbumCard, Empty, ErrorNote, Grid, Loading, PlayButton, Record, Shelf, StarButton } from '../components/bits'
+import { StickyHead } from '../components/StickyHead'
 import { TrackList } from '../components/TrackList'
 import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
 import { useCoverColor } from '../lib/color'
-import { player } from '../lib/player'
+import { player, usePlayer } from '../lib/player'
 import { queryClient, useAlbum, useAlbums, useArtist, useMe, usePlaylist, useStarred } from '../lib/queries'
 import { openMenu, toast, toastError, useUi } from '../lib/ui'
 
@@ -19,6 +20,12 @@ function Hero({ kind, title, art, color, children }: { kind: string; title: stri
       <div><span className="kind">{kind}</span><h1 className={size}>{title}</h1><p>{children}</p></div>
     </header>
   )
+}
+
+/** Die Platte rutscht aus der Hülle, sobald genau diese Seite läuft. */
+function Art({ id, source }: { id?: string; source: string }) {
+  const on = usePlayer((s) => s.playing && s.source === source)
+  return <Record id={id} on={on} />
 }
 
 function Actions({ songs, source, children }: { songs: Song[]; source: string; children?: ReactNode }) {
@@ -38,12 +45,13 @@ export function AlbumPage() {
   const more = (useArtist(album?.artistId ?? '').data?.album ?? []).filter((a) => a.id !== id)
   const color = useCoverColor(coverUrl(album?.coverArt, 96))
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
-  if (isPending) return <Loading />
+  if (isPending) return <Loading as="hero" />
   const songs = album.song ?? []
   const source = `/album/${id}`
   return (
     <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
-      <Hero kind="Album" title={album.name} color={color} art={<Cover id={album.coverArt} size={640} />}>
+      <StickyHead title={album.name}><PlayButton source={source} load={() => songs} size={20} /></StickyHead>
+      <Hero kind="Album" title={album.name} color={color} art={<Art id={album.coverArt} source={source} />}>
         {album.artistId ? <Link to={`/artist/${album.artistId}`}>{album.artist}</Link> : <b>{album.artist}</b>}
         {album.year ? ` · ${album.year}` : ''} · {songCount(songs.length)}, {fmtTotal(total(songs))}
       </Hero>
@@ -61,7 +69,7 @@ export function PlaylistPage() {
   const { data: list, isPending, error, refetch } = usePlaylist(id)
   const color = useCoverColor(coverUrl(list?.coverArt, 96))
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
-  if (isPending) return <Loading />
+  if (isPending) return <Loading as="hero" />
   const songs = list.entry ?? []
   const source = `/playlist/${id}`
   const own = list.owner === me?.username
@@ -76,7 +84,8 @@ export function PlaylistPage() {
   }
   return (
     <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
-      <Hero kind="Playlist" title={list.name} color={color} art={<Cover id={list.coverArt} size={640} />}>
+      <StickyHead title={list.name}><PlayButton source={source} load={() => songs} size={20} /></StickyHead>
+      <Hero kind="Playlist" title={list.name} color={color} art={<Art id={list.coverArt} source={source} />}>
         {list.comment && <span className="comment">{list.comment}</span>}
         <b>{list.owner}</b> · {songCount(songs.length)}, {fmtTotal(total(songs))}
       </Hero>
@@ -95,7 +104,7 @@ export function LikedPage() {
   const stars = useUi((s) => s.stars)
   const me = useMe().data
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
-  if (isPending) return <Loading />
+  if (isPending) return <Loading as="hero" />
   const songs = data.song.filter((s) => stars[s.id] !== false)
   const color = 'rgb(134 72 20)'
   return (
@@ -116,7 +125,7 @@ export function GenrePage() {
   return (
     <div className="page">
       <h1 className="page-title">{name}</h1>
-      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading /> : <Grid>{data.map((a) => <AlbumCard key={a.id} album={a} />)}</Grid>}
+      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="cards" /> : <Grid>{data.map((a) => <AlbumCard key={a.id} album={a} />)}</Grid>}
     </div>
   )
 }

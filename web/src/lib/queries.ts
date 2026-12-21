@@ -25,8 +25,19 @@ export const useAlbums = (type: AlbumListType, size = 20, extra: Record<string, 
   })
 export const fetchAlbum = async (id: string) => (await nd<{ album: Album }>('getAlbum', { id })).album
 export const useAlbum = (id: string) => useQuery({ queryKey: ['album', id], queryFn: () => fetchAlbum(id) })
+const fetchArtist = async (id: string) => (await nd<{ artist: Artist }>('getArtist', { id })).artist
 export const useArtist = (id: string) =>
-  useQuery({ queryKey: ['artist', id], enabled: !!id, queryFn: async () => (await nd<{ artist: Artist }>('getArtist', { id })).artist })
+  useQuery({ queryKey: ['artist', id], enabled: !!id, queryFn: () => fetchArtist(id) })
+/** Holt die Daten einer Detailseite vorab, wartet aber höchstens kurz. */
+export function prefetchPage(path: string): Promise<unknown> {
+  const [, kind, id] = path.split('/')
+  if (!id) return Promise.resolve()
+  const load = kind === 'album' ? queryClient.prefetchQuery({ queryKey: ['album', id], queryFn: () => fetchAlbum(id) })
+    : kind === 'playlist' ? queryClient.prefetchQuery({ queryKey: ['playlist', id], queryFn: () => fetchPlaylist(id) })
+    : kind === 'artist' ? queryClient.prefetchQuery({ queryKey: ['artist', id], queryFn: () => fetchArtist(id) })
+    : Promise.resolve()
+  return Promise.race([load, new Promise((r) => setTimeout(r, 350))])
+}
 export const useArtists = () =>
   useQuery({
     queryKey: ['artists'],
@@ -56,8 +67,8 @@ export const usePlaylists = () =>
     queryKey: ['playlists'],
     queryFn: async () => (await nd<{ playlists: { playlist?: Playlist[] } }>('getPlaylists')).playlists.playlist ?? [],
   })
-export const usePlaylist = (id: string) =>
-  useQuery({ queryKey: ['playlist', id], queryFn: async () => (await nd<{ playlist: Playlist }>('getPlaylist', { id })).playlist })
+const fetchPlaylist = async (id: string) => (await nd<{ playlist: Playlist }>('getPlaylist', { id })).playlist
+export const usePlaylist = (id: string) => useQuery({ queryKey: ['playlist', id], queryFn: () => fetchPlaylist(id) })
 export const useGenres = () =>
   useQuery({
     queryKey: ['genres'], staleTime: Infinity,

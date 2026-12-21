@@ -1,46 +1,68 @@
-import { ChevronDown, ListMusic, MicVocal, MoreHorizontal } from 'lucide-react'
-import { useEffect, useState, type CSSProperties } from 'react'
+import { ChevronDown, ListMusic, MicVocal, Moon, MoreHorizontal, SlidersHorizontal } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import { coverUrl } from '../lib/api'
 import { useCoverColor } from '../lib/color'
-import { useCurrent } from '../lib/player'
+import { morph, useBeat, useSwipe } from '../lib/motion'
+import { player, useCurrent, usePlayer } from '../lib/player'
 import { openMenu, useUi } from '../lib/ui'
-import { Cover, StarButton } from './bits'
+import { Marquee, Record, StarButton } from './bits'
 import { Lyrics, Queue } from './Panel'
 import { Controls, Progress } from './PlayerBar'
+import { SleepTimer } from './Sound'
 import { ArtistLink } from './TrackList'
 
-/** Bildschirmfüllender Player auf dem Handy. */
+type View = 'cover' | 'queue' | 'lyrics' | 'sleep'
+
+/** Bildschirmfüllender Player. Nach unten wischen schließt, zur Seite wechselt den Song. */
 export function NowPlaying() {
   const song = useCurrent()
-  const [view, setView] = useState<'cover' | 'queue' | 'lyrics'>('cover')
+  const { playing, direction, sleep, fading } = usePlayer()
+  const [view, setView] = useState<View>('cover')
   const color = useCoverColor(coverUrl(song?.coverArt, 96))
-  const close = () => useUi.setState({ fullscreen: false })
+  const box = useRef<HTMLDivElement>(null)
+  useBeat(box)
+  const close = () => {
+    const target = innerWidth > 760 ? '.player-cover .cover' : '.mini .cover'
+    morph(box.current?.querySelector('.record > .cover'), () => useUi.setState({ fullscreen: false }), target)
+  }
+  const swipe = useSwipe({ left: player.next, right: player.prev, down: close })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !useUi.getState().menu && close()
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [])
   if (!song) return null
-  const flip = (v: 'queue' | 'lyrics') => setView(view === v ? 'cover' : v)
+  const flip = (v: View) => setView(view === v ? 'cover' : v)
+  const tab = (v: View, label: string, icon: React.ReactNode, lit = view === v) => (
+    <button className={`icon-btn ${lit ? 'on' : ''}`} aria-pressed={view === v} aria-label={label} onClick={() => flip(v)}>{icon}</button>
+  )
   return (
-    <div className="now" role="dialog" aria-modal="true" aria-label="Player" style={{ '--tint': color } as CSSProperties}>
+    <div ref={box} className={`now ${playing ? 'is-playing' : ''}`} role="dialog" aria-modal="true" aria-label="Player" style={{ '--tint': color } as CSSProperties}>
+      <div className="aura" aria-hidden="true"><i /><i /><i /></div>
       <header>
         <button className="icon-btn" aria-label="Player schließen" onClick={close}><ChevronDown size={28} /></button>
-        <span>{song.album}</span>
+        <span>{fading ? 'Überblendung' : song.album}</span>
         <button className="icon-btn" aria-label="Mehr" onClick={(e) => openMenu(e, [song])}><MoreHorizontal size={24} /></button>
       </header>
-      <div className="now-body">
-        {view === 'cover' ? <Cover id={song.coverArt} size={640} /> : view === 'queue' ? <Queue /> : <Lyrics />}
+      <div className="now-body" key={view}>
+        {view === 'cover' ? (
+          <div className="now-art" {...swipe}>
+            <span key={song.id} className={direction > 0 ? 'from-right' : 'from-left'}><Record id={song.coverArt} on={playing} /></span>
+          </div>
+        ) : view === 'queue' ? <Queue /> : view === 'lyrics' ? <Lyrics /> : <div className="now-sleep"><h2>Sleep-Timer</h2><SleepTimer /></div>}
       </div>
       <div className="now-song">
-        <span className="text"><b>{song.title}</b><ArtistLink song={song} /></span>
+        <span className="text"><Marquee text={song.title} /><ArtistLink song={song} /></span>
         <StarButton kind="song" id={song.id} starred={song.starred} size={26} />
       </div>
       <Progress />
       <Controls big />
       <footer>
-        <button className={`icon-btn ${view === 'lyrics' ? 'on' : ''}`} aria-pressed={view === 'lyrics'} aria-label="Songtext" onClick={() => flip('lyrics')}><MicVocal size={22} /></button>
-        <button className={`icon-btn ${view === 'queue' ? 'on' : ''}`} aria-pressed={view === 'queue'} aria-label="Warteschlange" onClick={() => flip('queue')}><ListMusic size={22} /></button>
+        {tab('lyrics', 'Songtext', <MicVocal size={22} />)}
+        {tab('sleep', 'Sleep-Timer', <Moon size={22} />, view === 'sleep' || sleep !== null)}
+        <Link className="icon-btn" to="/einstellungen" aria-label="Klang und Equalizer" onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
+        {tab('queue', 'Warteschlange', <ListMusic size={22} />)}
       </footer>
     </div>
   )

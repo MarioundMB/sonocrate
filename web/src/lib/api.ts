@@ -2,6 +2,7 @@ export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
   track?: number; discNumber?: number; duration: number; coverArt?: string; starred?: string
   suffix?: string; bitRate?: number
+  replayGain?: { trackGain?: number; trackPeak?: number }
 }
 export interface Album {
   id: string; name: string; artist: string; artistId?: string; year?: number; coverArt?: string

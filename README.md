@@ -4,9 +4,12 @@ Musik-App für den Browser und das Handy (PWA). Sie spielt die Bibliothek aus **
 
 - Aufbau wie bei Spotify: Bibliothek links, Inhalt in der Mitte, Player unten. Auf dem Handy mit Leiste unten, Mini-Player und Vollbild-Player
 - Start, Suche, Alben, Künstler, Playlists, Lieblingssongs, Genres, Warteschlange, mitlaufende Songtexte
+- Klang: Überblenden bis 12 Sekunden, Equalizer mit 13 Voreinstellungen, Lautstärke angleichen, Mono, Sleep-Timer, Autoplay, Song-Radio
 - Bedienung über Sperrbildschirm und Medientasten, Scrobbling über Navidrome
 - Anmeldung mit dem Navidrome-Konto. Der Lidarr-Key bleibt auf dem Server
 - Anfragen direkt aus der Suche. Admins schicken sofort ab, alle anderen brauchen eine Freigabe
+
+Wohin die Reise geht: [ein eigener Musikserver ohne Navidrome, mit Apps](docs/VISION.md).
 
 ## Auf dem Server starten
 

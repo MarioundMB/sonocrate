@@ -55,7 +55,7 @@ ARTISTS.forEach(([name, genre, list], ai) => {
       songs.push({
         id: `so-${ai + 1}-${bi + 1}-${ti + 1}`, title: t, album: title, albumId: id, artist: name, artistId,
         track: ti + 1, year, genre, coverArt: id, duration: DURATION, suffix: 'flac', contentType: 'audio/flac',
-        bitRate: 912, playCount: (ti * 7 + ai * 3) % 40,
+        bitRate: 912, replayGain: { trackGain: -9 + ((ti * 5 + ai) % 10), trackPeak: 0.6 }, playCount: (ti * 7 + ai * 3) % 40,
       }),
     )
   })
@@ -94,7 +94,7 @@ function wav(id: string): Buffer {
   buf.write('data', 36); buf.writeUInt32LE(n * 2, 40)
   for (let i = 0; i < n; i++) {
     const t = i / rate
-    const env = Math.min(1, t, DURATION - t) * (0.6 + 0.4 * Math.sin(t * 1.3))
+    const env = Math.min(1, t * 4, (DURATION - t) * 4)
     const v = Math.sin(6.283 * root * t) + 0.6 * Math.sin(6.283 * root * 1.26 * t) + 0.5 * Math.sin(6.283 * root * 1.5 * t)
     buf.writeInt16LE(Math.round(v * env * 4000), 44 + i * 2)
   }

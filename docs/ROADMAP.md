@@ -1,6 +1,6 @@
 # Roadmap
 
-Reihenfolge ist ein Vorschlag. Jeder Schritt ist einzeln machbar und endet mit grünen Tests.
+Das große Ziel, ein eigener Server ohne Navidrome samt Apps, steht in [VISION.md](VISION.md). Hier stehen die kleineren Schritte. Reihenfolge ist ein Vorschlag. Jeder Schritt ist einzeln machbar und endet mit grünen Tests.
 
 ## 1. Gegen die echten Dienste prüfen
 
@@ -16,10 +16,14 @@ Bisher lief alles nur gegen `mocks/`. Mit ausgefüllter `.env` durchgehen:
 
 ## 2. Player
 
-- [ ] Nahtlose Übergänge: nächsten Song in einem zweiten Audio-Element vorladen
-- [ ] ReplayGain (Werte stehen in der OpenSubsonic-Antwort)
-- [ ] Autoplay: am Ende der Warteschlange ähnliche Songs anhängen (`getSimilarSongs2`)
-- [ ] Warteschlange per Ziehen sortieren
+- [x] Überblenden bis 12 Sekunden, sonst Wechsel ohne Pause
+- [x] Equalizer mit 6 Bändern und Voreinstellungen, Mono, Lautstärke-Angleichung (ReplayGain)
+- [x] Autoplay, Song-Radio, Sleep-Timer, private Sitzung
+- [x] Warteschlange per Ziehen sortieren
+- [ ] Auf iPhone und Android mit gesperrtem Bildschirm prüfen, mit und ohne Klangkette
+- [ ] Automix: Tempo und Tonart erkennen und Übergänge anpassen
+- [ ] Auf anderen Geräten weiterhören und fernsteuern (wie Spotify Connect)
+- [ ] Gemeinsam hören
 - [ ] Warteschlange zwischen Geräten übernehmen (`savePlayQueue`, `getPlayQueue`)
 
 ## 3. Bibliothek

@@ -1,16 +1,17 @@
-import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { player, usePlayer } from '../lib/player'
+import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
 import { endSession } from '../lib/session'
-import { Cover, Logo } from './bits'
+import { Cover, Logo, useOpen } from './bits'
 
 const usePending = () => {
   const me = useMe().data
   const items = useRequests(!!me?.lidarr && me.isAdmin).data?.items ?? []
-  return items.filter((r) => r.status === 'pending').length
+  // Die Liste kann von der Anfragen-Seite im Speicher liegen. Die Zahl ist trotzdem nur für Admins.
+  return me?.isAdmin ? items.filter((r) => r.status === 'pending').length : 0
 }
 
 export function SearchField({ autoFocus }: { autoFocus?: boolean }) {
@@ -52,7 +53,7 @@ export function TopBar() {
         <SearchField />
       </div>
       <div className="topbar-end">
-        {me?.lidarr && <NavLink to="/anfragen" className="pill"><Inbox size={16} />Anfragen{pending > 0 && <i className="badge">{pending}</i>}</NavLink>}
+        {me?.lidarr && <NavLink to="/anfragen" className="pill"><Inbox size={16} />Anfragen{pending > 0 && <i key={pending} className="badge">{pending}</i>}</NavLink>}
         <AccountMenu />
       </div>
     </header>
@@ -61,7 +62,6 @@ export function TopBar() {
 
 export function AccountMenu() {
   const me = useMe().data
-  const bitRate = usePlayer((s) => s.bitRate)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -80,13 +80,7 @@ export function AccountMenu() {
       {open && (
         <div className="menu account-menu">
           <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
-          <label>Tonqualität
-            <select value={bitRate} onChange={(e) => player.setBitRate(Number(e.target.value))}>
-              <option value={0}>Original</option><option value={320}>320 kbit/s</option>
-              <option value={192}>192 kbit/s</option><option value={128}>128 kbit/s (mobil)</option>
-            </select>
-          </label>
-          <hr />
+          <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
           <button onClick={async () => {
             await api.post('/api/logout').catch(() => {})
             endSession()
@@ -106,6 +100,7 @@ export function LibraryList() {
   const albums = useAlbums('alphabeticalByName', 500).data ?? []
   const artists = useArtists().data ?? []
   const source = usePlayer((s) => s.source)
+  const open = useOpen()
   const rows = {
     playlists: playlists.map((p) => ({ to: `/playlist/${p.id}`, title: p.name, sub: `Playlist · ${p.owner}`, cover: p.coverArt })),
     alben: albums.map((a) => ({ to: `/album/${a.id}`, title: a.name, sub: `Album · ${a.artist}`, cover: a.coverArt })),
@@ -118,7 +113,7 @@ export function LibraryList() {
           <button key={f} className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>{LABEL[f]}</button>
         ))}
       </div>
-      <nav className="lib-list" aria-label="Bibliothek">
+      <nav key={filter} className="lib-list" aria-label="Bibliothek">
         {filter === 'playlists' && (
           <NavLink to="/lieblingssongs" className="lib-row">
             <span className="cover liked"><Heart fill="currentColor" /></span>
@@ -126,7 +121,7 @@ export function LibraryList() {
           </NavLink>
         )}
         {rows.map((r) => (
-          <NavLink key={r.to} to={r.to} className="lib-row">
+          <NavLink key={r.to} to={r.to} className="lib-row" onClick={(e) => open(e, r.to, r.cover)}>
             <Cover id={r.cover} size={96} round={filter === 'künstler'} />
             <span><b className={source === r.to ? 'hot' : ''}>{r.title}</b><small>{r.sub}</small></span>
           </NavLink>
@@ -151,7 +146,7 @@ export function MobileNav() {
       <NavLink to="/" end><House />Start</NavLink>
       <NavLink to="/suche"><Search />Suche</NavLink>
       <NavLink to="/bibliothek"><Library />Bibliothek</NavLink>
-      {me?.lidarr && <NavLink to="/anfragen"><Inbox />Anfragen{pending > 0 && <i className="badge">{pending}</i>}</NavLink>}
+      {me?.lidarr && <NavLink to="/anfragen"><Inbox />Anfragen{pending > 0 && <i key={pending} className="badge">{pending}</i>}</NavLink>}
     </nav>
   )
 }

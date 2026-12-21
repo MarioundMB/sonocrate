@@ -1,12 +1,16 @@
-import { ListMusic, MicVocal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { ListMusic, Maximize2, MicVocal, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useRef, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { coverUrl, fmtTime } from '../lib/api'
 import { useCoverColor } from '../lib/color'
+import { morph, useSwipe } from '../lib/motion'
 import { player, useCurrent, usePlayer } from '../lib/player'
 import { togglePanel, useUi } from '../lib/ui'
-import { Cover, Slider, StarButton } from './bits'
+import { Cover, Marquee, PlayIcon, Slider, StarButton } from './bits'
 import { ArtistLink } from './TrackList'
+
+export const openNowPlaying = (from: Element | null) =>
+  morph(from, () => useUi.setState({ fullscreen: true }), '.now .record > .cover')
 
 export function Controls({ big }: { big?: boolean }) {
   const { playing, shuffle, repeat } = usePlayer()
@@ -14,14 +18,12 @@ export function Controls({ big }: { big?: boolean }) {
   const s = big ? 30 : 20
   return (
     <div className={`controls ${big ? 'big' : ''}`}>
-      <button className={`icon-btn ${shuffle ? 'on' : ''}`} aria-pressed={shuffle} aria-label="Zufällige Reihenfolge" onClick={player.toggleShuffle}><Shuffle size={big ? 22 : 18} /></button>
-      <button className="icon-btn" aria-label="Zurück" disabled={none} onClick={player.prev}><SkipBack size={s} fill="currentColor" /></button>
-      <button className="main-play" aria-label={playing ? 'Pause' : 'Abspielen'} disabled={none} onClick={player.toggle}>
-        {playing ? <Pause size={s} fill="currentColor" /> : <Play size={s} fill="currentColor" className="nudge" />}
-      </button>
-      <button className="icon-btn" aria-label="Weiter" disabled={none} onClick={player.next}><SkipForward size={s} fill="currentColor" /></button>
+      <button className={`icon-btn ${shuffle ? 'on' : ''}`} aria-pressed={shuffle} aria-label="Zufällige Reihenfolge" onClick={player.toggleShuffle}><Shuffle key={String(shuffle)} className="wiggle" size={big ? 22 : 18} /></button>
+      <button className="icon-btn skip-back" aria-label="Zurück" disabled={none} onClick={player.prev}><SkipBack size={s} fill="currentColor" /></button>
+      <button className="main-play" aria-label={playing ? 'Pause' : 'Abspielen'} disabled={none} onClick={player.toggle}><PlayIcon playing={playing} size={s} /></button>
+      <button className="icon-btn skip-next" aria-label="Weiter" disabled={none} onClick={player.next}><SkipForward size={s} fill="currentColor" /></button>
       <button className={`icon-btn ${repeat !== 'off' ? 'on' : ''}`} aria-label={`Wiederholen: ${{ off: 'aus', all: 'alle', one: 'ein Song' }[repeat]}`} onClick={player.cycleRepeat}>
-        {repeat === 'one' ? <Repeat1 size={big ? 22 : 18} /> : <Repeat size={big ? 22 : 18} />}
+        {repeat === 'one' ? <Repeat1 key={repeat} className="turn" size={big ? 22 : 18} /> : <Repeat key={repeat} className="turn" size={big ? 22 : 18} />}
       </button>
     </div>
   )
@@ -44,13 +46,17 @@ export function PlayerBar() {
   const volume = usePlayer((s) => s.volume)
   const panel = useUi((s) => s.panel)
   const before = useRef(0.8)
+  const cover = useRef<HTMLButtonElement>(null)
+  const Volume = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   return (
     <footer className="player" aria-label="Player">
       <div className="player-song">
         {song && (
           <>
-            <Link to={`/album/${song.albumId}`} aria-label={`Album ${song.album}`}><Cover id={song.coverArt} size={96} /></Link>
-            <span className="text"><b>{song.title}</b><ArtistLink song={song} /></span>
+            <button ref={cover} className="player-cover" aria-label="Vollbild öffnen" onClick={() => openNowPlaying(cover.current!.querySelector('.cover'))}>
+              <Cover key={song.id} className="flip" id={song.coverArt} size={96} /><Maximize2 size={18} />
+            </button>
+            <span className="text"><Link to={`/album/${song.albumId}`}><Marquee text={song.title} /></Link><ArtistLink song={song} /></span>
             <StarButton kind="song" id={song.id} starred={song.starred} />
           </>
         )}
@@ -59,10 +65,11 @@ export function PlayerBar() {
       <div className="player-end">
         <button className={`icon-btn ${panel === 'lyrics' ? 'on' : ''}`} aria-pressed={panel === 'lyrics'} aria-label="Songtext" onClick={() => togglePanel('lyrics')}><MicVocal size={18} /></button>
         <button className={`icon-btn ${panel === 'queue' ? 'on' : ''}`} aria-pressed={panel === 'queue'} aria-label="Warteschlange" onClick={() => togglePanel('queue')}><ListMusic size={18} /></button>
+        <NavLink to="/einstellungen" className="icon-btn" aria-label="Klang und Equalizer"><SlidersHorizontal size={18} /></NavLink>
         <button className="icon-btn" aria-label={volume ? 'Stumm schalten' : 'Ton an'} onClick={() => {
           if (volume) before.current = volume
           player.setVolume(volume ? 0 : before.current)
-        }}>{volume ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
+        }}><Volume size={18} /></button>
         <Slider value={volume} max={1} label="Lautstärke" text={`${Math.round(volume * 100)} %`} onChange={player.setVolume} />
       </div>
     </footer>
@@ -73,19 +80,23 @@ export function MiniPlayer() {
   const song = useCurrent()
   const playing = usePlayer((s) => s.playing)
   const time = usePlayer((s) => s.time)
+  const direction = usePlayer((s) => s.direction)
   const color = useCoverColor(coverUrl(song?.coverArt, 96))
+  const box = useRef<HTMLDivElement>(null)
+  const open = () => openNowPlaying(box.current!.querySelector('.cover'))
+  const swipe = useSwipe({ left: player.next, right: player.prev, up: open })
   if (!song) return null
   return (
-    <div className="mini" style={{ '--tint': color } as CSSProperties}>
-      <button className="mini-open" aria-label={`Player öffnen: ${song.title}`} onClick={() => useUi.setState({ fullscreen: true, panel: null })}>
-        <Cover id={song.coverArt} size={96} />
-        <span className="text"><b>{song.title}</b><small>{song.artist}</small></span>
+    <div className="mini" ref={box} style={{ '--tint': color } as CSSProperties}>
+      <button className="mini-open" aria-label={`Player öffnen: ${song.title}`} onClick={open} {...swipe}>
+        <span key={song.id} className={direction > 0 ? 'from-right' : 'from-left'}>
+          <Cover id={song.coverArt} size={96} />
+          <span className="text"><b>{song.title}</b><small>{song.artist}</small></span>
+        </span>
       </button>
       <StarButton kind="song" id={song.id} starred={song.starred} size={22} />
-      <button className="icon-btn" aria-label={playing ? 'Pause' : 'Abspielen'} onClick={player.toggle}>
-        {playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
-      </button>
-      <i className="mini-bar" style={{ width: `${Math.min(100, (time / (song.duration || 1)) * 100)}%` }} />
+      <button className="icon-btn" aria-label={playing ? 'Pause' : 'Abspielen'} onClick={player.toggle}><PlayIcon playing={playing} size={24} /></button>
+      <i className="mini-bar" style={{ transform: `scaleX(${Math.min(1, time / (song.duration || 1))})` }} />
     </div>
   )
 }

@@ -23,10 +23,10 @@ export function LoginPage() {
           setBusy(false)
         }
       }}>
-        <Logo size={56} />
+        <Logo size={56} intro />
         <h1>Bei Plattenkiste anmelden</h1>
         <p className="muted">Mit deinem Navidrome-Konto</p>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p key={error} className="form-error shake" role="alert">{error}</p>}
         <label>Benutzername<input name="username" autoComplete="username" autoCapitalize="none" required /></label>
         <label>Passwort<input name="password" type="password" autoComplete="current-password" required /></label>
         <button className="pill accent" disabled={busy}>{busy ? 'Moment…' : 'Anmelden'}</button>

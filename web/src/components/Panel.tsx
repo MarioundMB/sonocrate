@@ -1,5 +1,6 @@
-import { X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { GripVertical, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { calm } from '../lib/motion'
 import { player, useCurrent, usePlayer } from '../lib/player'
 import { useLyrics } from '../lib/queries'
 import { useUi } from '../lib/ui'
@@ -19,27 +20,56 @@ export function SidePanel() {
   )
 }
 
+const ROW = 60
+
 export function Queue() {
   const { queue, index } = usePlayer()
+  /** Welcher Eintrag gezogen wird und um wie viele Plätze er schon verschoben ist. */
+  const [drag, setDrag] = useState<{ at: number; y: number; dy: number } | null>(null)
   const now = queue[index]
   if (!now) return <p className="muted pad">Noch nichts in der Warteschlange.</p>
   const upcoming = queue.slice(index + 1, index + 101)
   const rest = queue.length - index - 1 - upcoming.length
-  const row = (item: typeof now, i: number, active = false) => (
-    <div className={`queue-row ${active ? 'active' : ''}`} key={item.key}>
-      <button className="queue-main" onClick={() => (active ? player.toggle() : player.jump(i))}>
-        <Cover id={item.song.coverArt} size={96} />
-        <span className="text"><b>{item.song.title}</b><small>{item.song.artist}</small></span>
-      </button>
-      {!active && <button className="icon-btn" aria-label={`${item.song.title} entfernen`} onClick={() => player.remove(item.key)}><X size={18} /></button>}
-    </div>
+  const steps = drag ? Math.max(index + 1 - drag.at, Math.min(queue.length - 1 - drag.at, Math.round(drag.dy / ROW))) : 0
+  const shift = (i: number) => {
+    if (!drag) return undefined
+    if (i === drag.at) return `translateY(${drag.dy}px) scale(1.03)`
+    if (steps > 0 && i > drag.at && i <= drag.at + steps) return `translateY(-${ROW}px)`
+    if (steps < 0 && i < drag.at && i >= drag.at + steps) return `translateY(${ROW}px)`
+  }
+  const main = (item: typeof now, i: number) => (
+    <button className="queue-main" onClick={() => (i === index ? player.toggle() : player.jump(i))}>
+      <Cover id={item.song.coverArt} size={96} />
+      <span className="text"><b>{item.song.title}</b><small>{item.song.artist}</small></span>
+    </button>
   )
   return (
     <div className="queue">
       <h3>Läuft gerade</h3>
-      {row(now, index, true)}
+      <div className="queue-row active" key={now.key}>{main(now, index)}</div>
       {upcoming.length > 0 && <h3>Als Nächstes</h3>}
-      {upcoming.map((item, i) => row(item, index + 1 + i))}
+      <div className={drag ? 'dragging' : ''}>
+        {upcoming.map((item, k) => {
+          const i = index + 1 + k
+          return (
+            <div className={`queue-row ${drag?.at === i ? 'held' : ''}`} key={item.key} style={{ transform: shift(i) }}>
+              {main(item, i)}
+              <button className="icon-btn" aria-label={`${item.song.title} entfernen`} onClick={() => player.remove(item.key)}><X size={18} /></button>
+              <button
+                className="icon-btn grip" aria-label={`${item.song.title} verschieben, Pfeiltasten hoch und runter`}
+                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag({ at: i, y: e.clientY, dy: 0 }) }}
+                onPointerMove={(e) => drag && setDrag({ ...drag, dy: e.clientY - drag.y })}
+                onPointerUp={() => { if (drag) player.move(drag.at, drag.at + steps); setDrag(null) }}
+                onPointerCancel={() => setDrag(null)}
+                onKeyDown={(e) => {
+                  const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+                  if (d) { e.preventDefault(); player.move(i, i + d) }
+                }}
+              ><GripVertical size={18} /></button>
+            </div>
+          )
+        })}
+      </div>
       {rest > 0 && <p className="muted pad">und {rest} weitere</p>}
     </div>
   )
@@ -56,7 +86,7 @@ export function Lyrics() {
   useEffect(() => {
     // Nur den eigenen Bereich scrollen, nicht die ganze Seite.
     if (active.current && box.current)
-      box.current.scrollTo({ top: active.current.offsetTop - box.current.clientHeight / 3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      box.current.scrollTo({ top: active.current.offsetTop - box.current.clientHeight / 3, behavior: calm() ? 'auto' : 'smooth' })
   }, [at])
 
   if (!song) return <p className="muted pad">Starte einen Song, um den Text zu sehen.</p>

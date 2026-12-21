@@ -1,6 +1,8 @@
 import { create } from 'zustand'
-import { coverUrl, ndWrite, streamUrl, type Song } from './api'
-import { toast } from './ui'
+import { coverUrl, nd, ndWrite, streamUrl, type Song } from './api'
+import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio'
+import { settings } from './settings'
+import { toast, toastError } from './ui'
 
 /** `key` unterscheidet denselben Song an zwei Stellen der Warteschlange. */
 export interface QueueItem { key: number; song: Song }
@@ -18,6 +20,12 @@ interface PlayerState {
   bitRate: number
   /** Woraus gerade gespielt wird, z. B. "/album/xyz" */
   source: string | null
+  /** Richtung des letzten Wechsels, für die Animation */
+  direction: 1 | -1
+  /** Läuft gerade eine Überblendung? */
+  fading: boolean
+  /** Sleep-Timer: Zeitpunkt in ms oder Ende des laufenden Songs */
+  sleep: number | 'song' | null
 }
 
 const STORAGE = 'plattenkiste.player'
@@ -34,15 +42,16 @@ function restore(): Partial<PlayerState> {
 }
 
 export const usePlayer = create<PlayerState>(() => ({
-  queue: [], index: 0, time: 0, volume: 0.8, shuffle: false, repeat: 'off', bitRate: 0, source: null,
+  queue: [], index: 0, volume: 0.8, shuffle: false, repeat: 'off', bitRate: 0, source: null,
   ...restore(),
-  playing: false,
+  playing: false, time: 0, direction: 1, fading: false, sleep: null,
 }))
 const get = usePlayer.getState
 const set = usePlayer.setState
 
 export const useCurrent = () => usePlayer((s) => s.queue[s.index]?.song)
-const current = () => get().queue[get().index]?.song
+const item = () => get().queue[get().index]
+const current = () => item()?.song
 
 function persist() {
   const { queue, index, volume, shuffle, repeat, bitRate, source } = get()
@@ -55,93 +64,224 @@ function persist() {
   } catch { /* Speicher voll oder gesperrt */ }
 }
 
-// --- Audio ----------------------------------------------------------------
+// --- Decks ------------------------------------------------------------------
 
-const audio = new Audio()
-audio.preload = 'auto'
-audio.volume = get().volume
-let loadedKey = 0
-/** Umgewandelte Streams lassen sich nicht spulen. Sie starten neu ab dieser Sekunde. */
-let offset = 0
-let activeBitRate = 0
+let active: 0 | 1 = 0
+const deck = () => decks[active]
+const idle = () => decks[active === 0 ? 1 : 0]
+let fadeTimer: ReturnType<typeof setTimeout> | undefined
 let scrobbled = false
+let announced = 0
 let errors = 0
+let extendedFor = 0
+
+function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate) {
+  d.key = q.key
+  d.bitRate = bitRate
+  d.offset = bitRate ? Math.floor(startAt) : 0
+  prepareDeck(d, q.song)
+  d.el.src = streamUrl(q.song.id, bitRate, d.offset)
+  if (!bitRate && startAt) d.el.currentTime = startAt
+}
+
+/** Beendet eine laufende Blende sofort. Nur das aktive Deck bleibt übrig. */
+function settle() {
+  clearTimeout(fadeTimer)
+  idle().el.pause()
+  if (get().fading) setFade(deck(), 1)
+  set({ fading: false })
+}
 
 function load(startAt = 0, bitRate = get().bitRate) {
-  const item = get().queue[get().index]
-  if (!item) return
-  if (item.key !== loadedKey) {
-    loadedKey = item.key
-    scrobbled = false
-  }
-  activeBitRate = bitRate
-  offset = bitRate ? Math.floor(startAt) : 0
-  audio.src = streamUrl(item.song.id, bitRate, offset)
-  if (!bitRate && startAt) audio.currentTime = startAt
+  const q = item()
+  if (!q) return
+  settle()
+  if (deck().key !== q.key) scrobbled = false
+  loadInto(deck(), q, startAt, bitRate)
   set({ time: startAt })
-  updateMediaSession(item.song)
+  updateMediaSession(q.song)
 }
 
 async function start() {
   try {
-    await audio.play()
+    await deck().el.play()
   } catch (err) {
     // Abgebrochen durch einen schnellen Songwechsel ist kein Fehler.
     if ((err as Error).name === 'NotAllowedError') set({ playing: false })
   }
 }
 
+/** Übergibt an das andere Deck, mit Blende oder ohne Pause. */
+function handOver(index: number, seconds: number) {
+  const q = get().queue[index]!
+  settle()
+  const from = deck()
+  const to = idle()
+  if (to.key !== q.key) loadInto(to, q)
+  active = active === 0 ? 1 : 0
+  scrobbled = false
+  set({ index, time: 0, direction: 1 })
+  updateMediaSession(q.song)
+  persist()
+  const fading = seconds > 0 && crossfade(from, to, seconds)
+  set({ fading })
+  if (fading) fadeTimer = setTimeout(settle, seconds * 1000 + 80)
+  to.el.play().then(() => { if (!fading) from.el.pause() }).catch((err: Error) => {
+    if (err.name !== 'NotAllowedError' || deck() !== to) return
+    // iOS gibt das zweite Deck manchmal nicht frei. Dann übernimmt das erste.
+    active = active === 0 ? 1 : 0
+    load()
+    void start()
+  })
+}
+
 function go(index: number, play = true) {
-  set({ index, time: 0 })
-  load()
-  if (play) void start()
+  const direction = index < get().index ? -1 : 1
+  const q = get().queue[index]
+  if (!q) return
+  if (play && idle().key === q.key) handOver(index, 0)
+  else {
+    set({ index, time: 0 })
+    load()
+    if (play) void start()
+    persist()
+  }
+  set({ direction })
+}
+
+const upcoming = () => {
+  const { queue, index, repeat } = get()
+  return index + 1 < queue.length ? index + 1 : repeat === 'all' && queue.length ? 0 : -1
+}
+
+/** Autoplay: hängt ähnliche Songs an, bevor die Warteschlange ausläuft. */
+async function extend() {
+  const q = get().queue.at(-1)
+  if (!q || extendedFor === q.key) return
+  extendedFor = q.key
+  const known = new Set(get().queue.map((x) => x.song.id))
+  const fresh = (list: Song[] = []) => list.filter((s) => !known.has(s.id))
+  const similar = await nd<{ similarSongs2: { song?: Song[] } }>('getSimilarSongs2', { id: q.song.artistId ?? q.song.id, count: 30 }).catch(() => null)
+  let songs = fresh(similar?.similarSongs2.song)
+  if (songs.length < 5) {
+    const random = await nd<{ randomSongs: { song?: Song[] } }>('getRandomSongs', { size: 20 }).catch(() => null)
+    songs = [...songs, ...fresh(random?.randomSongs.song)]
+  }
+  if (get().queue.at(-1) !== q) return
+  set({ queue: [...get().queue, ...wrap(songs.slice(0, 15))] })
   persist()
 }
 
-function advance(auto: boolean) {
-  const { queue, index, repeat } = get()
-  if (auto && repeat === 'one') {
-    scrobbled = false
-    load()
-    return void start()
-  }
-  if (index + 1 < queue.length) return go(index + 1)
-  if (repeat === 'all' && queue.length) return go(0)
-  if (auto) go(index, false)
+function stopAtEnd() {
+  set({ sleep: null, playing: false, time: 0 })
+  load()
 }
 
-audio.addEventListener('playing', () => {
-  errors = 0
-  set({ playing: true })
-  const song = current()
-  if (song && !scrobbled) void ndWrite('scrobble', { id: song.id, submission: 'false' }).catch(() => {})
-})
-audio.addEventListener('pause', () => set({ playing: false }))
-audio.addEventListener('ended', () => advance(true))
-audio.addEventListener('timeupdate', () => {
+async function advance(auto: boolean) {
+  const { repeat, index } = get()
+  if (auto && get().sleep === 'song') return stopAtEnd()
+  if (auto && repeat === 'one') {
+    load()
+    scrobbled = false
+    return void start()
+  }
+  if (upcoming() < 0 && settings().autoplay && repeat === 'off') await extend()
+  const next = upcoming()
+  if (next >= 0) return go(next)
+  if (auto) {
+    go(index, false)
+    set({ playing: false })
+  }
+}
+
+/** Songs, die auf dem Album direkt aufeinander folgen, werden nicht überblendet. */
+const continues = (a: Song, b: Song) => a.albumId === b.albumId && !!a.track && b.track === a.track + 1
+
+function tick(d: Deck) {
   const song = current()
   if (!song) return
-  const time = offset + audio.currentTime
+  const time = d.offset + d.el.currentTime
   set({ time })
-  if (!scrobbled && song.duration > 30 && time > Math.min(song.duration / 2, 240)) {
+  if (!scrobbled && !settings().privat && song.duration > 30 && time > Math.min(song.duration / 2, 240)) {
     scrobbled = true
     void ndWrite('scrobble', { id: song.id, submission: 'true' }).catch(() => {})
   }
-})
-audio.addEventListener('error', () => {
-  const song = current()
-  if (!song || !audio.src) return
-  // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt Navidrome um.
-  if (!activeBitRate) {
-    load(get().time, 320)
-    return void start()
+  const length = !d.bitRate && Number.isFinite(d.el.duration) ? d.el.duration : song.duration
+  const left = length - time
+  const { repeat, sleep, fading, queue } = get()
+  if (d.el.paused || repeat === 'one' || sleep === 'song' || fading) return
+  const next = upcoming()
+  const fade = settings().crossfade
+  if (left < fade + 15) {
+    if (next < 0) { if (settings().autoplay && repeat === 'off') void extend(); return }
+    if (idle().key !== queue[next]!.key) loadInto(idle(), queue[next]!)
   }
-  set({ playing: false })
-  toast(`„${song.title}“ lässt sich nicht abspielen`)
-  if (++errors < 3 && get().index + 1 < get().queue.length) advance(false)
-})
+  if (next >= 0 && fade > 0 && left <= fade && left > 0.4 && length > fade * 2 && !continues(song, queue[next]!.song))
+    handOver(next, Math.max(0.3, left - 0.1))
+}
 
-// --- Steuerung ------------------------------------------------------------
+for (const d of decks) {
+  const mine = (fn: () => void) => () => { if (d === deck()) fn() }
+  d.el.volume = get().volume
+  d.el.addEventListener('playing', mine(() => {
+    errors = 0
+    set({ playing: true })
+    if (announced === d.key || settings().privat) return
+    announced = d.key
+    void ndWrite('scrobble', { id: d.song!.id, submission: 'false' }).catch(() => {})
+  }))
+  // Am Songende meldet der Browser kurz "pause". Das wäre nur ein Flackern in der Oberfläche.
+  d.el.addEventListener('pause', mine(() => { if (!d.el.ended) set({ playing: false }) }))
+  d.el.addEventListener('ended', mine(() => void advance(true)))
+  d.el.addEventListener('timeupdate', mine(() => tick(d)))
+  d.el.addEventListener('error', () => {
+    if (!d.el.getAttribute('src')) return
+    if (d !== deck()) { d.key = 0; return }
+    const song = current()
+    if (!song) return
+    // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt Navidrome um.
+    if (!d.bitRate) {
+      load(get().time, 320)
+      return void start()
+    }
+    set({ playing: false })
+    toast(`„${song.title}“ lässt sich nicht abspielen`)
+    if (++errors < 3 && upcoming() >= 0) void advance(false)
+  })
+}
+
+/** iOS erlaubt Ton pro Element erst nach einem Tippen. Das zweite Deck wird dabei mit freigeschaltet. */
+let unlocked = false
+function unlock() {
+  wake()
+  if (unlocked) return
+  unlocked = true
+  const d = idle()
+  if (d.key) return
+  const silence = new Uint8Array(46)
+  silence.set([82, 73, 70, 70, 38, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0, 100, 97, 116, 97, 2, 0, 0, 0])
+  const url = URL.createObjectURL(new Blob([silence], { type: 'audio/wav' }))
+  d.el.src = url
+  d.el.play().catch(() => {}).finally(() => URL.revokeObjectURL(url))
+}
+
+// --- Sleep-Timer ------------------------------------------------------------
+
+const SLEEP_FADE_MS = 10_000
+const applyVolume = (factor = 1) => { for (const d of decks) d.el.volume = get().volume * factor }
+setInterval(() => {
+  const { sleep } = get()
+  if (typeof sleep !== 'number') return
+  const left = sleep - Date.now()
+  if (left > SLEEP_FADE_MS) return
+  if (left > 0) return applyVolume(left / SLEEP_FADE_MS)
+  settle()
+  deck().el.pause()
+  set({ sleep: null })
+  applyVolume()
+}, 250)
+
+// --- Steuerung --------------------------------------------------------------
 
 const shuffled = <T,>(list: T[]) => {
   const out = [...list]
@@ -155,6 +295,7 @@ const shuffled = <T,>(list: T[]) => {
 export const player = {
   play(songs: Song[], start = 0, source: string | null = null) {
     if (!songs.length) return
+    unlock()
     let queue = wrap(songs)
     let index = start
     if (get().shuffle) {
@@ -169,29 +310,51 @@ export const player = {
     set({ shuffle: true })
     player.play(songs, Math.floor(Math.random() * songs.length), source)
   },
+  /** Song-Radio: der Song und danach ähnliche. */
+  async radio(song: Song) {
+    unlock()
+    try {
+      const r = await nd<{ similarSongs2: { song?: Song[] } }>('getSimilarSongs2', { id: song.artistId ?? song.id, count: 40 })
+      const similar = (r.similarSongs2.song ?? []).filter((s) => s.id !== song.id)
+      set({ shuffle: false })
+      player.play([song, ...similar])
+      toast(similar.length ? `Radio zu „${song.title}“` : 'Navidrome kennt dazu keine ähnlichen Songs')
+    } catch (err) { toastError(err) }
+  },
   toggle() {
     if (!current()) return
-    if (get().playing) return audio.pause()
-    if (get().queue[get().index]!.key !== loadedKey) load()
+    unlock()
+    if (get().playing) {
+      settle()
+      return deck().el.pause()
+    }
+    if (item()!.key !== deck().key) load()
     void start()
   },
-  next: () => advance(false),
+  pause() {
+    settle()
+    deck().el.pause()
+  },
+  next() { unlock(); void advance(false) },
   prev() {
+    unlock()
     if (get().time > 3 || get().index === 0) return player.seek(0)
     go(get().index - 1)
   },
-  jump: (index: number) => go(index),
+  jump(index: number) { unlock(); go(index) },
   seek(time: number) {
     const song = current()
     if (!song) return
+    settle()
+    const d = deck()
     const t = Math.min(Math.max(0, time), Math.max(0, song.duration - 1))
-    if (activeBitRate) {
+    if (d.bitRate) {
       const wasPlaying = get().playing
-      load(t, activeBitRate)
+      load(t, d.bitRate)
       if (wasPlaying) void start()
     } else {
-      if (get().queue[get().index]!.key !== loadedKey) load(t)
-      audio.currentTime = t
+      if (item()!.key !== d.key) load(t)
+      d.el.currentTime = t
       set({ time: t })
     }
   },
@@ -216,10 +379,24 @@ export const player = {
     set({ queue: queue.filter((q) => q.key !== key), index: at < index ? index - 1 : index })
     persist()
   },
-  setVolume(volume: number) {
-    audio.volume = volume
-    set({ volume })
+  /** Verschiebt einen Eintrag hinter dem laufenden Song. */
+  move(from: number, to: number) {
+    const { queue, index } = get()
+    const target = Math.min(Math.max(to, index + 1), queue.length - 1)
+    if (from <= index || from === target) return
+    const next = [...queue]
+    next.splice(target, 0, ...next.splice(from, 1))
+    set({ queue: next })
     persist()
+  },
+  setVolume(volume: number) {
+    set({ volume })
+    applyVolume()
+    persist()
+  },
+  setSleep(sleep: number | 'song' | null) {
+    applyVolume()
+    set({ sleep: typeof sleep === 'number' ? Date.now() + sleep * 60_000 : sleep })
   },
   /** Mischt nur, was noch kommt. Der laufende Song bleibt. */
   toggleShuffle() {
@@ -238,16 +415,20 @@ export const player = {
     const { time, playing } = get()
     set({ bitRate })
     persist()
+    idle().key = 0
     if (!current()) return
     load(time)
     if (playing) void start()
   },
   reset() {
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
-    loadedKey = 0
-    set({ queue: [], index: 0, time: 0, playing: false, source: null })
+    settle()
+    for (const d of decks) {
+      d.key = 0
+      d.el.pause()
+      d.el.removeAttribute('src')
+      d.el.load()
+    }
+    set({ queue: [], index: 0, time: 0, playing: false, source: null, sleep: null })
     persist()
   },
 }
@@ -267,7 +448,7 @@ if ('mediaSession' in navigator) {
     try { navigator.mediaSession.setActionHandler(action, fn) } catch { /* Aktion unbekannt */ }
   }
   on('play', () => player.toggle())
-  on('pause', () => audio.pause())
+  on('pause', () => player.pause())
   on('nexttrack', () => player.next())
   on('previoustrack', () => player.prev())
   on('seekto', (e) => e.seekTime !== undefined && player.seek(e.seekTime))

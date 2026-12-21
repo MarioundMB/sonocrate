@@ -20,7 +20,7 @@ export function ArtistPage() {
   const info = useArtistInfo(id).data
   const color = useCoverColor(coverUrl(artist?.coverArt, 96))
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
-  if (isPending) return <Loading />
+  if (isPending) return <Loading as="hero" />
   const source = `/artist/${id}`
   const albums = [...(artist.album ?? [])].sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
   const bio = plain(info?.biography)

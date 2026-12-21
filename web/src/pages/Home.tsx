@@ -1,6 +1,6 @@
 import { Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf } from '../components/bits'
+import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf, useOpen } from '../components/bits'
 import { AccountMenu } from '../components/Navigation'
 import { nd, type Album, type Playlist, type Song } from '../lib/api'
 import { fetchAlbum, useAlbums, usePlaylists, useStarred } from '../lib/queries'
@@ -18,7 +18,7 @@ export function HomePage() {
   const playlists = usePlaylists().data ?? []
   const starred = useStarred().data?.song ?? []
 
-  if (newest.isPending) return <Loading />
+  if (newest.isPending) return <Loading as="cards" />
   if (newest.isError) return <ErrorNote error={newest.error} retry={() => newest.refetch()} />
 
   const tiles = [
@@ -53,10 +53,11 @@ export function HomePage() {
 }
 
 function Tile({ to, title, cover, load, liked }: { to: string; title: string; cover?: string; liked?: boolean; load: () => Song[] | Promise<Song[]> }) {
+  const open = useOpen()
   return (
     <div className="tile">
       {liked ? <span className="cover liked"><Heart fill="currentColor" /></span> : <Cover id={cover} size={96} />}
-      <Link to={to}>{title}</Link>
+      <Link to={to} onClick={(e) => open(e, to, cover)}>{title}</Link>
       <PlayButton source={to} load={load} size={18} />
     </div>
   )

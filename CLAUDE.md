@@ -1,6 +1,6 @@
 # Plattenkiste
 
-Musik-App (PWA) für Navidrome mit Anfragen an Lidarr. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
+Musik-App (PWA) für Navidrome mit Anfragen an Lidarr. Ziel ist ein eigener Musikserver ohne Navidrome mit Apps, siehe `docs/VISION.md`. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
 ## Befehle
 
@@ -18,7 +18,8 @@ Browser ──/api──> server (Fastify) ──/rest──> Navidrome
 ```
 
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
-- `web/src/lib/player.ts`: einzige Stelle, die das Audio-Element anfasst
+- `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
+- `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests
@@ -41,7 +42,17 @@ Browser ──/api──> server (Fastify) ──/rest──> Navidrome
 - Jede Ansicht braucht Lade-, Fehler- und Leerzustand (`Loading`, `ErrorNote`, `Empty`).
 - Texte kurz und in Du-Form.
 
+## Bewegung
+
+- Drei Kurven für alles: `--ease` zum Ankommen, `--spring` für Antippen, `linear` nur für Dauerläufer. Alle `@keyframes` stehen im Abschnitt „Bewegung“ in `styles.css`.
+- Nur `transform`, `opacity`, `translate`, `scale` animieren. Nichts, was das Layout neu berechnet.
+- Leitmotiv ist die Schallplatte: Sie rutscht aus der Hülle (`Record`), die Platten im Logo tanzen. Neue Ideen sollen dazu passen.
+- Jede Bewegung muss bei „Animationen aus“ und bei „Bewegung reduzieren“ im System stillstehen. In JS vorher `calm()` fragen.
+
 ## Stolperfallen
+
+- Die Klangkette entsteht erst, wenn Blende, EQ, Angleichung oder Mono an sind. Danach bleibt sie bis zum Neuladen. Auf dem iPhone kann die Musik mit Klangkette bei gesperrtem Bildschirm stoppen. Das ist noch nicht auf einem echten Gerät geprüft.
+- Während einer Blende laufen zwei Elemente. Wer springt, spult oder pausiert, muss vorher `settle()` rufen.
 
 - Umgewandelte Streams (Tonqualität unter „Original“) kann man nicht per Range spulen. `player.ts` lädt sie mit `timeOffset` neu, die angezeigte Zeit ist `offset + currentTime`.
 - Navidrome meldet Fehler mit HTTP 200 und JSON, auch bei `stream`. Der Proxy macht daraus echte Statuscodes.

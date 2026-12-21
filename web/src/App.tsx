@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Menu } from './components/Menu'
 import { MobileNav, Sidebar, TopBar } from './components/Navigation'
@@ -7,6 +7,7 @@ import { SidePanel } from './components/Panel'
 import { MiniPlayer, PlayerBar } from './components/PlayerBar'
 import { ErrorNote, Logo, Toasts } from './components/bits'
 import { session } from './lib/api'
+import { useMotionFlag } from './lib/motion'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
 import { endSession } from './lib/session'
@@ -18,12 +19,14 @@ import { LibraryPage } from './pages/Library'
 import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
+import { SettingsPage } from './pages/Settings'
 
 session.onExpired = endSession
 
 export function App() {
   const me = useMe()
-  if (me.isPending) return <div className="splash"><Logo size={56} /></div>
+  useMotionFlag()
+  if (me.isPending) return <div className="splash"><Logo size={56} intro /></div>
   return (
     <>
       {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} /></div>
@@ -38,7 +41,7 @@ function Shell({ lidarr }: { lidarr: boolean }) {
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     main.current?.scrollTo(0, 0)
     useUi.setState({ fullscreen: false, menu: null })
   }, [pathname])
@@ -59,7 +62,7 @@ function Shell({ lidarr }: { lidarr: boolean }) {
       <TopBar />
       <Sidebar />
       <main ref={main} className="main">
-        <Routes>
+        <Routes key={pathname}>
           <Route path="/" element={<HomePage />} />
           <Route path="/suche" element={<SearchPage />} />
           <Route path="/bibliothek" element={<LibraryPage />} />
@@ -69,6 +72,7 @@ function Shell({ lidarr }: { lidarr: boolean }) {
           <Route path="/genre/:name" element={<GenrePage />} />
           <Route path="/lieblingssongs" element={<LikedPage />} />
           {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
+          <Route path="/einstellungen" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

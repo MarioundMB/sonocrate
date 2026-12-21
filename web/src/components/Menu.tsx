@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Trash2, User } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Radio, Trash2, User } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ndWrite } from '../lib/api'
@@ -85,6 +85,7 @@ function MenuBody({ menu }: { menu: MenuState }) {
             )}
             <button onClick={run(() => player.playNext(songs))}><ListStart size={18} />Als Nächstes spielen</button>
             <button onClick={run(() => player.enqueue(songs))}><ListEnd size={18} />In die Warteschlange</button>
+            {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />Song-Radio starten</button>}
             {single && <hr />}
             {single?.artistId && <button onClick={run(() => navigate(`/artist/${single.artistId}`))}><User size={18} />Zum Künstler</button>}
             {single && <button onClick={run(() => navigate(`/album/${single.albumId}`))}><Disc3 size={18} />Zum Album</button>}

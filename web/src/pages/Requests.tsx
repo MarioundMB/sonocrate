@@ -17,7 +17,7 @@ export function RequestsPage() {
   return (
     <div className="page">
       <h1 className="page-title">Anfragen</h1>
-      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading /> : (
+      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : (
         <>
           {data.warning && <p className="form-error">{data.warning}. Der Stand kann veraltet sein.</p>}
           {data.items.length
@@ -42,7 +42,7 @@ function Row({ request: r, admin }: { request: MusicRequest; admin: boolean }) {
     <div className="request-row">
       <Cover src={r.cover} round={r.kind === 'artist'} />
       <span className="text"><b>{r.title}</b><small>{sub}</small>{r.error && <small className="bad">{r.error}</small>}</span>
-      <span className={`status ${r.status}`}>{STATUS[r.status]}</span>
+      <span key={r.status} className={`status ${r.status}`}>{(r.status === 'searching' || r.status === 'downloading') && <i className="dot" />}{STATUS[r.status]}</span>
       <span className="row-actions">
         {admin && r.status === 'pending' && (
           <>
