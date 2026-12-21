@@ -181,6 +181,14 @@ export class Lidarr {
     })
   }
 
+  /** IDs der Alben eines Künstlers, die Lidarr schon überwacht. */
+  async monitored(artistId: string): Promise<Set<string>> {
+    const [artist] = await this.req<any[]>('GET', `/artist?mbId=${artistId}`)
+    if (!artist) return new Set()
+    const albums = await this.req<any[]>('GET', `/album?artistId=${artist.id}`)
+    return new Set(albums.filter((a) => a.monitored).map((a) => a.foreignAlbumId as string))
+  }
+
   /** Aktueller Stand für mehrere Anfragen mit möglichst wenigen Aufrufen. */
   async states(items: { kind: Kind; foreignId: string }[]): Promise<Map<string, LidarrState>> {
     const queue = await this.req<{ records: any[] }>('GET', '/queue?page=1&pageSize=500')

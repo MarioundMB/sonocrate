@@ -6,12 +6,17 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
 import { isMbid, Lidarr, LidarrError, type LidarrConfig, type LidarrState } from './lidarr.ts'
 import { importNavidrome } from './library/import.ts'
+import { norm } from './library/db.ts'
 import { Library } from './library/library.ts'
+import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import { UserError } from './library/users.ts'
 import { Navidrome } from './navidrome.ts'
 import { COOKIE, decrypt, encrypt, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
 import { MEDIA, READ, SourceError, WRITE, type Params, type Source, type User } from './source.ts'
 import { Store, type RequestRow } from './store.ts'
+
+/** Vergleicht Albumtitel über Auflagen hinweg: „OK Computer (Remastered)“ ist „OK Computer“. */
+const albumKey = (s: string) => norm(s.replace(/\s*[([][^)\]]*(remaster|deluxe|edition|expanded|anniversary|bonus)[^)\]]*[)\]]/gi, '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || norm(s)
 
 class HttpError extends Error {
   constructor(public statusCode: number, message: string) {
@@ -98,6 +103,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+    if (err instanceof DiscoverError) return reply.code(err.status).send({ error: err.message })
     if (err instanceof UserError) return reply.code(400).send({ error: err.message })
     if (err instanceof SourceError) {
       const status = ({ 10: 400, 40: 401, 41: 401, 50: 403, 70: 404 } as Record<number, number>)[err.code] ?? 502
@@ -389,6 +395,53 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     if (term.length < 2) return { items: [] }
     const items = await needLidarr().search(term)
     return { items: items.map((i) => ({ ...i, requested: store.byForeignId(i.foreignId)?.decision ?? null })) }
+  })
+
+  // --- Ansehen, bevor man anfragt ------------------------------------------
+
+  const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
+  /** Welche Alben dieses Künstlers schon in der Bibliothek stehen: Name des Albums → ID */
+  const owned = async (session: Session, artist: string): Promise<Map<string, string>> => {
+    const { searchResult3 } = await source.call('search3', session, { query: artist, artistCount: '10', albumCount: '0', songCount: '0' }) as any
+    const hits = (searchResult3.artist ?? []).filter((a: any) => norm(a.name) === norm(artist))
+    const pages = await Promise.all(hits.map((a: any) => source.call('getArtist', session, { id: a.id }) as any))
+    return new Map(pages.flatMap((p: any) => p.artist.album ?? []).map((a: any) => [albumKey(a.name), a.id]))
+  }
+  const mark = async (req: FastifyRequest, artist: string, artistId: string | undefined, ids: { id: string; title: string }[]) => {
+    const [have, watched] = await Promise.all([
+      owned(requireSession(req), artist).catch(() => new Map<string, string>()),
+      // Ist Lidarr gerade weg, fehlt nur die Markierung.
+      artistId ? needLidarr().monitored(artistId).catch(() => new Set<string>()) : new Set<string>(),
+    ])
+    return ids.map((g) => ({
+      libraryId: have.get(albumKey(g.title)) ?? null, inLidarr: watched.has(g.id), requested: store.byForeignId(g.id)?.decision ?? null,
+    }))
+  }
+  const mbid = (id: string) => {
+    if (!isMbid(id)) throw new HttpError(400, 'Ungültige Adresse')
+    return id.toLowerCase()
+  }
+  app.get<{ Params: { id: string } }>('/api/discover/artist/:id', async (req) => {
+    await requireUser(req)
+    needLidarr()
+    const artist = await musicbrainz.artist(mbid(req.params.id))
+    const marks = await mark(req, artist.name, artist.id, artist.groups)
+    return { ...artist, requested: store.byForeignId(artist.id)?.decision ?? null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
+  })
+  app.get<{ Params: { id: string } }>('/api/discover/album/:id', async (req) => {
+    await requireUser(req)
+    needLidarr()
+    const album = await musicbrainz.album(mbid(req.params.id))
+    const [marks] = await mark(req, album.artist, album.artistId, [album])
+    return { ...album, ...marks }
+  })
+  /** Vom Künstler in der Bibliothek zu seinem Eintrag bei MusicBrainz. */
+  app.get<{ Querystring: { artist?: string } }>('/api/discover/find', async (req) => {
+    await requireUser(req)
+    needLidarr()
+    const name = String(req.query.artist ?? '').trim().slice(0, 200)
+    if (!name) throw new HttpError(400, 'Der Name fehlt')
+    return { id: await musicbrainz.find(name, (a, b) => norm(a) === norm(b)) }
   })
 
   app.get('/api/requests', async (req) => {

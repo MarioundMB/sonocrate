@@ -46,7 +46,10 @@ export class Store {
         createdAt INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      -- Antworten von MusicBrainz
+      CREATE TABLE IF NOT EXISTS discover (path TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL);
     `)
+    this.db.prepare('DELETE FROM discover WHERE at < ?').run(Date.now() - 90 * 86_400_000)
   }
 
   list(): RequestRow[] {
@@ -79,6 +82,13 @@ export class Store {
   }
   remove(id: number): void {
     this.db.prepare('DELETE FROM requests WHERE id = ?').run(id)
+  }
+  cached(path: string): { data: unknown; at: number } | null {
+    const row = this.db.prepare('SELECT json, at FROM discover WHERE path = ?').get(path) as { json: string; at: number } | undefined
+    return row ? { data: JSON.parse(row.json), at: row.at } : null
+  }
+  cache(path: string, data: unknown): void {
+    this.db.prepare('INSERT INTO discover VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET json = excluded.json, at = excluded.at').run(path, JSON.stringify(data), Date.now())
   }
   setting(key: string): string | null {
     const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined

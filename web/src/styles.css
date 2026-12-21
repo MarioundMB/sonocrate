@@ -242,6 +242,12 @@ svg { display: block; flex: none; }
 .request-row { display: flex; align-items: center; gap: 14px; padding: 8px; border-radius: 6px; }
 .request-row:hover { background: #ffffff12; }
 .request-row .cover { width: 56px; } .request-row .text { flex: 1; } .request-row b { font-weight: 500; }
+.look { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.discover-chips { padding: 0 0 14px; flex-wrap: wrap; } .discover-chips .chip { min-height: 40px; padding: 0 14px; }
+.have { position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; border-radius: 99px; background: #000000c9; font-size: .74rem; font-weight: 600; } .have.own { background: var(--text); color: #000; }
+.preview-tracks { list-style: none; margin: 0; padding: 0; } .preview-tracks li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 4px 8px; border-radius: 6px; }
+.preview-tracks li:hover { background: #ffffff12; } .preview-tracks li > span, .preview-tracks time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .92rem; } .preview-tracks li > span { text-align: right; } .preview-tracks b { font-weight: 500; }
+.rights a { text-decoration: underline; }
 .done { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; white-space: nowrap; }
 .request-list { margin: 0 -8px; }
 .status { font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--muted); }

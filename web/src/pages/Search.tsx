@@ -1,13 +1,12 @@
-import { useMutation } from '@tanstack/react-query'
-import { Check, Plus } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, Cover, ErrorNote, Loading, Shelf } from '../components/bits'
 import { SearchField } from '../components/Navigation'
+import { RequestButton } from '../components/RequestButton'
 import { TrackList } from '../components/TrackList'
-import { api, type LookupItem, type MusicRequest } from '../lib/api'
-import { queryClient, useDebounced, useGenres, useLibrarySearch, useLidarrSearch, useMe } from '../lib/queries'
-import { toast, toastError } from '../lib/ui'
+import type { LookupItem } from '../lib/api'
+import { useDebounced, useGenres, useLibrarySearch, useLidarrSearch, useMe } from '../lib/queries'
 
 const GENRE_COLORS = ['#a63d17', '#1f6f5c', '#5b3fa0', '#23559e', '#9c2f5d', '#596b1c', '#8a5a0a', '#176a7d']
 
@@ -57,33 +56,26 @@ function LidarrResults({ typed }: { typed: string }) {
   return (
     <section className="section lidarr">
       <h2>Fehlt dir etwas?</h2>
-      <p className="muted">Diese Treffer kommen aus Lidarr. Frag sie an, dann landen sie in der Bibliothek.</p>
+      <p className="muted">Tippe auf einen Treffer, um dir alles anzusehen. Angefragtes landet später in der Bibliothek.</p>
       {isFetching || term !== typed ? <Loading />
         : error ? <ErrorNote error={error} retry={() => refetch()} />
         : !data?.length ? <p className="muted">Lidarr findet dazu nichts.</p>
-        : <div className="request-grid">{data.map((item) => <LookupRow key={item.foreignId} item={item} term={term} />)}</div>}
+        : <div className="request-grid">{data.map((item) => <LookupRow key={item.foreignId} item={item} />)}</div>}
     </section>
   )
 }
 
-function LookupRow({ item, term }: { item: LookupItem; term: string }) {
-  const ask = useMutation({
-    mutationFn: () => api.post<MusicRequest>('/api/requests', { kind: item.kind, foreignId: item.foreignId }),
-    onSuccess: (r) => {
-      toast(r.status === 'failed' ? (r.error ?? 'Lidarr hat abgelehnt') : r.status === 'pending' ? 'Angefragt. Ein Admin muss noch freigeben.' : 'An Lidarr geschickt')
-      queryClient.setQueryData<LookupItem[]>(['lidarr', term], (old) => old?.map((x) => (x.foreignId === item.foreignId ? { ...x, requested: r.decision } : x)))
-      void queryClient.invalidateQueries({ queryKey: ['requests'] })
-    },
-    onError: toastError,
-  })
-  const done = item.requested ? 'Angefragt' : item.inLidarr ? 'In Lidarr' : null
-  const sub = item.kind === 'artist' ? 'Künstler, alle Alben' : [item.artist, item.albumType, item.year].filter(Boolean).join(' · ')
+function LookupRow({ item }: { item: LookupItem }) {
+  const artist = item.kind === 'artist'
+  const sub = artist ? 'Künstler' : [item.artist, item.albumType, item.year].filter(Boolean).join(' · ')
   return (
     <div className="request-row">
-      <Cover src={item.cover} round={item.kind === 'artist'} />
-      <span className="text"><b>{item.title}</b><small>{sub}</small></span>
-      {done ? <span className="done"><Check size={16} />{done}</span>
-        : <button className="pill" disabled={ask.isPending} onClick={() => ask.mutate()} aria-label={`${item.title} anfragen`}><Plus size={16} />{ask.isPending ? 'Moment…' : 'Anfragen'}</button>}
+      <Link className="look" to={`/entdecken/${artist ? 'kuenstler' : 'album'}/${item.foreignId}`} state={{ cover: item.cover }}>
+        <Cover src={item.cover} round={artist} />
+        <span className="text"><b>{item.title}</b><small>{sub}</small></span>
+      </Link>
+      {artist && !item.requested && !item.inLidarr ? <ChevronRight size={20} aria-hidden="true" />
+        : <RequestButton kind={item.kind} id={item.foreignId} title={item.title} requested={item.requested} inLidarr={item.inLidarr} />}
     </div>
   )
 }

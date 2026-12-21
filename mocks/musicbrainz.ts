@@ -1,0 +1,63 @@
+import { createServer, type Server } from 'node:http'
+import { catalog } from './lidarr.ts'
+
+/** Nachbau der benutzten MusicBrainz-Aufrufe, mit denselben Künstlern und IDs wie das nachgebaute Lidarr. */
+
+const release = (id: string) => id.replace(/^0{8}/, '11111111')
+const group = (a: any) => ({
+  id: a.foreignAlbumId, title: a.title, 'primary-type': a.albumType, 'secondary-types': a.title.includes('Live') ? ['Live'] : [],
+  'first-release-date': a.releaseDate.slice(0, 10), disambiguation: '',
+})
+const credits = (a: any) => [{ name: a.artistName, joinphrase: '', artist: { id: a.foreignArtistId, name: a.artistName } }]
+
+export const mbCalls: { path: string; agent: string }[] = []
+/** Auf `true` antwortet alles mit 503, wie bei zu vielen Anfragen. */
+export const mbState = { busy: false }
+
+export function startMusicBrainz(port: number): Promise<Server> {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://x')
+    mbCalls.push({ path: url.pathname + url.search, agent: req.headers['user-agent'] ?? '' })
+    const send = (data: unknown, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(data))
+    }
+    if (mbState.busy) return send({ error: 'rate limit' }, 503)
+    const [kind, id] = url.pathname.replace('/ws/2/', '').split('/')
+    const q = url.searchParams
+    if (kind === 'artist' && !id) {
+      const name = /"(.*)"/.exec(q.get('query') ?? '')?.[1]?.toLowerCase() ?? ''
+      return send({ count: 1, artists: catalog.artists.filter((a) => a.artistName.toLowerCase().includes(name)).map((a) => ({ id: a.foreignArtistId, name: a.artistName, score: 100 })) })
+    }
+    if (kind === 'artist') {
+      const a = catalog.artists.find((x) => x.foreignArtistId === id)
+      return a ? send({ id, name: a.artistName, type: 'Group', area: { name: 'Germany' }, 'life-span': { begin: '2019-04', end: null, ended: false }, disambiguation: '' }) : send({ error: 'Not Found' }, 404)
+    }
+    if (kind === 'release-group' && !id) {
+      const all = catalog.albums.filter((a) => a.artist.foreignArtistId === q.get('artist')).map(group)
+      return send({ 'release-group-count': all.length, 'release-group-offset': 0, 'release-groups': all.slice(Number(q.get('offset') ?? 0)) })
+    }
+    if (kind === 'release-group') {
+      const a = catalog.albums.find((x) => x.foreignAlbumId === id)
+      return a ? send({ ...group(a), 'artist-credit': credits(a.artist), releases: [
+        { id: 'bonus', title: a.title, status: 'Official', date: '2030-01-01' }, { id: 'raub', title: a.title, status: 'Bootleg', date: '1990' },
+        { id: release(id!), title: a.title, status: 'Official', date: a.releaseDate.slice(0, 10) },
+      ] }) : send({ error: 'Not Found' }, 404)
+    }
+    if (kind === 'release') {
+      const a = catalog.albums.find((x) => release(x.foreignAlbumId) === id)
+      if (!a) return send({ error: 'Not Found' }, 404)
+      const count = a.albumType === 'Single' ? 1 : a.albumType === 'EP' ? 4 : 9
+      return send({
+        id, title: a.title, 'label-info': [{ label: { name: 'Hafenklang' } }],
+        media: [{ position: 1, title: '', tracks: Array.from({ length: count }, (_, i) => ({
+          position: i + 1, number: String(i + 1), title: `${a.title}, Teil ${i + 1}`, length: i === 1 ? null : 180_000 + i * 11_000,
+          'artist-credit': i === 2 ? [{ name: a.artist.artistName, joinphrase: ' feat. ' }, { name: 'Gast', joinphrase: '' }] : credits(a.artist),
+          recording: { length: 200_000 },
+        })) }],
+      })
+    }
+    return send({ error: 'Not Found' }, 404)
+  })
+  return new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server)))
+}

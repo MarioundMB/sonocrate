@@ -35,6 +35,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck && npm test
 
+      # Hängt an einem fremden Dienst, darf den Bau also nicht aufhalten.
+      - name: MusicBrainz live prüfen
+        continue-on-error: true
+        run: npx tsx scripts/musicbrainz-live.ts
+
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6

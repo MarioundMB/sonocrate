@@ -1,0 +1,146 @@
+import type { Store } from './store.ts'
+
+/**
+ * Künstler, Alben und Titellisten aus MusicBrainz. Lidarr benutzt dieselben IDs,
+ * deshalb lässt sich alles, was man hier sieht, direkt anfragen.
+ */
+
+export class DiscoverError extends Error {
+  constructor(message: string, public status = 502) { super(message) }
+}
+
+export interface DiscoverArtist { id: string; name: string; note?: string; type?: string; country?: string; from?: string; to?: string; groups: DiscoverGroup[]; more: boolean }
+/** Ein Album, unabhängig von seinen Auflagen. Bei MusicBrainz heißt das „release group“. */
+export interface DiscoverGroup { id: string; title: string; year?: number; kind: 'album' | 'ep' | 'single' | 'live' | 'compilation' | 'other'; cover: string }
+export interface DiscoverAlbum extends DiscoverGroup {
+  artist: string; artistId?: string; date?: string; label?: string
+  discs: { title?: string; tracks: { number: string; title: string; artist?: string; seconds?: number }[] }[]
+}
+
+const DAY = 86_400_000
+const FRESH = 14 * DAY
+const GAP = 1100
+const MAX_WAITING = 25
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const cover = (id: string, size: 250 | 500) => `https://coverartarchive.org/release-group/${id}/front-${size}`
+const year = (date?: string) => Number(/^\d{4}/.exec(date ?? '')?.[0]) || undefined
+
+function group(g: any, size: 250 | 500 = 250): DiscoverGroup {
+  const second: string[] = g['secondary-types'] ?? []
+  const first = String(g['primary-type'] ?? '').toLowerCase()
+  return {
+    id: g.id, title: g.title, year: year(g['first-release-date']), cover: cover(g.id, size),
+    kind: second.includes('Live') ? 'live' : second.includes('Compilation') ? 'compilation' : second.length ? 'other'
+      : first === 'album' || first === 'ep' || first === 'single' ? first : 'other',
+  }
+}
+const credit = (list: any[] = []) => list.map((c) => `${c.name ?? c.artist?.name ?? ''}${c.joinphrase ?? ''}`).join('')
+
+export class MusicBrainz {
+  private tail: Promise<unknown> = Promise.resolve()
+  private waiting = 0
+  private last = 0
+  private running = new Map<string, Promise<any>>()
+
+  /** `gap`: MusicBrainz erlaubt im Schnitt eine Anfrage je Sekunde und sperrt sonst alle. */
+  constructor(private store: Store, private url: string, private gap = GAP) {}
+
+  /** Aus dem Speicher, wenn frisch. Ist MusicBrainz weg, hilft auch ein alter Stand. */
+  private async get<T = any>(path: string): Promise<T> {
+    const known = this.store.cached(path)
+    if (known && Date.now() - known.at < FRESH) return known.data as T
+    let job = this.running.get(path)
+    if (!job) {
+      job = this.queued(path).then((data) => {
+        this.store.cache(path, data)
+        return data
+      }).finally(() => this.running.delete(path))
+      this.running.set(path, job)
+    }
+    return job.catch((err) => {
+      if (known && !(err instanceof DiscoverError && err.status === 404)) return known.data
+      throw err
+    })
+  }
+
+  private queued(path: string): Promise<any> {
+    if (this.waiting >= MAX_WAITING) return Promise.reject(new DiscoverError('Gerade fragen zu viele. Versuch es gleich noch einmal.', 503))
+    this.waiting++
+    const job = this.tail.then(async () => {
+      for (let attempt = 0; ; attempt++) {
+        await wait(Math.max(0, this.last + this.gap - Date.now()))
+        this.last = Date.now()
+        const data = await this.fetch(path)
+        if (data !== 'busy') return data
+        if (attempt === 1) throw new DiscoverError('MusicBrainz ist gerade überlastet. Versuch es gleich noch einmal.', 503)
+        await wait(this.gap * 2)
+      }
+    }).finally(() => { this.waiting-- })
+    this.tail = job.catch(() => {})
+    return job
+  }
+
+  private async fetch(path: string): Promise<any> {
+    let res: Response
+    try {
+      res = await fetch(`${this.url}/ws/2/${path}${path.includes('?') ? '&' : '?'}fmt=json`, {
+        // MusicBrainz verlangt eine Kontaktadresse.
+        headers: { 'User-Agent': 'Sonocrate/0.1 ( https://github.com/MarioundMB/sonocrate )', Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (res.status === 503 || res.status === 429) return 'busy'
+      if (res.status === 404 || res.status === 400) throw new DiscoverError('MusicBrainz kennt diesen Eintrag nicht', 404)
+      if (!res.ok) throw new DiscoverError(`MusicBrainz meldet HTTP ${res.status}`)
+      return await res.json()
+    } catch (err) {
+      throw err instanceof DiscoverError ? err : new DiscoverError('MusicBrainz ist nicht erreichbar')
+    }
+  }
+
+  /** Sucht zu einem Namen aus der Bibliothek den passenden Eintrag. Nur bei gleichem Namen, sonst lieber keinen. */
+  async find(name: string, same: (a: string, b: string) => boolean): Promise<string> {
+    const query = `artist:"${name.replace(/["\\]/g, '\\$&')}"`
+    const { artists = [] } = await this.get(`artist?query=${encodeURIComponent(query)}&limit=10`)
+    const hit = artists.find((a: any) => same(a.name, name) || (a.aliases ?? []).some((x: any) => same(x.name, name)))
+    if (!hit) throw new DiscoverError(`MusicBrainz kennt „${name}“ nicht`, 404)
+    return hit.id
+  }
+
+  async artist(id: string): Promise<DiscoverArtist> {
+    const a = await this.get(`artist/${id}`)
+    const groups: DiscoverGroup[] = []
+    let total = 0
+    for (let offset = 0; offset < 300; offset += 100) {
+      const page = await this.get(`release-group?artist=${id}&release-group-status=website-default&limit=100&offset=${offset}`)
+      total = page['release-group-count'] ?? 0
+      groups.push(...(page['release-groups'] ?? []).map((g: any) => group(g)))
+      if (offset + 100 >= total) break
+    }
+    groups.sort((x, y) => (y.year ?? 0) - (x.year ?? 0) || x.title.localeCompare(y.title))
+    return {
+      id: a.id, name: a.name, note: a.disambiguation || undefined, type: a.type ?? undefined, country: a.area?.name ?? undefined,
+      from: a['life-span']?.begin ?? undefined, to: a['life-span']?.end ?? undefined, groups, more: total > groups.length,
+    }
+  }
+
+  async album(id: string): Promise<DiscoverAlbum> {
+    const g = await this.get(`release-group/${id}?inc=artist-credits+releases`)
+    // Die erste offizielle Auflage. Spätere haben oft Bonustitel, die nicht jeder erwartet.
+    const releases = [...(g.releases ?? [])].sort((a: any, b: any) =>
+      Number(b.status === 'Official') - Number(a.status === 'Official') || (a.date || '9999').localeCompare(b.date || '9999'))
+    const r = releases[0] ? await this.get(`release/${releases[0].id}?inc=recordings+labels+artist-credits`) : null
+    const artist = credit(g['artist-credit'])
+    return {
+      ...group(g, 500), artist, artistId: g['artist-credit']?.[0]?.artist?.id, date: g['first-release-date'] || undefined,
+      label: r?.['label-info']?.map((l: any) => l.label?.name).find(Boolean),
+      discs: (r?.media ?? []).map((m: any) => ({
+        title: m.title || undefined,
+        tracks: (m.tracks ?? []).map((t: any) => {
+          const by = credit(t['artist-credit'] ?? t.recording?.['artist-credit'])
+          const ms = t.length ?? t.recording?.length
+          return { number: String(t.number ?? t.position ?? ''), title: t.title, artist: by && by !== artist ? by : undefined, seconds: ms ? Math.round(ms / 1000) : undefined }
+        }),
+      })),
+    }
+  }
+}

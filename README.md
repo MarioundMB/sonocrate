@@ -8,6 +8,7 @@ Eigener Musikserver mit Web-App für PC, Handy und Tablet. Sonocrate liest deine
 - Bedienung über Sperrbildschirm und Medientasten, Scrobbling 
 - Eigene Nutzer. Playlists, Favoriten und Hörzähler lassen sich aus Navidrome übernehmen
 - Live-Umwandlung in MP3 (128 bis 320 kbit/s) für unterwegs und für Formate, die ein Browser nicht kennt
+- Künstler und Alben ansehen, die dir noch fehlen: komplette Diskografie und Titellisten aus MusicBrainz
 - Anfragen direkt aus der Suche. Admins schicken sofort ab, alle anderen brauchen eine Freigabe
 
 Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).

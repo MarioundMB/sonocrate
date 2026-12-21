@@ -1,12 +1,13 @@
-import { Shuffle } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { Disc3, Shuffle } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, Cover, ErrorNote, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
 import { TrackList } from '../components/TrackList'
-import { coverUrl } from '../lib/api'
+import { api, coverUrl } from '../lib/api'
 import { useCoverColor } from '../lib/color'
 import { player } from '../lib/player'
-import { fetchAlbum, useArtist, useArtistInfo, useTopSongs } from '../lib/queries'
+import { fetchAlbum, useArtist, useArtistInfo, useMe, useTopSongs } from '../lib/queries'
 import { toastError } from '../lib/ui'
 
 /** Navidrome liefert die Biografie als HTML von Last.fm. Hier bleibt nur der Text. */
@@ -19,6 +20,12 @@ export function ArtistPage() {
   const top = useTopSongs(artist?.name).data ?? []
   const info = useArtistInfo(id).data
   const color = useCoverColor(coverUrl(artist?.coverArt, 96))
+  const lidarr = !!useMe().data?.lidarr
+  const navigate = useNavigate()
+  const find = useMutation({
+    mutationFn: (name: string) => api.get<{ id: string }>(`/api/discover/find?artist=${encodeURIComponent(name)}`),
+    onSuccess: (r) => navigate(`/entdecken/kuenstler/${r.id}`, { state: { cover: coverUrl(artist?.coverArt, 640) } }), onError: toastError,
+  })
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="hero" />
   const source = `/artist/${id}`
@@ -39,6 +46,7 @@ export function ArtistPage() {
           try { player.playShuffled(await all(), source) } catch (err) { toastError(err) }
         }}><Shuffle size={26} /></button>
         <StarButton kind="artist" id={id} starred={artist.starred} size={28} />
+        {lidarr && <button className="pill" disabled={find.isPending} onClick={() => find.mutate(artist.name)}><Disc3 size={16} />{find.isPending ? 'Suche…' : 'Was fehlt mir?'}</button>}
       </div>
       {top.length > 0 && <section className="section"><h2>Beliebt</h2><TrackList songs={top.slice(0, 5)} source={source} header={false} /></section>}
       <Shelf title="Diskografie">{albums.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>

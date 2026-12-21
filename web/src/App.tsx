@@ -14,6 +14,7 @@ import { useMe } from './lib/queries'
 import { endSession } from './lib/session'
 import { useUi } from './lib/ui'
 import { AlbumPage, GenrePage, LikedPage, PlaylistPage } from './pages/Collections'
+import { DiscoverAlbumPage, DiscoverArtistPage } from './pages/Discover'
 import { ArtistPage } from './pages/Artist'
 import { HomePage } from './pages/Home'
 import { LibraryPage } from './pages/Library'
@@ -77,6 +78,8 @@ function Shell({ lidarr, server }: { lidarr: boolean; server: boolean }) {
           <Route path="/playlist/:id" element={<PlaylistPage />} />
           <Route path="/genre/:name" element={<GenrePage />} />
           <Route path="/lieblingssongs" element={<LikedPage />} />
+          {lidarr && <Route path="/entdecken/kuenstler/:id" element={<DiscoverArtistPage />} />}
+          {lidarr && <Route path="/entdecken/album/:id" element={<DiscoverAlbumPage />} />}
           {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
           <Route path="/einstellungen" element={<SettingsPage />} />
           {server && <Route path="/server" element={<ServerPage />} />}

@@ -14,6 +14,8 @@ export interface Config {
     qualityProfileId?: number
     metadataProfileId?: number
   }
+  /** Woher Künstler- und Albumseiten vor einer Anfrage kommen */
+  musicbrainzUrl: string
   autoApprove: boolean
   /** Öffentlicher Vorführ-Server: ein Gastkonto für alle, keine Anfragen, regelmäßig zurückgesetzt. */
   demo: null | { username: string; password: string }
@@ -44,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             metadataProfileId: num(env.LIDARR_METADATA_PROFILE_ID),
           }
         : null,
+    musicbrainzUrl: trim(env.MUSICBRAINZ_URL || 'https://musicbrainz.org'),
     autoApprove: env.AUTO_APPROVE === 'true',
     demo: env.DEMO === 'true' ? { username: env.DEMO_USER?.trim() || 'demo', password: env.DEMO_PASSWORD?.trim() || 'sonocrate-demo' } : null,
     maxOpenRequests: num(env.MAX_OPEN_REQUESTS) ?? 10,

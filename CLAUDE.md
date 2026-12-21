@@ -24,6 +24,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/source.ts`: Schnittstelle beider Musikquellen. Beide antworten in Subsonic-Form, die Oberfläche kennt den Unterschied nicht
 - `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner, in der App gewählt. `MUSIC_DIR` ist nur ein Startwert), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
+- `server/musicbrainz.ts`: Künstler- und Albumseiten vor der Anfrage (`/api/discover`). Höchstens eine Abfrage je Sekunde, sonst sperrt MusicBrainz alle, deshalb Warteschlange und 14 Tage Zwischenspeicher. `scripts/musicbrainz-live.ts` prüft gegen den echten Dienst
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen

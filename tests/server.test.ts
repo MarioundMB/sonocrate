@@ -6,12 +6,14 @@ import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { calls, catalog, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
+import { mbCalls, mbState, startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
 
 let navidrome: Server
 let lidarr: Server
+let musicbrainz: Server
 let app: FastifyInstance
 const port = (s: Server) => (s.address() as AddressInfo).port
 const make = (extra: Record<string, string> = {}) =>
@@ -20,6 +22,7 @@ const make = (extra: Record<string, string> = {}) =>
       NAVIDROME_URL: `http://127.0.0.1:${port(navidrome)}/`,
       LIDARR_URL: `http://127.0.0.1:${port(lidarr)}`,
       LIDARR_API_KEY: 'mock-key',
+      MUSICBRAINZ_URL: `http://127.0.0.1:${port(musicbrainz)}`,
       DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-')),
       ...extra,
     }),
@@ -28,10 +31,12 @@ const make = (extra: Record<string, string> = {}) =>
 beforeAll(async () => {
   navidrome = await startNavidrome(0)
   lidarr = await startLidarr(0)
+  musicbrainz = await startMusicBrainz(0)
 })
 afterAll(() => {
   navidrome.close()
   lidarr.close()
+  musicbrainz.close()
 })
 beforeEach(async () => {
   resetNavidrome()
@@ -221,5 +226,66 @@ describe('Anmeldung der Handy-App', () => {
     expect(ok.statusCode).toBe(204)
     expect(ok.headers['access-control-allow-credentials']).toBeUndefined()
     expect((await pre('https://boese.example')).headers['access-control-allow-origin']).toBeUndefined()
+  })
+})
+
+describe('Ansehen vor dem Anfragen', () => {
+  const get = async (h: object, path: string, on = app) => on.inject({ url: `/api/discover/${path}`, headers: h as any })
+  const artist = (name: string) => catalog.artists.find((a) => a.artistName === name)!.foreignArtistId as string
+  it('zeigt Künstler mit allen Alben und dem Stand', async () => {
+    const h = await login('demo')
+    await ask(h, album('Static Bloom'))
+    const res = (await get(h, `artist/${artist('Velvet Antenna')}`)).json()
+    expect(res).toMatchObject({ name: 'Velvet Antenna', country: 'Germany', from: '2019-04', requested: null, more: false })
+    expect(res.groups.map((g: any) => [g.title, g.year, g.kind])).toEqual([['Signal Lost', 2026, 'album'], ['Static Bloom', 2023, 'album'], ['Dial Tone', 2022, 'ep']])
+    expect(res.groups[1]).toMatchObject({ requested: 'approved', inLidarr: true, libraryId: null })
+    expect(res.groups[0]).toMatchObject({ requested: null, inLidarr: false })
+  })
+  it('zeigt Titelliste und Laufzeiten der ersten offiziellen Auflage', async () => {
+    const res = (await get(await login('gast'), `album/${album('Ebbe')}`)).json()
+    expect(res).toMatchObject({ title: 'Ebbe', artist: 'Hafenkante', artistId: artist('Hafenkante'), year: 2024, label: 'Hafenklang' })
+    expect(res.discs[0].tracks).toHaveLength(9)
+    expect(res.discs[0].tracks[0]).toEqual({ number: '1', title: 'Ebbe, Teil 1', seconds: 180 })
+    expect(res.discs[0].tracks[1].seconds).toBe(200)
+    expect(res.discs[0].tracks[2].artist).toBe('Hafenkante feat. Gast')
+  })
+  it('erkennt, was schon in der Bibliothek steht', async () => {
+    const h = await login('gast')
+    const id = (await get(h, 'find?artist=nordlicht%20kollektiv')).json().id
+    expect(id).toBe(artist('Nordlicht Kollektiv'))
+    expect((await get(h, 'find?artist=Nordlicht')).statusCode).toBe(404)
+    const own = catalog.albums.find((a) => a.title === 'Mitternachtssonne')!
+    own.title = 'Polarstation (Deluxe Edition)'
+    const fresh = await make()
+    const res = (await get(await login('gast', fresh), `artist/${id}`, fresh)).json()
+    own.title = 'Mitternachtssonne'
+    expect(res.groups[0].libraryId).toBe('al-1-1')
+    await fresh.close()
+  })
+  it('fragt MusicBrainz nur einmal, meldet sich mit Namen und übersteht Ausfälle', async () => {
+    const h = await login('gast')
+    const url = `artist/${artist('Hafenkante')}`
+    mbCalls.length = 0
+    await Promise.all([get(h, url), get(h, url)])
+    await get(h, url)
+    expect(mbCalls).toHaveLength(2)
+    expect(mbCalls[0]!.agent).toMatch(/^Sonocrate\/\S+ \( https:\/\/\S+ \)$/)
+    mbState.busy = true
+    expect((await get(h, url)).statusCode).toBe(200)
+    const other = await get(h, `artist/${artist('Marla Venn')}`)
+    mbState.busy = false
+    expect(other.statusCode).toBe(503)
+    expect(other.json().error).toContain('überlastet')
+  })
+  it('gibt es nur mit Anmeldung, mit Lidarr und mit gültiger ID', async () => {
+    const url = `artist/${artist('Hafenkante')}`
+    expect((await get({}, url)).statusCode).toBe(401)
+    const h = await login('gast')
+    for (const bad of ['artist/..%2F..%2Fuser', 'album/123']) expect((await get(h, bad)).statusCode).toBe(400)
+    expect((await get(h, 'artist/00000000-0000-4000-8000-999999999999')).statusCode).toBe(404)
+    const without = await make({ LIDARR_URL: '', LIDARR_API_KEY: '' })
+    const g = await login('gast', without)
+    for (const path of [url, `album/${album('Ebbe')}`, 'find?artist=Hafenkante']) expect((await get(g, path, without)).statusCode).toBe(404)
+    await without.close()
   })
 })
