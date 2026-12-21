@@ -16,7 +16,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 async function patient<T>(what: () => Promise<T>): Promise<T> {
   for (let n = 1; ; n++) {
     try { return await what() } catch (err) {
-      if (n === 12 || (err as { status?: number }).status !== 503) throw err
+      // 502: kurzer Aussetzer im Netz, 503: zu viele Anfragen
+      if (n === 12 || ![502, 503].includes((err as { status?: number }).status ?? 0)) throw err
       await new Promise((r) => setTimeout(r, 5000 + Math.random() * 10_000))
     }
   }
