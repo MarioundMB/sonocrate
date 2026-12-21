@@ -1,6 +1,6 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { api, ApiError, nd, type Album, type Artist, type DiscoverAlbum, type DiscoverArtist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type Transfer, type UserRow } from './api'
+import { api, ApiError, nd, type Album, type InboxStatus, type Artist, type DiscoverAlbum, type DiscoverArtist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type Transfer, type UserRow } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,6 +23,11 @@ export const useLibraryStatus = (enabled: boolean) =>
   useQuery({
     queryKey: ['library'], enabled, staleTime: 0, refetchInterval: (q) => (q.state.data?.scanning || q.state.data?.artwork?.running ? 1000 : 30_000),
     queryFn: () => api.get<LibraryStatus>('/api/library'),
+  })
+export const useInbox = () =>
+  useQuery({
+    queryKey: ['inbox'], staleTime: 0, refetchInterval: (q) => (q.state.data?.running ? 1000 : 30_000),
+    queryFn: async () => (await api.get<{ inbox: InboxStatus | null }>('/api/inbox')).inbox,
   })
 export const useUsers = (enabled: boolean) =>
   useQuery({ queryKey: ['users'], enabled, queryFn: async () => (await api.get<{ items: UserRow[] }>('/api/users')).items })

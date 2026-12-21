@@ -3,6 +3,7 @@ import { KeyRound, RefreshCw, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { ErrorNote, Loading } from '../components/bits'
 import { FoldersCard } from '../components/FoldersCard'
+import { InboxCard } from '../components/InboxCard'
 import { OnlineCard } from '../components/OnlineCard'
 import { LidarrCard } from '../components/LidarrCard'
 import { Toggle } from '../components/Sound'
@@ -20,7 +21,7 @@ export function ServerPage() {
   return (
     <div className="page settings">
       <h1 className="page-title">Server</h1>
-      {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} />{data.online && <OnlineCard options={data.online} status={data} />}</>}
+      {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} />{data.folders.length > 0 && <InboxCard folders={data.folders} />}{data.online && <OnlineCard options={data.online} status={data} />}</>}
       <LidarrCard />
       {own && <UsersCard />}
     </div>

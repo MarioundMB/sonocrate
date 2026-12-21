@@ -28,6 +28,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/library/online.ts`: ergänzt fehlende Cover, Künstlerbilder und Songtexte. `server/web-sources.ts`: die Abfragen dazu. In Tests immer `ONLINE=false` oder eigene Quellen
 - `server/library/chosen.ts`: von Hand gewählte und automatisch berichtigte Bilder, liegen in `data/bilder/gewaehlt` und gehen vor. Cover-IDs bekommen dann `~<Stand>` angehängt, damit der Browser neu lädt, `~0` ist immer das Original. `coverArt` deshalb nur über `chosen.coverId()` ausgeben
 - `server/library/names.ts`: Künstler mit mehreren Namen. `resolve()` beim Gruppieren im Scanner, `shown()` für Anzeigen, `all()` für Suchen bei anderen Diensten. Album-IDs entstehen weiter aus dem Namen in der Datei, damit Favoriten und Cover das Zusammenlegen überleben
+- `server/library/inbox.ts`: räumt fertige Downloads in den Musikordner ein. Wartet, bis ein Ordner ruht, überspringt Vorhandenes und merkt sich jede Datei in `inbox_files`
 - `server/playlist-file.ts` liest exportierte Playlists, `server/library/transfers.ts` gleicht sie ab und setzt später angekommene Songs an ihren Platz. Sammelanfragen laufen nacheinander im Hintergrund
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
@@ -51,7 +52,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Neuer Endpunkt heißt: Mock ergänzen und Test schreiben.
 - Neue Pakete nur, wenn es ohne deutlich aufwendiger wäre.
 
-- **Im Musikordner wird nie etwas geändert oder gelöscht.** Einzige Ausnahme: `online.ts` legt neue `cover.jpg` und `artist.jpg` an, wenn ein Admin das einschaltet, und überschreibt dabei nie (`COPYFILE_EXCL`). Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
+- **Im Musikordner wird nie etwas geändert oder gelöscht.** Zwei Ausnahmen, beide nur, wenn ein Admin sie einschaltet, und beide überschreiben nie: `online.ts` legt neue `cover.jpg` und `artist.jpg` an, `inbox.ts` neue Songs aus dem Download-Ordner. Im Download-Ordner selbst wird nur gelesen. Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
 - Song-IDs sind zufällig und bleiben beim Umbenennen erhalten. Album- und Künstler-IDs entstehen aus dem Namen.
 - `transaction()` nur mit synchronem Inhalt benutzen.
 - Dateipfade kommen immer aus der Datenbank, nie aus der Anfrage. Ausnahme: `folders.ts`, wo ein Admin Musikordner auswählt.

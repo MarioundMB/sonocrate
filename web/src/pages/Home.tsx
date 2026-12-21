@@ -45,7 +45,7 @@ export function HomePage() {
           </div>
         )}
       {shelf('Zuletzt gehört', recent.data)}
-      {shelf('Neu in deiner Bibliothek', newest.data)}
+      {shelf('Neu in Sonocrate', newest.data)}
       {shelf('Das hörst du oft', frequent.data)}
       {shelf('Mal wieder reinhören', random.data)}
     </div>

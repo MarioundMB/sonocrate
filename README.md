@@ -51,6 +51,8 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Bilder und Songtexte:** Fehlende Cover und Künstlerbilder lädt Sonocrate nach (Cover Art Archive, Lidarr, Wikimedia), Songtexte kommen bei Bedarf von [LRCLIB](https://lrclib.net). Dabei gehen Titel, Künstler und Album an diese Dienste. Auf Wunsch legt Sonocrate die Bilder als `cover.jpg` und `artist.jpg` neben die Musik. Dafür darf der Ordner nicht mit `:ro` eingebunden sein und muss für die Nutzer-ID 1000 beschreibbar sein. Zeigt ein Album das falsche Cover, tauschst du es auf der Albumseite über „Cover ändern“ aus. Auf Wunsch vergleicht Sonocrate auch alle Cover einmal mit den offiziellen und berichtigt eindeutig falsche. Beides ändert nur die Anzeige, nie deine Dateien. 
 
+**Downloads einsortieren:** Unter „Server und Nutzer“ wählst du einen Download-Ordner. Sonocrate sieht alle fünf Minuten nach und legt fertige Musik als `Künstler/Album (Jahr)` in deinen Musikordner. Lidarr hat dabei Vorrang: Erst nach 15 Minuten Ruhe greift Sonocrate zu, und was schon da ist, wird übersprungen. Die Downloads bleiben liegen. Auf derselben eingebundenen Platte kostet das keinen doppelten Platz. Der Musikordner muss dafür für die Nutzer-ID 1000 beschreibbar sein, der Download-Ordner lesbar.
+
 **Künstler mit mehreren Namen:** Steht jemand unter altem und neuem Namen in der Bibliothek, legst du beide auf der Künstlerseite unter „Künstler bearbeiten“ zusammen. Songs, Alben, Suche und Playlist-Übertragung kennen danach alle Namen. Das geht jederzeit zurück, die Dateien bleiben unverändert.
 
 Bilder und Texte sind einstellbar unter „Server und Nutzer“, ganz aus mit `ONLINE=false`.

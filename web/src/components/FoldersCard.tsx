@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronRight, Folder, FolderPen, FolderPlus, HardDrive, Music2, Trash2 } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { api, songCount, type BrowseResult, type MusicFolder } from '../lib/api'
 import { queryClient } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
@@ -38,28 +38,34 @@ export function FoldersCard({ folders }: { folders: MusicFolder[] }) {
           ))}
         </div>
       )}
-      {target && <Browser key={target} replace={target === 'new' ? undefined : target} close={folders.length ? () => setOpen(null) : undefined} finish={() => setOpen(null)} />}
+      {target && (
+        <FolderBrowser key={target} close={folders.length ? () => setOpen(null) : undefined}
+          intro={target !== 'new' && <>Neuer Ort für <b>{target}</b>. Favoriten und Playlists bleiben erhalten.</>}
+          pick={async (path) => {
+            await (target === 'new' ? api.post('/api/library/folders', { path }) : api.put('/api/library/folders', { from: target, path }))
+            toast('Gespeichert. Die Musik wird eingelesen.')
+            void done()
+            setOpen(null)
+          }} />
+      )}
     </section>
   )
 }
 
 /** Dateiansicht zum Durchtippen. Zu sehen ist nur, was der Server selbst sehen kann. */
-function Browser({ replace, close, finish }: { replace?: string; close?: () => void; finish: () => void }) {
+export function FolderBrowser({ intro, pick, close }: { intro?: ReactNode; pick: (path: string) => Promise<unknown>; close?: () => void }) {
   const [path, setPath] = useState('')
   const { data, error, isPending } = useQuery({
     queryKey: ['browse', path], staleTime: 0, retry: false,
     queryFn: () => api.get<BrowseResult>(`/api/library/browse?path=${encodeURIComponent(path)}`),
   })
-  const save = useMutation({
-    mutationFn: () => (replace ? api.put('/api/library/folders', { from: replace, path: data?.path }) : api.post('/api/library/folders', { path: data?.path })),
-    onSuccess: () => { toast('Gespeichert. Die Musik wird eingelesen.'); void done(); finish() },
-  })
+  const save = useMutation({ mutationFn: () => pick(data!.path!) })
   const go = (to: string) => { save.reset(); setPath(to) }
   const failed = save.error ?? error
   const parts = (data?.path ?? path).split('/').filter(Boolean)
   return (
     <>
-      {replace && <p className="muted">Neuer Ort für <b>{replace}</b>. Favoriten und Playlists bleiben erhalten.</p>}
+      {intro && <p className="muted">{intro}</p>}
       <div className="browse">
         <nav className="browse-head crumbs" aria-label="Aktueller Ordner">
           <button onClick={() => go('')}>Server</button>
@@ -83,7 +89,7 @@ function Browser({ replace, close, finish }: { replace?: string; close?: () => v
       </div>
       {failed && <p className="form-error" role="alert">{failed.message}</p>}
       <details className="set-details"><summary>Dein Ordner fehlt hier?</summary>
-        <p className="muted" style={{ paddingTop: 10 }}>Sonocrate läuft in Docker und sieht nur eingebundene Ordner. Binde am besten die ganze Platte ein, zum Beispiel <b>/mnt/raid</b> als <b>/raid:ro</b>. In Hearth geht das beim Container unter „Bearbeiten“ bei den Volumes. Danach wählst du den Musikordner hier aus.</p>
+        <p className="muted" style={{ paddingTop: 10 }}>Sonocrate läuft in Docker und sieht nur eingebundene Ordner. Binde am besten die ganze Platte ein, zum Beispiel <b>/mnt/raid</b> als <b>/raid:ro</b>. In Hearth geht das beim Container unter „Bearbeiten“ bei den Volumes. Danach wählst du den Ordner hier aus.</p>
       </details>
     </>
   )

@@ -10,7 +10,7 @@ import { AUDIO } from './formats.ts'
 import type { Names } from './names.ts'
 import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
 
-const VARIOUS = 'Verschiedene Künstler'
+export const VARIOUS = 'Verschiedene Künstler'
 const PARALLEL = 4
 const BATCH = 100
 
@@ -26,10 +26,10 @@ export interface ScanStatus {
   broken: { path: string; reason: string }[]
 }
 
-interface Found { path: string; mtime: number; size: number }
+export interface Found { path: string; mtime: number; size: number }
 
 /** Alle Musikdateien unter `root`. Verweise auf Ordner werden verfolgt, aber nie im Kreis. */
-async function walk(root: string): Promise<Found[]> {
+export async function walk(root: string): Promise<Found[]> {
   const out: Found[] = []
   const seen = new Set<string>()
   const visit = async (dir: string, top: boolean): Promise<void> => {
@@ -75,7 +75,7 @@ async function exactDuration(file: string): Promise<number> {
   return Number(probe?.stdout.trim()) || 0
 }
 
-async function readSong(f: Found): Promise<Row> {
+export async function readSong(f: Found): Promise<Row> {
   const { common: c, format } = await parseFile(f.path)
   // Manche Formate, etwa Opus, nennen ihre Länge nicht im Kopf. Ohne Länge ginge kein Spulen.
   const duration = format.duration || (await exactDuration(f.path))

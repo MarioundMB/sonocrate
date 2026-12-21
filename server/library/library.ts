@@ -11,6 +11,7 @@ import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
+import { Inbox } from './inbox.ts'
 import { Names } from './names.ts'
 import { Online, type OnlineOptions, type OnlineSources } from './online.ts'
 import { Transfers, type FindAlbum } from './transfers.ts'
@@ -36,16 +37,19 @@ export class Library implements Source {
   readonly transfers: Transfers
   readonly chosen: Chosen
   readonly names: Names
+  readonly inbox: Inbox
   readonly covers: Covers
   private timer?: ReturnType<typeof setInterval>
+  private inboxTimer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false, fixCovers: false }), albums?: { find: FindAlbum; wanted: () => boolean }) {
+  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false, fixCovers: false }), albums?: { find: FindAlbum; wanted: () => boolean }, settled?: number) {
     this.db = openDb(dataDir, musicDir)
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
     this.users = new Users(this.db)
     this.names = new Names(this.db)
     this.scanner = new Scanner(this.db, () => this.folders.list(), this.names)
+    this.inbox = new Inbox(this.db, this.folders, this.names, () => this.scanner.scan(), settled)
     this.chosen = new Chosen(this.db, join(dataDir, 'bilder', 'gewaehlt'))
     if (sources) {
       this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name))
@@ -62,13 +66,18 @@ export class Library implements Source {
   /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
   watch(minutes: number) {
     void this.scanner.scan()
-    if (minutes > 0) this.timer = setInterval(() => void this.scanner.scan(), minutes * 60_000)
+    if (minutes <= 0) return
+    this.timer = setInterval(() => void this.scanner.scan(), minutes * 60_000)
+    this.inboxTimer = setInterval(() => void this.inbox.run(), 5 * 60_000)
   }
   async close() {
     clearInterval(this.timer)
+    clearInterval(this.inboxTimer)
     this.online?.stop()
     this.transfers.stop()
+    const inbox = this.inbox.stop()
     await this.scanner.stop()
+    await inbox
     this.db.close()
   }
 

@@ -262,6 +262,11 @@ svg { display: block; flex: none; }
 .status.failed, .status.declined { color: var(--bad); }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 176px; }
 
+/* Download-Ordner */
+.inbox-list { list-style: none; margin: 0; padding: 0; } .inbox-list li { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; } .inbox-list .text { flex: 1; } .inbox-list time { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.inbox-target { display: grid; gap: 6px; font-weight: 600; font-size: .9rem; } .inbox-target select { height: 44px; padding: 0 10px; border-radius: 6px; border: 1px solid #7c7c7c; background: #121212; min-width: 0; width: 100%; }
+.inbox-buttons { display: flex; flex-wrap: wrap; gap: 8px; } .inbox-buttons .pill { min-height: 40px; }
+
 /* Cover aussuchen */
 .picker { margin: auto; width: min(680px, calc(100vw - 32px)); max-height: min(760px, calc(100dvh - 48px)); padding: 0; border: 0; border-radius: 12px; background: #1c1c1c; color: var(--text); overflow-y: auto; overscroll-behavior: contain; animation: grow .25s var(--ease); }
 .picker::backdrop { background: #000a; }

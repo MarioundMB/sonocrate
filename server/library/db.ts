@@ -83,6 +83,12 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     -- Alte oder andere Namen eines Künstlers, und wer er bei MusicBrainz ist
     CREATE TABLE IF NOT EXISTS artist_names (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS artist_mb (artistId TEXT PRIMARY KEY, mbid TEXT NOT NULL);
+    -- Download-Ordner, höchstens einer, und was mit den Dateien darin geschehen ist (old, known, placed, problem)
+    CREATE TABLE IF NOT EXISTS inbox (path TEXT PRIMARY KEY, target TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inbox_files (
+      path TEXT PRIMARY KEY, mtime INTEGER NOT NULL, size INTEGER NOT NULL, state TEXT NOT NULL,
+      note TEXT, artist TEXT, album TEXT, at INTEGER NOT NULL
+    );
     -- Übertragene Playlists: jeder Song mit seinem Platz. songId ist leer, solange er auf dem Server fehlt.
     CREATE TABLE IF NOT EXISTS transfer_songs (
       playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE, ord INTEGER NOT NULL,

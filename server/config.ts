@@ -6,6 +6,8 @@ export interface Config {
   /** Erster Musikordner. Nur ein Startwert, danach gilt, was in der App eingestellt ist. */
   musicDir: string | null
   scanMinutes: number
+  /** So lange muss ein Download ruhen, bevor Sonocrate ihn einsortiert */
+  inboxWaitMinutes: number
   navidromeUrl: string | null
   lidarr: null | {
     url: string
@@ -41,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ownLibrary: !!env.MUSIC_DIR?.trim() || !env.NAVIDROME_URL?.trim(),
     musicDir: env.MUSIC_DIR?.trim() ? resolve(env.MUSIC_DIR.trim()) : null,
     scanMinutes: num(env.SCAN_MINUTES) ?? 15,
+    inboxWaitMinutes: num(env.INBOX_WAIT_MINUTES) ?? 15,
     navidromeUrl: env.NAVIDROME_URL ? trim(env.NAVIDROME_URL) : null,
     lidarr:
       env.LIDARR_URL && env.LIDARR_API_KEY

@@ -47,6 +47,7 @@ export class Folders {
     await this.overlap(path, old)
     transaction(this.db, () => {
       this.db.prepare('UPDATE folders SET path = ? WHERE path = ?').run(path, old)
+      this.db.prepare('UPDATE inbox SET target = ? WHERE target = ?').run(path, old)
       // Dieselbe Musik unter neuem Pfad: So bleiben die Songs dieselben und müssen nicht neu gelesen werden.
       // Was dort doch nicht liegt, merkt der nächste Durchlauf.
       if (!inside(path, old) && !inside(old, path))
@@ -55,6 +56,8 @@ export class Folders {
   }
 
   private async overlap(path: string, except?: string): Promise<void> {
+    const inbox = this.db.prepare('SELECT path FROM inbox').get()?.path as string | undefined
+    if (inbox && (inside(path, inbox) || inside(inbox, path))) throw new UserError(`Musikordner und Download-Ordner (${inbox}) dürfen nicht ineinander liegen`)
     for (const known of this.list()) {
       if (known === except) continue
       const real = await realpath(known).catch(() => known)
@@ -92,7 +95,7 @@ export class Folders {
     }
   }
 
-  private async check(input: unknown): Promise<string> {
+  async check(input: unknown): Promise<string> {
     if (typeof input !== 'string' || !isAbsolute(input.trim())) throw new UserError('Gib einen vollständigen Pfad an, der mit / beginnt')
     let path: string
     try {

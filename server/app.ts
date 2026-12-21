@@ -51,7 +51,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
     find: (q) => musicbrainz.albumOf(q, (a, b) => plainTitle(a) === plainTitle(b)), wanted: () => !!lidarr,
-  }) : null
+  }, cfg.inboxWaitMinutes * 60_000) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
   let demoTimer: ReturnType<typeof setInterval> | undefined
@@ -367,6 +367,31 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     needLibrary().scanner.rescan()
     return { ok: true }
   })
+  // --- Download-Ordner ------------------------------------------------------
+
+  app.get('/api/inbox', async (req) => {
+    await requireAdmin(req)
+    return { inbox: needLibrary().inbox.status() }
+  })
+  app.put<{ Body: { path?: unknown; target?: unknown } }>('/api/inbox', async (req) => {
+    await requireAdmin(req)
+    await needLibrary().inbox.configure(req.body?.path, req.body?.target)
+    void library!.inbox.run()
+    return { ok: true }
+  })
+  app.delete('/api/inbox', async (req) => {
+    await requireAdmin(req)
+    await needLibrary().inbox.remove()
+    return { ok: true }
+  })
+  /** Sofort nachsehen. Mit `old` auch, was beim Auswählen schon da lag. */
+  app.post<{ Body: { old?: unknown } }>('/api/inbox/run', async (req, reply) => {
+    await requireAdmin(req)
+    needLibrary().inbox.again(req.body?.old === true)
+    void library!.inbox.run()
+    return reply.code(202).send({ ok: true })
+  })
+
   app.post('/api/library/scan', async (req, reply) => {
     await requireAdmin(req)
     void needLibrary().scanner.scan()

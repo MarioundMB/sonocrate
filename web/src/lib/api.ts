@@ -37,6 +37,12 @@ export interface BrowseResult { path: string | null; parent: string | null; fold
 export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean; fixCovers: boolean }
 /** Ein Bild zur Auswahl. Der Server holt es selbst, der Browser nennt nur den Schlüssel. */
 export interface CoverOption { key: string; title: string; note: string; image: string }
+export interface InboxStatus {
+  path: string; target: string; running: boolean; lastRun: number | null; error: string | null
+  waiting: number; old: number; known: number
+  placed: { artist: string; album: string; songs: number; at: number }[]
+  problems: { path: string; note: string }[]
+}
 export interface LibraryStatus {
   /** `null`: mit ONLINE=false abgeschaltet */
   online: OnlineOptions | null
