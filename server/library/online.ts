@@ -20,11 +20,11 @@ export interface OnlineOptions {
 /** Ein Bild zur Auswahl. `key` sagt dem Server, woher er es holt. */
 export interface CoverOption { key: string; title: string; note: string; image: string }
 export interface OnlineSources {
-  options(q: { kind: 'album' | 'artist'; title: string; artist: string; mbid?: string; query?: string }): Promise<CoverOption[]>
+  options(q: { kind: 'album' | 'artist'; title: string; artist: string; names?: string[]; mbid?: string; query?: string }): Promise<CoverOption[]>
   /** Lädt ein Bild aus der Auswahl. Unbekannte Schlüssel ergeben `null`. */
   pick(key: string): Promise<Uint8Array | null>
-  albumImage(q: { title: string; artist: string; mbid?: string }): Promise<Uint8Array | null>
-  artistImage(q: { name: string; mbid?: string }): Promise<Uint8Array | null>
+  albumImage(q: { title: string; artist: string; names?: string[]; mbid?: string }): Promise<Uint8Array | null>
+  artistImage(q: { name: string; names?: string[]; mbid?: string }): Promise<Uint8Array | null>
   lyrics(q: { title: string; artist: string; album?: string; seconds: number }): Promise<string | null>
 }
 export interface OnlineStatus { running: boolean; done: number; total: number; found: number; saved: number; fixed: number; error: string | null }
@@ -46,7 +46,7 @@ export class Online {
   private asking = new Map<string, Promise<string | null>>()
 
   constructor(private db: DatabaseSync, private folders: () => string[], private dir: string, private sources: OnlineSources, readonly options: () => OnlineOptions,
-    private chosen: Chosen, private original: (albumId: string) => Promise<Uint8Array | null>) {}
+    private chosen: Chosen, private original: (albumId: string) => Promise<Uint8Array | null>, private namesOf: (artist: string) => string[]) {}
 
   imageFile = (id: string) => join(this.dir, `${id}.jpg`)
 
@@ -135,7 +135,7 @@ export class Online {
       const covered = mine.find((s) => s.hasCover)
       if (!image && covered && this.options().saveImages) image = await embedded(covered.path)
       if (!image && !covered) image = await fetchOnce(a.id, () => this.sources.albumImage({
-        title: a.name, artist, mbid,
+        title: a.name, artist, names: this.namesOf(artist), mbid,
       }))
       if (this.stopped) return
       // Nur in Ordner, die allein diesem Album gehören. In einem Sammelordner träfe das Bild auch fremde Songs.
@@ -150,7 +150,7 @@ export class Online {
       if (home && (await hasImage([home], ARTIST_IMAGE))) continue
       const albumTag = this.db.prepare('SELECT mbAlbumArtist AS id FROM songs JOIN albums a ON a.id = songs.albumId WHERE a.artistId = ? AND mbAlbumArtist IS NOT NULL LIMIT 1').get(a.id) as { id: string } | undefined
       const image = (await readFile(this.chosen.has(a.id) ? this.chosen.file(a.id) : this.imageFile(a.id)).catch(() => null)) ?? (await fetchOnce(a.id, () => this.sources.artistImage({
-        name: a.name, mbid: albumTag?.id ?? (byArtist.get(a.id) ?? []).find((s) => s.mbArtist)?.mbArtist,
+        name: a.name, names: this.namesOf(a.name), mbid: albumTag?.id ?? (byArtist.get(a.id) ?? []).find((s) => s.mbArtist)?.mbArtist,
       })))
       if (this.stopped) return
       await save(home, 'artist.jpg', image)
@@ -162,7 +162,7 @@ export class Online {
     if (this.chosen.has(id) || this.db.prepare('SELECT 1 FROM cover_checks WHERE id = ?').get(id)) return
     const shown = await this.original(id)
     if (!shown || !imageType(shown)) return
-    const official = await this.sources.albumImage({ title, artist, mbid })
+    const official = await this.sources.albumImage({ title, artist, names: this.namesOf(artist), mbid })
     if (this.stopped) return
     if (official && imageType(official) && (await clearlyDifferent(shown, official).catch(() => false))) {
       const image = await toJpeg(official, 1200)

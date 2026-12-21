@@ -14,7 +14,8 @@ export interface Album {
   /** Lizenz- und Rechteangaben aus den Dateien */
   copyright?: string[]
 }
-export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[] }
+export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[]; /** Andere Namen, unter denen er in den Dateien steht */ aliases?: string[] }
+export interface ArtistNames { name: string; aliases: { id: string; name: string }[]; suggestions: { id: string; name: string; albums: number; sure: boolean }[] }
 export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
   coverArt?: string; entry?: Song[]

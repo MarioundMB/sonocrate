@@ -53,6 +53,14 @@ const faces = await patient(() => web.options({ kind: 'artist', title: 'Portishe
 console.log('Künstlerbilder', faces.map((o) => `${o.key.split(':')[0]} ${o.title} (${o.note})`))
 assert.ok(faces.length && (await web.pick(faces[0]!.key)))
 
+// Wer sich umbenannt hat, muss auch unter dem alten Namen zu finden sein
+for (const old of ['TJ_beastboy', 'Beastboy', 'Snoop Lion']) {
+  const who = await patient(() => mb.find(old, same)).catch((err) => { if (err.status !== 404) throw err; return null })
+  const all = who ? await patient(() => mb.names(who)) : []
+  console.log(`${old}: ${who ?? 'unbekannt'}`, all.slice(0, 25))
+  if (who && old === 'TJ_beastboy') console.log((await patient(() => mb.artist(who))).groups.map((g) => `${g.year} ${g.kind} ${g.title}`).slice(0, 40))
+}
+
 // Album zu einem Song, wie beim Übertragen von Playlists
 const loose = (a: string, b: string) => plainTitle(a) === plainTitle(b)
 for (const [title, artist, album, expected] of [

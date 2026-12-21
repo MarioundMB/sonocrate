@@ -305,6 +305,33 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return { ok: true }
   })
 
+  // --- Künstler mit mehreren Namen --------------------------------------------
+
+  const artistId = (id: unknown) => {
+    if (typeof id !== 'string' || !/^ar-[0-9a-f]{16}$/.test(id)) throw new HttpError(400, 'Ungültige Adresse')
+    return id
+  }
+  app.get<{ Params: { id: string } }>('/api/artists/:id/names', async (req) => {
+    await requireAdmin(req)
+    const id = artistId(req.params.id)
+    const { name } = needLibrary().artistNames(id, undefined, [])
+    // Ohne Internet oder ohne Treffer bleiben die Vorschläge aus der eigenen Bibliothek.
+    const ask = cfg.online || !!lidarr
+    const mbid = ask ? await findArtist(name).catch(() => undefined) : needLibrary().artistMbid(id)
+    const known = mbid && ask ? await musicbrainz.names(mbid).catch(() => []) : []
+    return needLibrary().artistNames(id, mbid, known)
+  })
+  app.post<{ Params: { id: string }; Body: { into?: unknown } }>('/api/artists/:id/merge', async (req) => {
+    await requireAdmin(req)
+    await needLibrary().mergeArtists(artistId(req.params.id), artistId(req.body?.into))
+    return { ok: true }
+  })
+  app.delete<{ Params: { id: string } }>('/api/artists/:id/merge', async (req) => {
+    await requireAdmin(req)
+    await needLibrary().splitArtist(artistId(req.params.id))
+    return { ok: true }
+  })
+
   /** Was aus dem Internet ergänzt wird. Gilt für den ganzen Server. */
   app.put<{ Body: Partial<Record<keyof OnlineOptions, unknown>> }>('/api/library/online', async (req) => {
     await requireAdmin(req)
@@ -476,15 +503,17 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   // --- Ansehen, bevor man anfragt ------------------------------------------
 
   /** Welche Alben dieses Künstlers schon in der Bibliothek stehen: Name des Albums → ID */
-  const owned = async (session: Session, artist: string): Promise<Map<string, string>> => {
+  const owned = async (session: Session, artist: string, mbid?: string): Promise<Map<string, string>> => {
     const { searchResult3 } = await source.call('search3', session, { query: artist, artistCount: '10', albumCount: '0', songCount: '0' }) as any
-    const hits = (searchResult3.artist ?? []).filter((a: any) => norm(a.name) === norm(artist))
-    const pages = await Promise.all(hits.map((a: any) => source.call('getArtist', session, { id: a.id }) as any))
+    const hits = (searchResult3.artist ?? []).filter((a: any) => norm(a.name) === norm(artist) || library?.names.all(a.name).some((n) => norm(n) === norm(artist))).map((a: any) => a.id as string)
+    // Bei MusicBrainz heißt er womöglich anders als in der Bibliothek.
+    const ids = new Set<string>([...hits, ...(mbid ? library?.names.byMbid(mbid) ?? [] : [])])
+    const pages = (await Promise.all([...ids].map((id) => (source.call('getArtist', session, { id }) as Promise<any>).catch(() => null)))).filter(Boolean)
     return new Map(pages.flatMap((p: any) => p.artist.album ?? []).map((a: any) => [albumKey(a.name), a.id]))
   }
   const mark = async (req: FastifyRequest, artist: string, artistId: string | undefined, ids: { id: string; title: string }[]) => {
     const [have, watched] = await Promise.all([
-      owned(requireSession(req), artist).catch(() => new Map<string, string>()),
+      owned(requireSession(req), artist, artistId).catch(() => new Map<string, string>()),
       // Ist Lidarr gerade weg, fehlt nur die Markierung.
       artistId ? needLidarr().monitored(artistId).catch(() => new Set<string>()) : new Set<string>(),
     ])
@@ -510,13 +539,21 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const [marks] = await mark(req, album.artist, album.artistId, [album])
     return { ...album, ...marks }
   })
+  const findArtist = async (name: string) => {
+    const id = library?.names.idOf(library.names.resolve(name))
+    const known = id && library!.artistMbid(id)
+    if (known) return known
+    const found = await musicbrainz.find(library?.names.all(name) ?? name, (a, b) => norm(a) === norm(b))
+    if (id) library!.names.remember(id, found)
+    return found
+  }
   /** Vom Künstler in der Bibliothek zu seinem Eintrag bei MusicBrainz. */
   app.get<{ Querystring: { artist?: string } }>('/api/discover/find', async (req) => {
     await requireUser(req)
     needLidarr()
     const name = String(req.query.artist ?? '').trim().slice(0, 200)
     if (!name) throw new HttpError(400, 'Der Name fehlt')
-    return { id: await musicbrainz.find(name, (a, b) => norm(a) === norm(b)) }
+    return { id: await findArtist(name) }
   })
 
   app.get('/api/requests', async (req) => {

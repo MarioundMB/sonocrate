@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ImagePlus, ImageUp, RotateCcw, Search, X } from 'lucide-react'
+import { ImagePlus, ImageUp, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type CoverOption } from '../lib/api'
 import { queryClient, useMe } from '../lib/queries'
 import { toast } from '../lib/ui'
+import { ArtistNames } from './ArtistNames'
 import { Empty, ErrorNote, Loading } from './bits'
 
 const readBase64 = (file: File) => new Promise<string>((ok, fail) => {
@@ -20,10 +21,10 @@ export function CoverButton({ id, name, coverArt, round }: { id: string; name: s
   const me = useMe().data
   const [open, setOpen] = useState(false)
   if (!me?.isAdmin || me.source !== 'eigen') return null
-  const label = round ? 'Bild ändern' : 'Cover ändern'
+  const label = round ? 'Künstler bearbeiten' : 'Cover ändern'
   return (
     <>
-      <button className="icon-btn" aria-label={label} title={label} onClick={() => setOpen(true)}><ImagePlus size={26} /></button>
+      <button className="icon-btn" aria-label={label} title={label} onClick={() => setOpen(true)}>{round ? <Pencil size={24} /> : <ImagePlus size={26} />}</button>
       {open && <CoverPicker id={id} name={name} round={round} changed={!!coverArt?.startsWith(`${id}~`)} close={() => setOpen(false)} />}
     </>
   )
@@ -32,6 +33,7 @@ export function CoverButton({ id, name, coverArt, round }: { id: string; name: s
 function CoverPicker({ id, name, round, changed, close }: { id: string; name: string; round?: boolean; changed: boolean; close: () => void }) {
   const box = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'bild' | 'namen'>('bild')
   const [query, setQuery] = useState('')
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => { box.current?.showModal() }, [])
@@ -53,9 +55,16 @@ function CoverPicker({ id, name, round, changed, close }: { id: string; name: st
   const items = (found.data ?? []).filter((o) => !broken.has(o.key))
   const busy = save.isPending && save.variables && 'key' in save.variables ? save.variables.key : null
   return (
-    <dialog ref={box} className="picker" aria-label={`Bild für ${name}`} onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+    <dialog ref={box} className="picker" aria-label={`${name} bearbeiten`} onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="picker-body">
         <header><h2>{name}</h2><button className="icon-btn" aria-label="Schließen" onClick={close}><X size={24} /></button></header>
+        {round && (
+          <div className="chips">
+            <button className="chip" aria-pressed={tab === 'bild'} onClick={() => setTab('bild')}>Bild</button>
+            <button className="chip" aria-pressed={tab === 'namen'} onClick={() => setTab('namen')}>Andere Namen</button>
+          </div>
+        )}
+        {tab === 'namen' ? <ArtistNames id={id} close={close} /> : <>
         <form className="picker-search" onSubmit={(e) => { e.preventDefault(); setQuery(String(new FormData(e.currentTarget).get('q')).trim()) }}>
           <input name="q" type="search" enterKeyHint="search" aria-label="Andere Suche" placeholder={round ? 'Anderer Name' : 'Künstler und Album'} />
           <button className="pill" aria-label="Suchen"><Search size={18} /></button>
@@ -76,6 +85,7 @@ function CoverPicker({ id, name, round, changed, close }: { id: string; name: st
               <b>{o.title}</b><small>{busy === o.key ? 'Lädt…' : o.note}</small>
             </button>
           ))}</div>}
+        </>}
       </div>
     </dialog>
   )

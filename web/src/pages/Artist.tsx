@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { Disc3, Shuffle } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, Cover, ErrorNote, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
 import { CoverButton } from '../components/CoverPicker'
 import { TrackList } from '../components/TrackList'
@@ -29,6 +29,8 @@ export function ArtistPage() {
   })
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="hero" />
+  // Nach dem Zusammenlegen führt die alte Adresse zum neuen Eintrag.
+  if (artist.id !== id) return <Navigate to={`/artist/${artist.id}`} replace />
   const source = `/artist/${id}`
   const albums = [...(artist.album ?? [])].sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
   const bio = plain(info?.biography)
@@ -39,7 +41,7 @@ export function ArtistPage() {
       <header className="hero artist-hero">
         <Cover id={artist.coverArt} size={640} round />
         <div><span className="kind">Künstler</span><h1 className={artist.name.length > 18 ? 'mid' : ''}>{artist.name}</h1>
-          <p>{albums.length} {albums.length === 1 ? 'Album' : 'Alben'} in deiner Bibliothek</p></div>
+          <p>{albums.length} {albums.length === 1 ? 'Album' : 'Alben'} in deiner Bibliothek{!!artist.aliases?.length && <><br />Auch als {artist.aliases.join(', ')}</>}</p></div>
       </header>
       <div className="actions">
         <PlayButton source={source} className="lg" size={26} load={() => (top.length ? top : all())} />
@@ -47,7 +49,7 @@ export function ArtistPage() {
           try { player.playShuffled(await all(), source) } catch (err) { toastError(err) }
         }}><Shuffle size={26} /></button>
         <StarButton kind="artist" id={id} starred={artist.starred} size={28} />
-        <CoverButton id={id} name={artist.name} coverArt={artist.coverArt} round />
+        <CoverButton id={artist.id} name={artist.name} coverArt={artist.coverArt} round />
         {lidarr && <button className="pill" disabled={find.isPending} onClick={() => find.mutate(artist.name)}><Disc3 size={16} />{find.isPending ? 'Suche…' : 'Was fehlt mir?'}</button>}
       </div>
       {top.length > 0 && <section className="section"><h2>Beliebt</h2><TrackList songs={top.slice(0, 5)} source={source} header={false} /></section>}

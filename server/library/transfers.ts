@@ -33,8 +33,9 @@ export class Transfers {
 
   create(owner: string, lists: ListedPlaylist[]): string[] {
     const index = this.index()
+    const all = this.library.names.all.bind(this.library.names)
     const ids = lists.map(({ name, songs }) => {
-      const hits = songs.map((s) => match(index, s))
+      const hits = songs.map((s) => match(index, s, all))
       const id = this.library.createPlaylist(owner, name, hits.filter((x) => x !== null))
       transaction(this.db, () => {
         const add = this.db.prepare('INSERT INTO transfer_songs (playlistId, ord, songId, title, artist, album, albumArtist, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -53,7 +54,7 @@ export class Transfers {
     const index = this.index()
     transaction(this.db, () => {
       for (const row of open) {
-        const songId = match(index, { title: row.title, artist: row.artist, album: row.album ?? undefined, seconds: row.seconds ?? undefined })
+        const songId = match(index, { title: row.title, artist: row.artist, album: row.album ?? undefined, seconds: row.seconds ?? undefined }, (n) => this.library.names.all(n))
         if (!songId) continue
         this.db.prepare('UPDATE transfer_songs SET songId = ? WHERE rowid = ?').run(songId, row.rowid)
         // Hinter den nächsten Vorgänger, der noch in der Playlist steht. So bleibt die Reihenfolge, auch wenn jemand umgeräumt hat.
@@ -76,11 +77,12 @@ export class Transfers {
 
   private async work() {
     let failures = 0
+    const names = (s: string) => [...new Set(artistNames(s).flatMap((n) => this.library.names.all(n)))]
     while (!this.stopped && failures < 3 && this.wanted()) {
       const row = this.db.prepare('SELECT rowid, * FROM transfer_songs WHERE songId IS NULL AND searched = 0 ORDER BY rowid LIMIT 1').get() as Row | undefined
       if (!row) return
       try {
-        const album = await this.findAlbum!({ title: row.title, artists: artistNames(row.artist), album: row.album ?? undefined, albumArtists: artistNames(row.albumArtist ?? row.artist) })
+        const album = await this.findAlbum!({ title: row.title, artists: names(row.artist), album: row.album ?? undefined, albumArtists: names(row.albumArtist ?? row.artist) })
         if (this.stopped) return
         failures = 0
         this.db.prepare('UPDATE transfer_songs SET searched = 1, mbAlbum = ?, foundTitle = ?, foundArtist = ? WHERE rowid = ?').run(album?.id ?? null, album?.title ?? null, album?.artist ?? null, row.rowid)
@@ -124,8 +126,8 @@ export class Transfers {
   }
 }
 
-function match(index: Map<string, Row[]>, s: { title: string; artist: string; album?: string; seconds?: number }): string | null {
-  const names = new Set(artistNames(s.artist).map(norm))
+function match(index: Map<string, Row[]>, s: { title: string; artist: string; album?: string; seconds?: number }, all: (name: string) => string[]): string | null {
+  const names = new Set(artistNames(s.artist).flatMap(all).map(norm))
   const hits = (index.get(plainTitle(s.title)) ?? []).filter((x) => [x.mainArtist, ...artistNames(x.artist)].some((n) => names.has(norm(n))))
   // Gleicher Titel, aber deutlich andere Länge ist meist eine andere Aufnahme.
   const near = s.seconds ? hits.filter((x) => Math.abs(x.duration - s.seconds!) <= 12) : hits

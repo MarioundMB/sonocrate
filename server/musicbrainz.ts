@@ -36,6 +36,9 @@ function group(g: any, size: 250 | 500 = 250): DiscoverGroup {
 }
 const credit = (list: any[] = []) => list.map((c) => `${c.name ?? c.artist?.name ?? ''}${c.joinphrase ?? ''}`).join('')
 
+/** Wörtliche Suche nach genau diesem Text */
+const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
+
 export class MusicBrainz {
   private tail: Promise<unknown> = Promise.resolve()
   private waiting = 0
@@ -97,20 +100,41 @@ export class MusicBrainz {
     }
   }
 
-  /** Sucht zu einem Namen aus der Bibliothek den passenden Eintrag. Nur bei gleichem Namen, sonst lieber keinen. */
-  async find(name: string, same: (a: string, b: string) => boolean): Promise<string> {
-    const query = `artist:"${name.replace(/["\\]/g, '\\$&')}"`
-    const { artists = [] } = await this.get(`artist?query=${encodeURIComponent(query)}&limit=10`)
-    const hit = artists.find((a: any) => same(a.name, name) || (a.aliases ?? []).some((x: any) => same(x.name, name)))
-    if (!hit) throw new DiscoverError(`MusicBrainz kennt „${name}“ nicht`, 404)
-    return hit.id
+  /**
+   * Sucht zu einem Namen aus der Bibliothek den passenden Eintrag. Nur bei gleichem Namen, sonst lieber keinen.
+   * Manche haben sich umbenannt. Dann hilft, welcher Name auf ihren alten Veröffentlichungen steht.
+   */
+  async find(name: string | string[], same: (a: string, b: string) => boolean): Promise<string> {
+    const names = [name].flat().slice(0, 5)
+    for (const n of names) {
+      const { artists = [] } = await this.get(`artist?query=${encodeURIComponent(`artist:${quote(n)} OR alias:${quote(n)}`)}&limit=10`)
+      const hit = artists.find((a: any) => same(a.name, n)) ?? artists.find((a: any) => (a.aliases ?? []).some((x: any) => same(x.name, n)))
+      if (hit) return hit.id
+    }
+    for (const n of names) for (const [kind, list] of [['release-group', 'release-groups'], ['recording', 'recordings']] as const) {
+      const found = await this.get(`${kind}?query=${encodeURIComponent(`creditname:${quote(n)}`)}&limit=50`)
+      const votes = new Map<string, number>()
+      for (const g of found[list] ?? []) for (const c of g['artist-credit'] ?? [])
+        if (c.artist?.id && same(c.name ?? '', n)) votes.set(c.artist.id, (votes.get(c.artist.id) ?? 0) + 1)
+      const best = [...votes].sort((a, b) => b[1] - a[1])[0]
+      if (best) return best[0]
+    }
+    throw new DiscoverError(`MusicBrainz kennt „${names[0]}“ nicht`, 404)
+  }
+  /** Alle Namen, unter denen jemand etwas veröffentlicht hat */
+  async names(id: string): Promise<string[]> {
+    const a = await this.get(`artist/${id}?inc=aliases`)
+    const page = await this.get(`release-group?artist=${id}&inc=artist-credits&limit=100`)
+    const credits = (page['release-groups'] ?? []).flatMap((g: any) => g['artist-credit'] ?? []).filter((c: any) => c.artist?.id === id).map((c: any) => c.name)
+    return [...new Set<string>([a.name, ...(a.aliases ?? []).map((x: any) => x.name), ...credits].filter(Boolean))]
   }
 
-  async findAlbum(title: string, artist: string, same: (a: string, b: string) => boolean): Promise<string> {
-    const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
-    const found = await this.get(`release-group?query=${encodeURIComponent(`releasegroup:${quote(title)} AND artist:${quote(artist)}`)}&limit=10`)
+  async findAlbum(title: string, artist: string | string[], same: (a: string, b: string) => boolean): Promise<string> {
+    const names = [artist].flat().slice(0, 5)
+    const by = names.flatMap((n) => [`artist:${quote(n)}`, `artistname:${quote(n)}`, `creditname:${quote(n)}`]).join(' OR ')
+    const found = await this.get(`release-group?query=${encodeURIComponent(`releasegroup:${quote(title)} AND (${by})`)}&limit=10`)
     const hit = (found['release-groups'] ?? []).find((g: any) =>
-      same(g.title, title) && (same(credit(g['artist-credit']), artist) || g['artist-credit']?.some((c: any) => same(c.artist?.name ?? c.name, artist))))
+      same(g.title, title) && names.some((n) => same(credit(g['artist-credit']), n) || g['artist-credit']?.some((c: any) => same(c.artist?.name ?? '', n) || same(c.name ?? '', n))))
     if (!hit) throw new DiscoverError(`MusicBrainz kennt „${title}“ nicht`, 404)
     return hit.id
   }
@@ -120,9 +144,8 @@ export class MusicBrainz {
    * `null`, wenn sich nichts Passendes findet.
    */
   async albumOf(q: { title: string; artists: string[]; album?: string; albumArtists: string[] }, same: (a: string, b: string) => boolean): Promise<{ id: string; title: string; artist: string } | null> {
-    const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
     const by = (list: any[] = [], names: string[]) => list.some((c) => names.some((n) => same(c.name ?? '', n) || same(c.artist?.name ?? '', n))) || names.some((n) => same(credit(list), n))
-    const any = (field: string, names: string[]) => `(${names.slice(0, 6).map((n) => `${field}:${quote(n)}`).join(' OR ')})`
+    const any = (field: string, names: string[]) => `(${names.slice(0, 6).flatMap((n) => [field, 'artistname', 'creditname'].map((f) => `${f}:${quote(n)}`)).join(' OR ')})`
     const result = (g: any, list: any[]) => ({ id: g.id as string, title: g.title as string, artist: credit(list) })
     let fallback: { id: string; title: string; artist: string } | null = null
     if (q.album) {

@@ -11,6 +11,7 @@ import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
+import { Names } from './names.ts'
 import { Online, type OnlineOptions, type OnlineSources } from './online.ts'
 import { Transfers, type FindAlbum } from './transfers.ts'
 import { Users } from './users.ts'
@@ -34,6 +35,7 @@ export class Library implements Source {
   readonly online?: Online
   readonly transfers: Transfers
   readonly chosen: Chosen
+  readonly names: Names
   readonly covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
@@ -42,10 +44,11 @@ export class Library implements Source {
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
     this.users = new Users(this.db)
-    this.scanner = new Scanner(this.db, () => this.folders.list())
+    this.names = new Names(this.db)
+    this.scanner = new Scanner(this.db, () => this.folders.list(), this.names)
     this.chosen = new Chosen(this.db, join(dataDir, 'bilder', 'gewaehlt'))
     if (sources) {
-      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id))
+      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name))
     }
     this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
     this.scanner.onDone = (changed) => {
@@ -92,12 +95,58 @@ export class Library implements Source {
       .map((a) => ({ id: a.id as string, title: a.name as string, artist: a.artist as string, coverArt: this.chosen.coverId(a.id) }))
   }
   /** Wonach für ein Bild zu suchen ist: Album oder Künstler samt bekannter MusicBrainz-ID */
-  coverSubject(id: string): { kind: 'album' | 'artist'; title: string; artist: string; mbid?: string } {
+  coverSubject(id: string): { kind: 'album' | 'artist'; title: string; artist: string; mbid?: string; names: string[] } {
     const album = this.db.prepare('SELECT name, artist, (SELECT mbAlbum FROM songs WHERE albumId = albums.id AND mbAlbum IS NOT NULL LIMIT 1) AS mbid FROM albums WHERE id = ?').get(id) as Row | undefined
-    if (album) return { kind: 'album', title: album.name, artist: album.artist, mbid: album.mbid ?? undefined }
+    if (album) return { kind: 'album', title: album.name, artist: album.artist, mbid: album.mbid ?? undefined, names: this.names.all(album.artist) }
     const artist = this.db.prepare('SELECT name FROM artists WHERE id = ?').get(id) as Row | undefined
-    if (artist) return { kind: 'artist', title: artist.name, artist: artist.name }
+    if (artist) return { kind: 'artist', title: artist.name, artist: artist.name, mbid: this.artistMbid(id), names: this.names.all(artist.name) }
     throw missing('Eintrag')
+  }
+
+  // --- Künstler mit mehreren Namen ----------------------------------------------
+
+  /** Seine MusicBrainz-ID, wenn sie in den Dateien steht oder schon einmal gefunden wurde */
+  artistMbid(id: string): string | undefined {
+    const known = this.db.prepare('SELECT mbid FROM artist_mb WHERE artistId = ?').get(id)?.mbid as string | undefined
+    return known ?? (this.db.prepare(`SELECT s.mbAlbumArtist AS mbid FROM songs s JOIN albums a ON a.id = s.albumId
+      WHERE a.artistId = ? AND s.missing = 0 AND s.mbAlbumArtist IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`).get(id)?.mbid as string | undefined)
+  }
+  private artistRow(id: string): Row {
+    const row = this.db.prepare('SELECT id, name, albumCount FROM artists WHERE id = ?').get(id) as Row | undefined
+    if (!row || row.name === 'Verschiedene Künstler') throw missing('Künstler')
+    return row
+  }
+  /** Vorschläge, wer derselbe sein könnte: gleiche MusicBrainz-ID, dort bekannte Namen oder ein Name im anderen. */
+  artistNames(id: string, mbid: string | undefined, known: string[]) {
+    const me = this.artistRow(id)
+    const letters = (s: string) => norm(s).replace(/[^\p{L}\p{N}]+/gu, '')
+    const same = new Set(known.map(letters))
+    const linked = new Set(mbid ? this.names.byMbid(mbid) : [])
+    const mine = letters(me.name)
+    const suggestions = (this.db.prepare("SELECT id, name, albumCount FROM artists WHERE id <> ? AND name NOT IN ('Verschiedene Künstler', 'Unbekannter Künstler') ORDER BY albumCount DESC").all(id) as Row[])
+      .map((a) => {
+        const other = letters(a.name)
+        const [short, long] = mine.length < other.length ? [mine, other] : [other, mine]
+        return { id: a.id as string, name: a.name as string, albums: a.albumCount as number, sure: linked.has(a.id) || (!!other && same.has(other)), near: short.length >= 5 && long.includes(short) }
+      })
+      .filter((a) => a.sure || a.near).sort((a, b) => Number(b.sure) - Number(a.sure)).slice(0, 8).map(({ near: _n, ...a }) => a)
+    return { name: me.name as string, aliases: this.names.aliases(id), suggestions }
+  }
+  /** Legt zwei Künstler zusammen. `from` verschwindet, seine Musik steht danach unter `into`. */
+  async mergeArtists(from: string, into: string) {
+    if (from === into) throw new SourceError('Das ist derselbe Künstler', 10)
+    const [old, target] = [this.artistRow(from), this.artistRow(into)]
+    transaction(this.db, () => {
+      this.db.prepare("INSERT OR IGNORE INTO stars SELECT username, kind, ?, at FROM stars WHERE kind = 'artist' AND itemId = ?").run(into, from)
+      this.names.link({ id: from, name: old.name }, target.name)
+    })
+    await this.scanner.regroup()
+    // Playlists, die unter dem einen Namen gewartet haben, passen jetzt vielleicht.
+    this.transfers.arrive()
+  }
+  async splitArtist(alias: string) {
+    this.names.unlink(alias)
+    await this.scanner.regroup()
   }
 
   // --- Abfragen ---------------------------------------------------------------
@@ -108,7 +157,7 @@ export class Library implements Source {
       LEFT JOIN stars st ON st.username = ? AND st.kind = 'song' AND st.itemId = s.id
       LEFT JOIN plays p ON p.username = ? AND p.songId = s.id
       WHERE s.missing = 0 ${tail}`).all(user, user, ...args) as Row[]).map((s) => ({
-      id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: s.artist, artistId: s.artistId,
+      id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: this.names.shown(s.artist), artistId: s.artistId,
       track: s.track ?? undefined, discNumber: s.disc ?? undefined, year: s.year ?? undefined, genre: s.genre ?? undefined,
       coverArt: this.chosen.coverId(s.albumId), duration: Math.round(s.duration), suffix: s.suffix, contentType: AUDIO[s.suffix], bitRate: s.bitRate ?? undefined,
       created: iso(s.created), playCount: s.playCount ?? 0, starred: s.starred ? iso(s.starred) : undefined,
@@ -249,11 +298,13 @@ export class Library implements Source {
         return { artists: { index: [...index].map(([name, artist]) => ({ name, artist })) } }
       }
       case 'getArtist': {
-        const artist = this.artists(user, 'WHERE a.id = ?', id)[0]
+        const now = this.names.resolveId(id)
+        const artist = this.artists(user, 'WHERE a.id = ?', now)[0]
         if (!artist) throw missing('Künstler')
         // Wer nur auf Samplern vorkommt, zeigt eben diese.
-        const album = this.albums(user, `WHERE a.artistId = ? OR a.id IN (SELECT albumId FROM songs WHERE artistId = ? AND missing = 0) ORDER BY a.year DESC`, id, id)
-        return { artist: { ...artist, album } }
+        const album = this.albums(user, `WHERE a.artistId = ? OR a.id IN (SELECT albumId FROM songs WHERE artistId = ? AND missing = 0) ORDER BY a.year DESC`, now, now)
+        const aliases = this.names.aliases(now).map((a) => a.name)
+        return { artist: { ...artist, album, aliases: aliases.length ? aliases : undefined } }
       }
       case 'getArtistInfo2': {
         const genre = (this.db.prepare('SELECT genre FROM songs WHERE artistId = ? AND missing = 0 AND genre IS NOT NULL GROUP BY genre ORDER BY count(*) DESC LIMIT 1').get(id) as Row | undefined)?.genre

@@ -10,6 +10,9 @@ const group = (a: any) => ({
 })
 const credits = (a: any) => [{ name: a.artistName, joinphrase: '', artist: { id: a.foreignArtistId, name: a.artistName } }]
 
+/** Früherer Name, der nur noch auf alten Veröffentlichungen steht, wie bei jemandem, der sich umbenannt hat */
+const FORMER = { name: 'TJ_Kante', now: 'Hafenkante' }
+
 export const mbCalls: { path: string; agent: string }[] = []
 /** Auf `true` antwortet alles mit 503, wie bei zu vielen Anfragen. */
 export const mbState = { busy: false }
@@ -26,12 +29,17 @@ export function startMusicBrainz(port: number): Promise<Server> {
     const [kind, id] = url.pathname.replace('/ws/2/', '').split('/')
     const q = url.searchParams
     if (kind === 'artist' && !id) {
-      const name = (q.get('dismax') ? q.get('query')! : /"(.*)"/.exec(q.get('query') ?? '')?.[1] ?? '').toLowerCase()
+      const name = (q.get('dismax') ? q.get('query')! : /"(.*?)"/.exec(q.get('query') ?? '')?.[1] ?? '').toLowerCase()
       return send({ count: 1, artists: catalog.artists.filter((a) => a.artistName.toLowerCase().includes(name)).map((a) => ({ id: a.foreignArtistId, name: a.artistName, score: 100 })) })
     }
     if (kind === 'artist') {
       const a = catalog.artists.find((x) => x.foreignArtistId === id)
       return a ? send({ id, name: a.artistName, type: 'Group', area: { name: 'Germany' }, 'life-span': { begin: '2019-04', end: null, ended: false }, disambiguation: '' }) : send({ error: 'Not Found' }, 404)
+    }
+    const credited = /^creditname:"(.*?)"$/.exec(q.get('query') ?? '')?.[1]
+    if (credited !== undefined) {
+      const albums = credited.toLowerCase() === FORMER.name.toLowerCase() ? catalog.albums.filter((a) => a.artist.artistName === FORMER.now) : []
+      return send({ [`${kind}s`]: albums.map((a) => ({ ...group(a), 'artist-credit': [{ ...credits(a.artist)[0], name: FORMER.name }] })) })
     }
     if (kind === 'release-group' && q.get('dismax')) {
       const words = q.get('query')!.toLowerCase().split(/\s+/)
@@ -51,7 +59,7 @@ export function startMusicBrainz(port: number): Promise<Server> {
       ] }] : [] })
     }
     if (kind === 'release-group' && !id) {
-      const all = catalog.albums.filter((a) => a.artist.foreignArtistId === q.get('artist')).map(group)
+      const all = catalog.albums.filter((a) => a.artist.foreignArtistId === q.get('artist')).map((a) => ({ ...group(a), 'artist-credit': [{ ...credits(a.artist)[0], name: a.artist.artistName === FORMER.now ? FORMER.name : a.artist.artistName }] }))
       return send({ 'release-group-count': all.length, 'release-group-offset': 0, 'release-groups': all.slice(Number(q.get('offset') ?? 0)) })
     }
     if (kind === 'release-group') {

@@ -80,6 +80,9 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     -- Ausgesuchte Bilder (how: hand oder auto) und welche Cover schon geprüft sind
     CREATE TABLE IF NOT EXISTS chosen_covers (id TEXT PRIMARY KEY, at INTEGER NOT NULL, how TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cover_checks (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    -- Alte oder andere Namen eines Künstlers, und wer er bei MusicBrainz ist
+    CREATE TABLE IF NOT EXISTS artist_names (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS artist_mb (artistId TEXT PRIMARY KEY, mbid TEXT NOT NULL);
     -- Übertragene Playlists: jeder Song mit seinem Platz. songId ist leer, solange er auf dem Server fehlt.
     CREATE TABLE IF NOT EXISTS transfer_songs (
       playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE, ord INTEGER NOT NULL,

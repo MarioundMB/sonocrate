@@ -271,6 +271,9 @@ svg { display: block; flex: none; }
 .picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; margin: 0 -8px; }
 .picker-grid button { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding: 8px; border-radius: 6px; text-align: left; transition: transform .2s var(--spring); } .picker-grid button:hover { background: #ffffff14; } .picker-grid button:active { transform: scale(.97); }
 .picker-grid button.is-busy { opacity: 1; background: #ffffff1f; } .picker-grid .cover { width: 100%; margin-bottom: 6px; } .picker-grid b, .picker-grid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; } .picker-grid b { font-weight: 500; }
+.picker .chips { padding: 0; } .picker .chip { min-height: 40px; padding: 0 16px; }
+.names { list-style: none; padding: 0; margin: 0 -8px; } .names li { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 4px 8px; } .names .text { flex: 1; } .names .cover { width: 44px; } .names .pill { min-height: 40px; }
+.which { display: grid; gap: 8px; } .which .pill { min-height: 48px; justify-content: center; overflow-wrap: anywhere; }
 .center { text-align: center; }
 .fixed-covers summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; } .fixed-covers ul { list-style: none; padding: 0; } .fixed-covers li { display: flex; align-items: center; gap: 8px; min-height: 60px; } .fixed-covers .cover { width: 44px; } .fixed-covers .text { flex: 1; } .fixed-covers .pill { min-height: 40px; }
 

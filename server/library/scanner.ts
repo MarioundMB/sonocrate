@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { parseFile, type ICommonTagsResult } from 'music-metadata'
 import { inside } from './folders.ts'
 import { AUDIO } from './formats.ts'
+import type { Names } from './names.ts'
 import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
 
 const VARIOUS = 'Verschiedene Künstler'
@@ -112,7 +113,7 @@ export class Scanner {
   /** Ordner, die sich beim letzten Durchlauf nicht lesen ließen, mit Grund */
   readonly folderErrors = new Map<string, string>()
 
-  constructor(private db: DatabaseSync, private folders: () => string[]) {}
+  constructor(private db: DatabaseSync, private folders: () => string[], private names: Names) {}
 
   /** Nach einer Änderung an den Ordnern: Ein laufender Durchlauf kennt sie noch nicht, danach folgt ein neuer. */
   rescan() {
@@ -243,10 +244,13 @@ export class Scanner {
     }
   }
 
+  /** Ordnet alles neu, ohne Dateien zu lesen, etwa nachdem Künstler zusammengelegt wurden. */
+  regroup = () => this.pause(async () => this.rebuild())
+
   /** Leitet Alben und Künstler neu aus den Songs ab. */
   private rebuild() {
     const songs = this.db.prepare(
-      'SELECT id, path, mainArtist, tagAlbum, tagAlbumArtist, track, year, genre, duration, created FROM songs WHERE missing = 0',
+      'SELECT id, path, title, artist, mainArtist, tagAlbum, tagAlbumArtist, track, year, genre, duration, created FROM songs WHERE missing = 0',
     ).all() as Row[]
 
     // Ohne Albumkünstler im Tag entscheidet der Ordner: mehrere Künstler darin heißt Sampler.
@@ -257,21 +261,27 @@ export class Scanner {
     const folders = new Map<string, Set<string>>()
     for (const s of songs) if (!s.tagAlbumArtist) {
       const key = folderKey(s)
-      folders.set(key, (folders.get(key) ?? new Set()).add(norm(s.mainArtist)))
+      folders.set(key, (folders.get(key) ?? new Set()).add(norm(this.names.resolve(s.mainArtist))))
     }
 
     interface AlbumDraft { id: string; name: string; artist: string; artistId: string; songs: Row[] }
     const albums = new Map<string, AlbumDraft>()
     const artists = new Map<string, { name: string; albums: AlbumDraft[] }>()
-    const artistId = (name: string) => {
+    const ids = new Map<string, string>()
+    const artistId = (raw: string) => {
+      const name = this.names.resolve(raw)
       const id = makeId('ar', norm(name))
       if (!artists.has(id)) artists.set(id, { name, albums: [] })
       return id
     }
     for (const s of songs) {
-      const artist = s.tagAlbumArtist ?? (s.tagAlbum && folders.get(folderKey(s))!.size > 1 ? VARIOUS : s.mainArtist)
+      const tagged = s.tagAlbumArtist ?? (s.tagAlbum && folders.get(folderKey(s))!.size > 1 ? VARIOUS : s.mainArtist)
+      const artist = this.names.resolve(tagged)
       const name = s.tagAlbum ?? 'Einzelne Songs'
-      const id = makeId('al', norm(artist), norm(name))
+      // Gleichnamige Alben eines Künstlers werden eins, auch wenn die Dateien verschiedene Namen von ihm tragen.
+      const key = `${norm(artist)}\u0000${norm(name)}`
+      const id = ids.get(key) ?? makeId('al', norm(tagged), norm(name))
+      ids.set(key, id)
       let album = albums.get(id)
       if (!album) {
         album = { id, name, artist, artistId: artistId(artist), songs: [] }
@@ -291,20 +301,23 @@ export class Scanner {
 
     transaction(this.db, () => {
       this.db.exec('DELETE FROM albums; DELETE FROM artists')
-      const song = this.db.prepare('UPDATE songs SET albumId = ?, artistId = ?, album = ? WHERE id = ?')
-      for (const s of songs) song.run(s.albumId, s.artistId, s.album, s.id)
+      const song = this.db.prepare('UPDATE songs SET albumId = ?, artistId = ?, album = ?, search = ? WHERE id = ?')
+      for (const s of songs) {
+        const shown = this.names.shown(s.artist)
+        song.run(s.albumId, s.artistId, s.album, norm(`${s.title} ${s.artist} ${shown === s.artist ? '' : shown} ${s.tagAlbum ?? ''}`), s.id)
+      }
       const album = this.db.prepare('INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       for (const a of albums.values()) {
         album.run(
           a.id, a.name, a.artist, a.artistId, common(a.songs.map((s) => s.year)), common(a.songs.map((s) => s.genre)),
           Math.max(...a.songs.map((s) => s.created)), a.songs.length, a.songs.reduce((n, s) => n + s.duration, 0),
-          sortKey(a.name), norm(`${a.name} ${a.artist}`),
+          sortKey(a.name), norm(`${a.name} ${this.names.all(a.artist).join(' ')}`),
         )
       }
       const artist = this.db.prepare('INSERT INTO artists VALUES (?, ?, ?, ?, ?, ?)')
       const firstAlbum = new Map<string, string>()
       for (const s of songs) if (!firstAlbum.has(s.artistId)) firstAlbum.set(s.artistId, s.albumId)
-      for (const [id, a] of artists) artist.run(id, a.name, sortKey(a.name), norm(a.name), a.albums.length, a.albums[0]?.id ?? firstAlbum.get(id) ?? null)
+      for (const [id, a] of artists) artist.run(id, a.name, sortKey(a.name), norm(this.names.all(a.name).join(' ')), a.albums.length, a.albums[0]?.id ?? firstAlbum.get(id) ?? null)
     })
   }
 }
