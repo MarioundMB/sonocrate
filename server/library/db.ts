@@ -120,6 +120,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
   })
   if (version < 3) db.exec('PRAGMA user_version = 3')
   if (version < 4) db.exec('ALTER TABLE inbox ADD COLUMN remove INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 4')
+  // Liegen gebliebene Downloads ohne Künstlerangabe noch einmal ansehen
+  if (version < 5) db.exec("DELETE FROM inbox_files WHERE state = 'problem'; PRAGMA user_version = 5")
   return db
 }
 

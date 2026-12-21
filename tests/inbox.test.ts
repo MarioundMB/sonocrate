@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
 import { Library } from '../server/library/library.ts'
+import { guess } from '../server/library/guess.ts'
 import { safeName } from '../server/library/inbox.ts'
 
 const base = mkdtempSync(join(tmpdir(), 'pk-eingang-'))
@@ -105,7 +106,7 @@ describe('Download-Ordner', () => {
     writeFileSync(join(inbox, 'Halb', 'halb.flac'), half.fill(0, Math.floor(half.length / 3)))
     let s = await look()
     expect(s.waiting).toBe(2)
-    expect(s.problems.map((p: any) => p.note).sort()).toEqual(['Die Datei ist unvollständig oder beschädigt', 'In der Datei steht kein Künstler'])
+    expect(s.problems.map((p: any) => p.note).sort()).toEqual(['Die Datei ist unvollständig oder beschädigt', expect.stringContaining('steht ein Künstler')])
     expect(files()).toHaveLength(count)
     rmSync(join(inbox, 'Lädt', '02.mp3.part'))
     s = await look()
@@ -193,6 +194,46 @@ describe('Download-Ordner', () => {
     await look()
     expect(files(inbox)).not.toContain('Alt/fremd.mp3')
     await call('DELETE', '/api/inbox')
+  })
+  it('kommt auch ohne Angaben in den Dateien zurecht', async () => {
+    await call('DELETE', '/api/inbox')
+    await call('PUT', '/api/inbox', { path: inbox, target: music })
+    await look()
+    const bare = (file: string, seconds = 2) => tag(file, {}, seconds)
+    // Lidarr hat ihn einsortiert und dabei die Angaben nachgetragen: anderer Dateiinhalt, gleicher Ton
+    bare(join(inbox, 'xyz', 'track.mp3'))
+    mkdirSync(join(music, 'Kante', 'Lidarr'), { recursive: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-i', join(inbox, 'xyz', 'track.mp3'), '-c', 'copy', '-metadata', 'title=Nachgetragen', '-metadata', 'artist=Kante', '-metadata', 'album=Lidarr', join(music, 'Kante', 'Lidarr', '01.mp3')])
+    // Andere Fassung desselben Songs, nur am Namen zu erkennen. Der Künstler steht dort unter seinem alten Namen.
+    tag(join(music, 'Kante', 'Einzeln', '1.mp3'), { title: 'KLETTER-TURM!', artist: 'Kante', album: 'Einzeln' }, 5)
+    bare(join(inbox, 'TJ_Kante - Irgendwas (2021) [MP3]', '03 - Kletter Turm.mp3'), 5)
+    // Wirklich neu, nur mit Namen
+    bare(join(inbox, 'TJ_Kante - Neuland (2022) [WEB FLAC]', '01. Aufbruch.flac'), 3)
+    bare(join(inbox, 'TJ_Kante - Neuland (2022) [WEB FLAC]', '02. Ankunft.flac'), 4)
+    // Nichts zu erkennen
+    bare(join(inbox, 'track99.mp3'), 7)
+    await call('POST', '/api/library/scan', {})
+    await look()
+    const s = await look()
+    const left = files(inbox)
+    for (const gone of ['xyz/track.mp3', 'TJ_Kante - Irgendwas (2021) [MP3]/03 - Kletter Turm.mp3', 'TJ_Kante - Neuland (2022) [WEB FLAC]/01. Aufbruch.flac']) expect(left).not.toContain(gone)
+    expect(left).toContain('track99.mp3')
+    expect(s.problems.find((p: any) => p.path.endsWith('track99.mp3')).note).toContain('Künstler')
+    expect(files().filter((f) => f.includes('Neuland'))).toEqual(['Kante/Neuland (2022)/01. Aufbruch.flac', 'Kante/Neuland (2022)/02. Ankunft.flac'])
+    const { album, song } = (await call('GET', '/api/rest/search3?query=neuland')).json().searchResult3
+    expect(album).toMatchObject([{ name: 'Neuland', artist: 'Kante', songCount: 2, year: 2022 }])
+    expect(song.map((x: any) => x.title).sort()).toEqual(['Ankunft', 'Aufbruch'])
+  })
+  it('liest Künstler, Album und Titel aus üblichen Namen', () => {
+    const at = (path: string) => { const { artist, album, title, track, year } = guess(join('/dl', path), '/dl'); return [artist, album, title, track, year] }
+    expect(at('Papa Roach - Infest (2000) [FLAC]/02 - Last Resort.flac')).toEqual(['Papa Roach', 'Infest', 'Last Resort', 2, 2000])
+    expect(at('Papa Roach/2000 - Infest/02. Last Resort.mp3')).toEqual(['Papa Roach', 'Infest', 'Last Resort', 2, 2000])
+    expect(at('Papa_Roach-Infest-WEB-2000-GRP/02-papa_roach-last_resort.mp3')).toEqual(['Papa Roach', 'Infest', 'last resort', 2, 2000])
+    expect(at('Papa Roach - Infest/CD 1/Papa Roach - Infest - 02 - Last Resort.mp3')).toEqual(['Papa Roach', 'Infest', 'Last Resort', 2, undefined])
+    expect(at('Papa Roach - Last Resort.mp3')).toEqual(['Papa Roach', undefined, 'Last Resort', undefined, undefined])
+    expect(at('TJ_beastboy - 29 YEARS/29 YEARS.mp3').slice(0, 2)).toEqual(['TJ_beastboy', '29 YEARS'])
+    expect(at('Musik/Last Resort.mp3')[0]).toBeUndefined()
+    expect(at('Last Resort.mp3')[0]).toBeUndefined()
   })
   it('vergisst alles, wenn man den Ordner abwählt', async () => {
     await call('PUT', '/api/inbox', { path: inbox, target: music })

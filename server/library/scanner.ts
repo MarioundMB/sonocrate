@@ -84,7 +84,7 @@ export async function readSong(f: Found): Promise<Row> {
   const title = c.title?.trim() || file.replace(/^\d{1,3}[\s._-]+/, '')
   const main = (c.artists?.[0] ?? artist).replace(/\s+[([]?(feat\.?|ft\.?|featuring)\s.*$/i, '').trim() || artist
   return {
-    path: f.path, mtime: f.mtime, size: f.size, title, artist, mainArtist: main,
+    path: f.path, mtime: f.mtime, size: f.size, title, titled: !!c.title?.trim(), artist, mainArtist: main,
     tagAlbum: c.album?.trim() || null,
     tagAlbumArtist: c.albumArtist?.trim() || (c.compilation ? VARIOUS : null),
     track: c.trackNumber ?? null, disc: c.discNumber ?? null, year: c.year ?? null, genre: c.genres?.[0]?.trim() || null,

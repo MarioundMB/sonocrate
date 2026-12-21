@@ -8,6 +8,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { norm, transaction, type Row } from './db.ts'
 import { inside, type Folders } from './folders.ts'
+import { guess } from './guess.ts'
 import { ALBUM_IMAGE, withoutDisc } from './images.ts'
 import type { Names } from './names.ts'
 import { artistDir } from './online.ts'
@@ -54,6 +55,7 @@ export class Inbox {
   private locked = new Set<string>()
   private stamp = ''
   private unmatched = new Set<string>()
+  private sounds = new Map<string, string | null>()
   /** In diesem Durchlauf abgelegt. In der Datenbank stehen sie erst nach dem nächsten Einlesen. */
   private arrived: Row[] = []
 
@@ -187,7 +189,7 @@ export class Inbox {
         if (!s.isFile() || !inside(await realpath(f.path), root)) { keep('Nur ein Verweis auf einen anderen Ordner, blieb deshalb liegen'); continue }
         if (Math.floor(s.mtimeMs) !== f.mtime || s.size !== f.size) continue
         if (!(await access(dir, constants.W_OK | constants.X_OK).then(() => true, () => false))) { this.locked.add(dir); continue }
-        const r = await readSong(f)
+        const r = await this.read(f)
         const twin = await this.twin(r)
         if (!twin && row.state === 'old') { this.unmatched.add(f.path); continue }
         if (!twin) { keep('Liegt nicht mehr in deiner Bibliothek, blieb deshalb liegen'); continue }
@@ -248,8 +250,10 @@ export class Inbox {
     const songs: { f: Found; r: Row }[] = []
     for (const f of files) {
       try {
-        const r = await readSong(f)
-        if (r.artist === 'Unbekannter Künstler') this.note(f, 'problem', { note: 'In der Datei steht kein Künstler' })
+        const r = await this.read(f)
+        // Erst nachsehen, ob es ihn schon gibt. Dafür braucht es nicht unbedingt Angaben in der Datei.
+        if (r.artist === UNKNOWN && (await this.twin(r))) this.note(f, 'known')
+        else if (r.artist === UNKNOWN) this.note(f, 'problem', { note: 'Weder in der Datei noch im Namen steht ein Künstler, und derselbe Song ist nicht in deiner Bibliothek' })
         else if (!(await complete(f.path, r.duration))) this.note(f, 'problem', { note: 'Die Datei ist unvollständig oder beschädigt' })
         else songs.push({ f, r })
       } catch {
@@ -281,7 +285,8 @@ export class Inbox {
           if (!inside(await realpath(dir), await realpath(target))) throw new Error('Der Zielordner führt aus dem Musikordner heraus')
           const ext = extname(f.path)
           const name = safeName(basename(f.path, ext))
-          if (!(await place(f.path, join(dir, name + ext.toLowerCase())))) {
+          const to = join(dir, name + ext.toLowerCase())
+          if (!(await (r.guessed ? placeTagged(f.path, to, r) : place(f.path, to)))) {
             this.note(f, 'problem', { note: `In ${dir} liegt schon eine andere Datei mit diesem Namen` })
             continue
           }
@@ -309,11 +314,50 @@ export class Inbox {
   private async twin(r: Row): Promise<Row | null> {
     const there = async (s: Row) => (await stat(s.path).catch(() => null))?.size === s.size
     for (const s of this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND size = ? AND abs(duration - ?) < 0.5`).all(r.size, r.duration) as Row[]) if (await equal(r.path, s.path)) return s
-    const hits = (this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND abs(duration - ?) <= 3`).all(r.duration) as Row[]).filter((s) => this.alike(r, s))
+    // Derselbe Ton mit anderen Angaben, etwa weil Lidarr sie beim Einräumen nachgetragen hat
+    const near = (this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND suffix = ? AND abs(duration - ?) < 0.3 AND abs(coalesce(bitRate, 0) - ?) <= 3 ORDER BY abs(size - ?) LIMIT 40`).all(r.suffix, r.duration, r.bitRate ?? 0, r.size) as Row[])
+    if (near.length) {
+      const sound = await this.sound(r.path, r.mtime)
+      for (const s of near) if (sound && (await there(s)) && (await this.sound(s.path, s.mtime)) === sound) return s
+    }
+    const hits = (this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND abs(duration - ?) <= 3`).all(r.duration) as Row[]).filter((s) => this.alike(r, s) || (r.untagged && this.named(r, s)))
     // Gibt es ihn mehrfach, zählt die beste Fassung.
     hits.sort((a, b) => Number(better(b, a)) - Number(better(a, b)))
     for (const s of hits) if (await there(s)) return s
     return null
+  }
+
+  /** Prüfsumme nur über den Ton, ohne Angaben und Cover. Je Datei einmal, denn dafür muss sie ganz gelesen werden. */
+  private async sound(path: string, mtime: number): Promise<string | null> {
+    const key = `${path}\u0000${mtime}`
+    let known = this.sounds.get(key)
+    if (known === undefined) {
+      known = await soundOf(path)
+      if (this.sounds.size > 5000) this.sounds.clear()
+      this.sounds.set(key, known)
+    }
+    return known
+  }
+
+  /** Angaben aus der Datei. Fehlt der Künstler, helfen Ordner- und Dateiname. */
+  private async read(f: Found): Promise<Row> {
+    const r = await readSong(f)
+    if (r.artist !== UNKNOWN) return r
+    r.untagged = true
+    const g = guess(f.path, this.config()?.path ?? dirname(f.path))
+    if (!g.artist || !g.title || letters(g.artist).length < 2) return r
+    return { ...r, guessed: true, artist: g.artist, mainArtist: g.artist, title: r.titled ? r.title : g.title, tagAlbum: r.tagAlbum ?? g.album ?? null, track: r.track ?? g.track ?? null, disc: r.disc ?? g.disc ?? null, year: r.year ?? g.year ?? null }
+  }
+
+  /** Für Dateien ohne Angaben: Titel am Ende des Dateinamens, Künstler irgendwo im Pfad und dieselbe Länge */
+  private named(r: Row, s: Row): boolean {
+    if (Math.abs(s.duration - r.duration) > 1.5) return false
+    const root = this.config()?.path ?? ''
+    const file = letters(basename(r.path, extname(r.path)))
+    const path = letters(r.path.slice(root.length))
+    const title = letters(s.title)
+    const fits = title.length >= 4 ? file.endsWith(title) : file.replace(/^\d+/, '') === title
+    return fits && this.names.all(s.mainArtist).some((n) => letters(n).length >= 3 && path.includes(letters(n)))
   }
 
   /** Derselbe Song, auch bei leicht anderer Schreibweise */
@@ -338,7 +382,7 @@ export class Inbox {
   }
 }
 
-const TWIN = 'path, size, duration, title, artist, mainArtist, tagAlbum, track, suffix, bitRate'
+const TWIN = 'path, mtime, size, duration, title, artist, mainArtist, tagAlbum, track, suffix, bitRate'
 const LOSSLESS = new Set(['flac', 'wav', 'aif', 'aiff', 'ape', 'wv', 'dsf'])
 /** Klingt `a` deutlich besser als `b`? */
 function better(a: Row, b: Row): boolean {
@@ -353,6 +397,33 @@ async function equal(a: string, b: string): Promise<boolean> {
   if (x.ino === y.ino && x.dev === y.dev) return true
   const [h, i] = await Promise.all([a, b].map(async (p) => { const hash = createHash('sha256'); await pipeline(createReadStream(p), hash); return hash.digest('hex') }))
   return h === i
+}
+
+const UNKNOWN = 'Unbekannter Künstler'
+/** `null`, wenn ffmpeg fehlt oder die Datei nicht lesen kann */
+const soundOf = (file: string) => run('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-c', 'copy', '-f', 'md5', '-']).then((r) => /MD5=(\w+)/.exec(r.stdout)?.[1] ?? null, () => null)
+
+/**
+ * Legt eine Datei ohne Angaben mit den erratenen ab. Nur in der neuen Datei, der Ton wird unverändert übernommen.
+ * Ohne sie stünde der Song in der Bibliothek unter „Unbekannter Künstler“.
+ */
+async function placeTagged(from: string, to: string, r: Row): Promise<boolean> {
+  if (await stat(to).catch(() => null)) return (await soundOf(from)) === (await soundOf(to))
+  const temp = join(dirname(to), `.${randomUUID()}${extname(to)}`)
+  const tags = Object.entries({ title: r.title, artist: r.artist, album: r.tagAlbum, track: r.track, disc: r.disc, date: r.year }).flatMap(([k, v]) => (v ? ['-metadata', `${k}=${v}`] : []))
+  const write = (map: string[]) => run('ffmpeg', ['-v', 'error', '-y', '-i', from, ...map, '-c', 'copy', '-id3v2_version', '3', ...tags, temp])
+  try {
+    // Erst mit eingebettetem Cover. Manche Formate nehmen es so nicht an.
+    await write(['-map', '0']).catch(() => write(['-map', '0:a:0']))
+    const sound = await soundOf(from)
+    if (!sound || sound !== (await soundOf(temp))) throw new Error('Die Angaben ließen sich nicht ergänzen')
+    return await place(temp, to)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Zum Ergänzen der Angaben fehlt ffmpeg')
+    throw err instanceof Error && 'stderr' in err ? new Error('Die Angaben ließen sich nicht ergänzen') : err
+  } finally {
+    await unlink(temp).catch(() => {})
+  }
 }
 
 async function writable(dir: string) {
