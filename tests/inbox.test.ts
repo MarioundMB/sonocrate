@@ -49,6 +49,10 @@ describe('Download-Ordner', () => {
     for (const [path, target] of [[music, music], [join(music, 'Kante'), music], [base, music], [inbox, inbox], ['/gibt/es/nicht', music]])
       expect((await call('PUT', '/api/inbox', { path, target })).statusCode).toBe(400)
     expect((await call('PUT', '/api/inbox', { path: inbox, target: music })).statusCode).toBe(200)
+    expect((await status()).remove).toBe(true)
+    expect((await call('PUT', '/api/inbox/remove', { on: false }, guest)).statusCode).toBe(403)
+    // Erst einmal ohne Aufräumen. Das kommt weiter unten.
+    expect((await call('PUT', '/api/inbox/remove', { on: false })).statusCode).toBe(200)
     expect((await call('POST', '/api/library/folders', { path: join(inbox, 'Uralt') })).statusCode).toBe(400)
   })
   it('lässt Altes liegen, bis man es sagt', async () => {
@@ -122,6 +126,50 @@ describe('Download-Ordner', () => {
     expect(s.problems.map((p: any) => p.note).join()).toMatch(/schon eine andere Datei.*|führt aus dem Musikordner/)
     expect(readdirSync(base).sort()).toEqual(['daten', 'downloads', 'fremd', 'musik'])
     expect(['../../..', 'CON:<>', ' .a. ', 'ü'.repeat(200)].map(safeName)).toEqual(['_.._', 'CON_', 'a', 'ü'.repeat(80)])
+  })
+  it('räumt den Download-Ordner auf, aber nur, was sicher in der Bibliothek liegt', async () => {
+    const count = files().length
+    // Ein echtes neues Album samt Beilagen
+    tag(join(inbox, 'Neu', 'CD 1', '01.mp3'), { title: 'Eins', artist: 'Nora', album: 'Neu' })
+    writeFileSync(join(inbox, 'Neu', 'CD 1', '01.lrc'), '[00:01.00]Zeile')
+    writeFileSync(join(inbox, 'Neu', 'cover.jpg'), Buffer.from([0xff, 0xd8, 0xff, 1]))
+    // Zweimal geladen: Die bessere Fassung kommt an, beide Downloads verschwinden.
+    tag(join(inbox, 'Doppelt A', '01.mp3'), { title: 'Zweimal', artist: 'Dora', album: 'Doppelt' })
+    tag(join(inbox, 'Doppelt B', '01.flac'), { title: 'Zweimal', artist: 'Dora', album: 'Doppelt' })
+    // Neben dem Song liegt etwas, das Sonocrate nicht kennt
+    tag(join(inbox, 'Notiz', '01.mp3'), { title: 'Notiz', artist: 'Nora', album: 'Notiz' })
+    writeFileSync(join(inbox, 'Notiz', 'info.nfo'), 'x')
+    // Verweise nach draußen und in den Download-Ordner hinein
+    tag(join(base, 'privat', '01.mp3'), { title: 'Privat', artist: 'Paul', album: 'Privat' })
+    symlinkSync(join(base, 'privat'), join(inbox, 'Privat'))
+    tag(join(inbox, 'Einzig', '01.mp3'), { title: 'Einzig', artist: 'Emil', album: 'Einzig' })
+    symlinkSync(join(inbox, 'Einzig'), join(music, 'Emil'))
+    await call('PUT', '/api/inbox/remove', { on: true })
+    let s = await look()
+    s = await look()
+    expect(s.locked).toEqual([])
+    const left = files(inbox)
+    // Auch was früher nur kopiert wurde, ist weg.
+    expect(left.filter((f) => !/^(Anders|Privat|Notiz|Einzig|Halb|Ohne|incomplete|r|v)\//.test(f))).toEqual([])
+    expect(left).toEqual(expect.arrayContaining(['Anders/1.flac', 'Einzig/01.mp3', 'Notiz/info.nfo', 'Halb/halb.flac', 'Ohne/namenlos.mp3']))
+    expect(left).not.toContain('Notiz/01.mp3')
+    expect(readdirSync(inbox)).not.toContain('Neu')
+    expect(files(join(base, 'privat'))).toEqual(['01.mp3'])
+    expect(files()).toEqual(expect.arrayContaining(['Nora/Neu/01.mp3', 'Nora/Neu/01.lrc', 'Nora/Neu/cover.jpg', 'Nora/Notiz/01.mp3', 'Paul/Privat/01.mp3']))
+    expect(files().length).toBe(count + 7) // samt Emil über den Verweis
+    expect(files().filter((f) => f.startsWith('Dora'))).toEqual(['Dora/Doppelt/01.flac'])
+    const notes = s.problems.map((p: any) => p.note).join('\n')
+    for (const n of ['bessere Qualität', 'dieselbe Datei', 'Verweis auf einen anderen Ordner']) expect(notes).toContain(n)
+    expect((await call('GET', '/api/rest/search3?query=eins nora')).json().searchResult3.song).toHaveLength(1)
+  })
+  it('löscht nichts, wenn der Song aus der Bibliothek verschwunden ist', async () => {
+    tag(join(inbox, 'Weg', '01.mp3'), { title: 'Weg', artist: 'Willi', album: 'Weg' })
+    await call('PUT', '/api/inbox/remove', { on: false })
+    await look()
+    rmSync(join(music, 'Willi'), { recursive: true })
+    await call('PUT', '/api/inbox/remove', { on: true })
+    await look()
+    expect(files(inbox)).toContain('Weg/01.mp3')
   })
   it('vergisst alles, wenn man den Ordner abwählt', async () => {
     const count = files().length

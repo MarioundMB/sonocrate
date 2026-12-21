@@ -38,8 +38,8 @@ export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: b
 /** Ein Bild zur Auswahl. Der Server holt es selbst, der Browser nennt nur den Schlüssel. */
 export interface CoverOption { key: string; title: string; note: string; image: string }
 export interface InboxStatus {
-  path: string; target: string; running: boolean; lastRun: number | null; error: string | null
-  waiting: number; old: number; known: number
+  path: string; target: string; remove: boolean; running: boolean; lastRun: number | null; error: string | null
+  waiting: number; old: number; known: number; locked: string[]
   placed: { artist: string; album: string; songs: number; at: number }[]
   problems: { path: string; note: string }[]
 }

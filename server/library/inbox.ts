@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { access, constants, copyFile, link, mkdir, readdir, realpath, stat, unlink } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { access, constants, copyFile, link, lstat, mkdir, readdir, realpath, rmdir, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { norm, transaction, type Row } from './db.ts'
@@ -27,19 +29,21 @@ export const safeName = (s: string) =>
   [...s.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ')].slice(0, 80).join('').replace(/^[.\s]+|[.\s]+$/g, '') || '_'
 
 export interface InboxStatus {
-  path: string; target: string; running: boolean; lastRun: number | null; error: string | null
+  path: string; target: string; remove: boolean; running: boolean; lastRun: number | null; error: string | null
   /** Songs in Ordnern, in denen gerade noch etwas passiert */
   waiting: number
   /** Lag schon da, als der Ordner ausgewählt wurde */
   old: number
   known: number
+  /** Ordner, aus denen Sonocrate nichts entfernen darf */
+  locked: string[]
   placed: { artist: string; album: string; songs: number; at: number }[]
   problems: { path: string; note: string }[]
 }
 
 /**
- * Räumt fertige Downloads in den Musikordner ein. Die Downloads selbst bleiben, wo sie sind.
- * Liegt beides auf derselben Platte, entsteht nur ein zweiter Verweis auf dieselbe Datei und kein doppelter Platzbedarf.
+ * Räumt fertige Downloads in den Musikordner ein und nimmt sie danach aus dem Download-Ordner, wenn `remove` an ist.
+ * Gelöscht wird immer erst in einem zweiten Schritt und nur, was nachweislich in der Bibliothek liegt (`tidy`).
  */
 export class Inbox {
   private job: Promise<void> | null = null
@@ -47,19 +51,22 @@ export class Inbox {
   private waiting = 0
   private lastRun: number | null = null
   private error: string | null = null
+  private locked = new Set<string>()
+  /** In diesem Durchlauf abgelegt. In der Datenbank stehen sie erst nach dem nächsten Einlesen. */
+  private arrived: Row[] = []
 
   constructor(private db: DatabaseSync, private folders: Folders, private names: Names, private scan: () => Promise<void>, private settled = SETTLED) {}
 
-  private config = () => this.db.prepare('SELECT path, target FROM inbox').get() as { path: string; target: string } | undefined
+  private config = () => this.db.prepare('SELECT path, target, remove FROM inbox').get() as { path: string; target: string; remove: number } | undefined
 
   status(): InboxStatus | null {
     const cfg = this.config()
     if (!cfg) return null
     const n = (state: string) => (this.db.prepare('SELECT count(*) AS n FROM inbox_files WHERE state = ?').get(state) as Row).n as number
     return {
-      ...cfg, running: !!this.job, lastRun: this.lastRun, error: this.error, waiting: this.waiting, old: n('old'), known: n('known'),
+      ...cfg, remove: !!cfg.remove, locked: [...this.locked], running: !!this.job, lastRun: this.lastRun, error: this.error, waiting: this.waiting, old: n('old'), known: n('known'),
       placed: this.db.prepare("SELECT artist, album, count(*) AS songs, max(at) AS at FROM inbox_files WHERE state = 'placed' GROUP BY artist, album ORDER BY at DESC LIMIT 5").all() as any,
-      problems: this.db.prepare("SELECT path, note FROM inbox_files WHERE state = 'problem' ORDER BY at DESC, path LIMIT 50").all() as any,
+      problems: this.db.prepare("SELECT path, note FROM inbox_files WHERE note IS NOT NULL ORDER BY at DESC, path LIMIT 50").all() as any,
     }
   }
 
@@ -73,6 +80,7 @@ export class Inbox {
       if (inside(real, m) || inside(m, real)) throw new UserError(`Download-Ordner und Musikordner (${music}) dürfen nicht ineinander liegen`)
     }
     await this.job
+    const remove = this.config()?.remove ?? 1
     if (this.config()?.path !== real) {
       const files = await walk(real)
       transaction(this.db, () => {
@@ -82,10 +90,14 @@ export class Inbox {
     }
     transaction(this.db, () => {
       this.db.exec('DELETE FROM inbox')
-      this.db.prepare('INSERT INTO inbox VALUES (?, ?)').run(real, target)
+      this.db.prepare('INSERT INTO inbox (path, target, remove) VALUES (?, ?, ?)').run(real, target, remove)
     })
     this.error = null
     this.waiting = 0
+  }
+  setRemove(on: boolean) {
+    this.db.prepare('UPDATE inbox SET remove = ?').run(on ? 1 : 0)
+    this.locked.clear()
   }
   async remove() {
     await this.job
@@ -93,7 +105,7 @@ export class Inbox {
   }
   /** Nimmt sich auch vor, was schon da lag oder beim letzten Mal nicht ging. */
   again(old: boolean) {
-    this.db.prepare(`DELETE FROM inbox_files WHERE state = 'problem' ${old ? "OR state = 'old'" : ''}`).run()
+    this.db.prepare(`DELETE FROM inbox_files WHERE note IS NOT NULL ${old ? "OR state = 'old'" : ''}`).run()
   }
 
   run(): Promise<void> {
@@ -114,28 +126,88 @@ export class Inbox {
     const { path, target } = this.config()!
     if (!this.folders.list().includes(target)) throw new Error(`${target} ist kein Musikordner mehr. Wähle das Ziel neu aus.`)
     const files = await walk(path).catch((err: NodeJS.ErrnoException) => { throw new Error(err.code === 'ENOENT' ? `${path} gibt es nicht mehr` : `${path} ist nicht lesbar. Prüfe die Rechte.`) })
-    const seen = new Map((this.db.prepare('SELECT path, mtime, size FROM inbox_files').all() as Row[]).map((r) => [r.path as string, r]))
+    const seen = new Map((this.db.prepare('SELECT path, mtime, size, state, note FROM inbox_files').all() as Row[]).map((r) => [r.path as string, r]))
     const byDir = Map.groupBy(files, (f) => withoutDisc(dirname(f.path)))
     const ready: Found[][] = []
+    // Früher Einsortiertes, das noch im Download-Ordner liegt
+    const rest: Found[] = []
     let waiting = 0
     for (const [dir, all] of byDir) {
       const fresh = all.filter((f) => { const s = seen.get(f.path); return !s || s.mtime !== f.mtime || s.size !== f.size })
-      if (!fresh.length) continue
+      const left = this.config()?.remove ? all.filter((f) => { const s = seen.get(f.path); return s && !fresh.includes(f) && !s.note && (s.state === 'placed' || s.state === 'known') }) : []
+      if (!fresh.length && !left.length) continue
       if (await this.busy(dir, path, all)) waiting += fresh.length
-      else ready.push(fresh)
+      else {
+        if (fresh.length) ready.push(fresh)
+        rest.push(...left)
+      }
     }
     this.waiting = waiting
     this.forget(new Set(files.map((f) => f.path)))
-    if (!ready.length) return
-    await writable(target)
+    if (!ready.length && !rest.length) return
+    if (ready.length) await writable(target)
     // Erst nachsehen, was inzwischen auf anderem Weg angekommen ist.
     await this.scan()
     let placed = 0
-    for (const group of ready) {
+    this.arrived = []
+    // Verlustfreies zuerst, damit bei doppelten Downloads die bessere Fassung ankommt.
+    const rank = (g: Found[]) => Number(LOSSLESS.has(extname(g[0]!.path).slice(1).toLowerCase()))
+    for (const group of ready.sort((a, b) => rank(b) - rank(a))) {
       if (this.stopped) break
       placed += await this.sort(group, target, byDir)
     }
     if (placed && !this.stopped) await this.scan()
+    await this.tidy([...ready.flat(), ...rest])
+  }
+
+  /** Entfernt Downloads, die es in der Bibliothek gibt. Im Zweifel bleibt die Datei liegen. */
+  private async tidy(files: Found[]) {
+    this.locked.clear()
+    const state = this.db.prepare('SELECT state, note FROM inbox_files WHERE path = ?')
+    const root = await realpath(this.config()!.path)
+    for (const f of files) {
+      // Der Schalter kann sich während des Laufs ändern.
+      if (this.stopped || !this.config()?.remove) return
+      const row = state.get(f.path)
+      if (!row || row.note || (row.state !== 'placed' && row.state !== 'known')) continue
+      const dir = dirname(f.path)
+      if (this.locked.has(dir)) continue
+      const keep = (note: string) => this.db.prepare('UPDATE inbox_files SET note = ? WHERE path = ?').run(note, f.path)
+      try {
+        const s = await lstat(f.path)
+        if (!s.isFile() || !inside(await realpath(f.path), root)) { keep('Nur ein Verweis auf einen anderen Ordner, blieb deshalb liegen'); continue }
+        if (Math.floor(s.mtimeMs) !== f.mtime || s.size !== f.size) continue
+        if (!(await access(dir, constants.W_OK | constants.X_OK).then(() => true, () => false))) { this.locked.add(dir); continue }
+        const r = await readSong(f)
+        const twin = await this.twin(r)
+        if (!twin) { keep('Liegt nicht mehr in deiner Bibliothek, blieb deshalb liegen'); continue }
+        if (better(r, twin)) { keep('Schon in deiner Bibliothek, aber dieser Download hat die bessere Qualität'); continue }
+        const other = await stat(twin.path)
+        // Dieselbe Datei auf zwei Wegen, etwa über einen Verweis: Löschen träfe das einzige Exemplar.
+        if (inside(await realpath(twin.path), root) || (other.ino === s.ino && s.nlink < 2)) { keep('Musikordner und Download sind dieselbe Datei'); continue }
+        await unlink(f.path)
+        await this.sweep(f, twin.path, root)
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') this.locked.add(dir)
+        // Alles andere versucht der nächste Durchlauf noch einmal.
+      }
+    }
+  }
+
+  /** Songtext und Cover, die mit umgezogen sind, und danach leere Ordner. Alles Übrige bleibt. */
+  private async sweep(f: Found, twin: string, root: string) {
+    const lrc = (p: string) => p.slice(0, -extname(p).length) + '.lrc'
+    if (await equal(lrc(f.path), lrc(twin))) await unlink(lrc(f.path)).catch(() => {})
+    const album = withoutDisc(dirname(f.path))
+    if (album !== this.config()?.path && inside(album, this.config()!.path) && !(await walk(album).catch(() => [f])).length) {
+      const home = withoutDisc(dirname(twin))
+      const there = (await readdir(home).catch(() => [] as string[])).filter((n) => ALBUM_IMAGE.test(n))
+      for (const n of await readdir(album).catch(() => [] as string[])) if (ALBUM_IMAGE.test(n))
+        for (const t of there) if (await equal(join(album, n), join(home, t))) { await unlink(join(album, n)).catch(() => {}); break }
+    }
+    // rmdir scheitert von selbst, sobald noch etwas darin liegt.
+    for (let dir = await realpath(dirname(f.path)); dir !== root && inside(dir, root); dir = dirname(dir)) if (!(await rmdir(dir).then(() => true, () => false))) return
   }
 
   /** Alte Einträge zu Dateien, die es nicht mehr gibt */
@@ -179,11 +251,11 @@ export class Inbox {
       const tagged = list.find((s) => s.r.tagAlbumArtist)?.r.tagAlbumArtist as string | undefined
       const artist = this.names.resolve(tagged ?? (first.tagAlbum && mains.size > 1 ? VARIOUS : first.mainArtist))
       const album = (first.tagAlbum as string | null) ?? 'Einzelne Songs'
-      const missing = list.filter(({ f, r }) => {
-        if (!this.has(r)) return true
-        this.note(f, 'known', { artist, album })
-        return false
-      })
+      const missing: typeof list = []
+      for (const song of list) {
+        if (this.arrived.some((s) => this.alike(song.r, s)) || (await this.twin(song.r))) this.note(song.f, 'known', { artist, album })
+        else missing.push(song)
+      }
       if (!missing.length) continue
       const home = this.home(artist, album, first.tagAlbum ? list.find((s) => s.r.year)?.r.year : null, target)
       const discs = new Set(list.map((s) => s.r.disc ?? 1)).size > 1
@@ -201,6 +273,7 @@ export class Inbox {
           }
           await place(f.path.slice(0, -ext.length) + '.lrc', join(dir, `${name}.lrc`)).catch(() => false)
           this.note(f, 'placed', { artist, album })
+          this.arrived.push(r)
           placed++
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code
@@ -219,12 +292,21 @@ export class Inbox {
   }
 
   /** Gibt es den Song schon? Entweder genau diese Datei oder derselbe Titel auf demselben Album, auch wenn Lidarr die Angaben darin geändert hat. */
-  private has(r: Row): boolean {
-    if (this.db.prepare('SELECT 1 FROM songs WHERE missing = 0 AND size = ? AND abs(duration - ?) < 0.5 LIMIT 1').get(r.size, r.duration)) return true
+  private async twin(r: Row): Promise<Row | null> {
+    const there = async (s: Row) => (await stat(s.path).catch(() => null))?.size === s.size
+    for (const s of this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND size = ? AND abs(duration - ?) < 0.5`).all(r.size, r.duration) as Row[]) if (await equal(r.path, s.path)) return s
+    const hits = (this.db.prepare(`SELECT ${TWIN} FROM songs WHERE missing = 0 AND abs(duration - ?) <= 3`).all(r.duration) as Row[]).filter((s) => this.alike(r, s))
+    // Gibt es ihn mehrfach, zählt die beste Fassung.
+    hits.sort((a, b) => Number(better(b, a)) - Number(better(a, b)))
+    for (const s of hits) if (await there(s)) return s
+    return null
+  }
+
+  /** Derselbe Song, auch bei leicht anderer Schreibweise */
+  private alike(r: Row, s: Row): boolean {
+    if (Math.abs(s.duration - r.duration) > 3 || letters(s.title) !== letters(r.title) || plainTitle(s.tagAlbum ?? '') !== plainTitle(r.tagAlbum ?? '') || (s.track && r.track && s.track !== r.track)) return false
     const mine = new Set([r.mainArtist, ...artistNames(r.artist)].flatMap((n) => this.names.all(n)).map(norm))
-    return (this.db.prepare('SELECT title, artist, mainArtist, tagAlbum, track FROM songs WHERE missing = 0 AND abs(duration - ?) <= 3').all(r.duration) as Row[]).some((s) =>
-      letters(s.title) === letters(r.title) && plainTitle(s.tagAlbum ?? '') === plainTitle(r.tagAlbum ?? '') && (!s.track || !r.track || s.track === r.track) &&
-      [s.mainArtist, ...artistNames(s.artist)].some((n) => mine.has(norm(n))))
+    return [s.mainArtist, ...artistNames(s.artist)].some((n) => mine.has(norm(n)))
   }
 
   /** Der Ordner für ein Album: ein vorhandener, wenn es ihn gibt, sonst „Künstler/Album (Jahr)“. */
@@ -240,6 +322,23 @@ export class Inbox {
     }
     return join(top ?? join(target, safeName(artist)), safeName(year ? `${album} (${year})` : album))
   }
+}
+
+const TWIN = 'path, size, duration, title, artist, mainArtist, tagAlbum, track, suffix, bitRate'
+const LOSSLESS = new Set(['flac', 'wav', 'aif', 'aiff', 'ape', 'wv', 'dsf'])
+/** Klingt `a` deutlich besser als `b`? */
+function better(a: Row, b: Row): boolean {
+  const [x, y] = [LOSSLESS.has(a.suffix), LOSSLESS.has(b.suffix)]
+  return x !== y ? x : (a.bitRate ?? 0) > (b.bitRate ?? 0) * 1.2
+}
+
+/** Gleicher Inhalt, Byte für Byte */
+async function equal(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([a, b].map((p) => stat(p).catch(() => null)))
+  if (!x || !y || x.size !== y.size) return false
+  if (x.ino === y.ino && x.dev === y.dev) return true
+  const [h, i] = await Promise.all([a, b].map(async (p) => { const hash = createHash('sha256'); await pipeline(createReadStream(p), hash); return hash.digest('hex') }))
+  return h === i
 }
 
 async function writable(dir: string) {

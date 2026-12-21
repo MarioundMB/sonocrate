@@ -379,6 +379,14 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     void library!.inbox.run()
     return { ok: true }
   })
+  /** Downloads nach dem Einsortieren entfernen, ja oder nein */
+  app.put<{ Body: { on?: unknown } }>('/api/inbox/remove', async (req) => {
+    await requireAdmin(req)
+    if (typeof req.body?.on !== 'boolean') throw new HttpError(400, 'Ungültige Angabe')
+    needLibrary().inbox.setRemove(req.body.on)
+    void library!.inbox.run()
+    return { ok: true }
+  })
   app.delete('/api/inbox', async (req) => {
     await requireAdmin(req)
     await needLibrary().inbox.remove()

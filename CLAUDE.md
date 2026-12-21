@@ -52,7 +52,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Neuer Endpunkt heißt: Mock ergänzen und Test schreiben.
 - Neue Pakete nur, wenn es ohne deutlich aufwendiger wäre.
 
-- **Im Musikordner wird nie etwas geändert oder gelöscht.** Zwei Ausnahmen, beide nur, wenn ein Admin sie einschaltet, und beide überschreiben nie: `online.ts` legt neue `cover.jpg` und `artist.jpg` an, `inbox.ts` neue Songs aus dem Download-Ordner. Im Download-Ordner selbst wird nur gelesen. Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
+- **Im Musikordner wird nie etwas geändert oder gelöscht.** Zwei Ausnahmen, beide nur, wenn ein Admin sie einschaltet, und beide überschreiben nie: `online.ts` legt neue `cover.jpg` und `artist.jpg` an, `inbox.ts` neue Songs aus dem Download-Ordner. Im Download-Ordner löscht nur `tidy()` in `inbox.ts`, und nur, was nachweislich noch einmal in der Bibliothek liegt. Diese Prüfungen nie abschwächen. Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
 - Song-IDs sind zufällig und bleiben beim Umbenennen erhalten. Album- und Künstler-IDs entstehen aus dem Namen.
 - `transaction()` nur mit synchronem Inhalt benutzen.
 - Dateipfade kommen immer aus der Datenbank, nie aus der Anfrage. Ausnahme: `folders.ts`, wo ein Admin Musikordner auswählt.

@@ -6,6 +6,7 @@ import { queryClient, useInbox } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
 import { ErrorNote } from './bits'
 import { FolderBrowser } from './FoldersCard'
+import { Toggle } from './Sound'
 
 const done = () => queryClient.invalidateQueries({ queryKey: ['inbox'] })
 const when = (ms: number) => new Date(ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
@@ -42,6 +43,9 @@ export function InboxCard({ folders }: { folders: MusicFolder[] }) {
               }}><Trash2 size={18} /></button>
             </span>
           </div>
+          <div className="set-row"><span><b>Downloads danach entfernen</b><small>Verschiebt statt zu kopieren und räumt weg, was schon in deiner Bibliothek ist. Schalte es aus, wenn du Torrents weiter teilen willst.</small></span>
+            <Toggle on={box.remove} label="Downloads danach entfernen" onChange={(on) => act.mutate(() => api.put('/api/inbox/remove', { on }))} /></div>
+          {box.locked.length > 0 && <p className="form-error" role="alert">Einsortiert ist alles, aber Sonocrate darf hier nichts entfernen: {box.locked.slice(0, 3).join(', ')}{box.locked.length > 3 && ` und ${box.locked.length - 3} weitere`}. Mach den Download-Ordner samt Unterordnern für die Nutzer-ID 1000 beschreibbar.</p>}
           {box.error && <p className="form-error" role="alert">{box.error}</p>}
           {box.waiting > 0 && <p className="muted">{songCount(box.waiting)} {box.waiting === 1 ? 'wartet' : 'warten'} noch. Sonocrate greift zu, wenn sich in einem Ordner 15 Minuten nichts mehr getan hat.</p>}
           {box.placed.length > 0 && (
@@ -56,7 +60,7 @@ export function InboxCard({ folders }: { folders: MusicFolder[] }) {
           <div className="inbox-buttons">
             <button className="pill" disabled={box.running || act.isPending} onClick={() => act.mutate(() => api.post('/api/inbox/run', {}))}><RefreshCw size={16} className={box.running ? 'spinning' : ''} />{box.running ? 'Sortiert ein…' : 'Jetzt nachsehen'}</button>
             {box.old > 0 && <button className="pill" disabled={box.running || act.isPending} onClick={() => {
-              if (confirm(`${songCount(box.old)} ${box.old === 1 ? 'lag' : 'lagen'} schon im Ordner, als du ihn ausgewählt hast. Jetzt auch einsortieren?`)) act.mutate(() => api.post('/api/inbox/run', { old: true }))
+              if (confirm(`${songCount(box.old)} ${box.old === 1 ? 'lag' : 'lagen'} schon im Ordner, als du ihn ausgewählt hast. Jetzt auch einsortieren?${box.remove ? ' Sie werden verschoben, und was schon in deiner Bibliothek ist, wird aus dem Download-Ordner gelöscht.' : ''}`)) act.mutate(() => api.post('/api/inbox/run', { old: true }))
             }}>{songCount(box.old)} von früher einsortieren</button>}
           </div>
           {!box.running && box.lastRun && <p className="muted">Zuletzt nachgesehen: {when(box.lastRun)}</p>}
@@ -68,7 +72,7 @@ export function InboxCard({ folders }: { folders: MusicFolder[] }) {
             <label className="inbox-target">Ziel<select value={target} onChange={(e) => setChosen(e.target.value)}>{folders.map((f) => <option key={f.path}>{f.path}</option>)}</select></label>
           )}
           {locked && <p className="form-error" role="alert">Sonocrate darf in {target} nichts speichern. Binde den Ordner in Docker ohne „:ro“ ein und mach ihn für die Nutzer-ID 1000 beschreibbar.</p>}
-          <FolderBrowser close={() => setOpen(false)} intro={<>Wähle den Ordner, in dem fertige Downloads landen. Die Musik kommt nach <b>{target}</b>, die Downloads bleiben liegen.</>}
+          <FolderBrowser close={() => setOpen(false)} intro={<>Wähle den Ordner, in dem fertige Downloads landen. Die Musik kommt nach <b>{target}</b>, du kannst danach festlegen, ob die Downloads dort verschwinden.</>}
             pick={async (path) => {
               await api.put('/api/inbox', { path, target })
               toast('Sonocrate behält den Ordner jetzt im Blick')

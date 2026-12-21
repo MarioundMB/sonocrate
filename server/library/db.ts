@@ -118,6 +118,7 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     for (const s of db.prepare('SELECT id, path FROM songs').all()) if (!isAbsolute(s.path as string)) update.run(join(musicDir, s.path as string), s.id!)
   })
   if (version < 3) db.exec('PRAGMA user_version = 3')
+  if (version < 4) db.exec('ALTER TABLE inbox ADD COLUMN remove INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 4')
   return db
 }
 
