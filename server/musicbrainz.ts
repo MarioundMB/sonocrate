@@ -72,7 +72,7 @@ export class MusicBrainz {
         this.last = Date.now()
         const data = await this.fetch(path)
         if (data !== 'busy') return data
-        if (attempt === 1) throw new DiscoverError('MusicBrainz ist gerade überlastet. Versuch es gleich noch einmal.', 503)
+        if (attempt === 2) throw new DiscoverError('MusicBrainz ist gerade überlastet. Versuch es gleich noch einmal.', 503)
         await wait(this.gap * 2)
       }
     }).finally(() => { this.waiting-- })

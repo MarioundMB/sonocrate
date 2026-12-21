@@ -10,14 +10,24 @@ const store = new Store(mkdtempSync(join(tmpdir(), 'mb-')))
 const mb = new MusicBrainz(store, 'https://musicbrainz.org')
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-const id = await mb.find('Portishead', same)
-const artist = await mb.artist(id)
+// Bei GitHub teilen sich viele eine IP-Adresse. Ist sie gerade gesperrt, hilft nur Geduld.
+async function patient<T>(what: () => Promise<T>): Promise<T> {
+  for (let n = 1; ; n++) {
+    try { return await what() } catch (err) {
+      if (n === 12 || (err as { status?: number }).status !== 503) throw err
+      await new Promise((r) => setTimeout(r, 5000 + Math.random() * 10_000))
+    }
+  }
+}
+
+const id = await patient(() => mb.find('Portishead', same))
+const artist = await patient(() => mb.artist(id))
 console.log(artist.name, artist.type, artist.country, artist.from, `${artist.groups.length} Veröffentlichungen`, artist.groups.map((g) => `${g.year} ${g.kind} ${g.title}`).slice(0, 12))
 assert.equal(artist.name, 'Portishead')
 const dummy = artist.groups.find((g) => g.title === 'Dummy' && g.kind === 'album')
 assert.ok(dummy, 'Album „Dummy“ fehlt')
 assert.equal(dummy.year, 1994)
-const album = await mb.album(dummy.id)
+const album = await patient(() => mb.album(dummy.id))
 console.log(album.artist, album.title, album.date, album.label, album.discs.map((d) => d.tracks.slice(0, 3)))
 assert.ok(album.discs[0]!.tracks.length >= 10)
 assert.ok(album.discs[0]!.tracks[0]!.seconds! > 200)
