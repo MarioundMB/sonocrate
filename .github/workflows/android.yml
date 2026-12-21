@@ -4,7 +4,9 @@ name: Android-App
 on:
   workflow_dispatch:
   push:
-    paths: ['android/**', 'capacitor.config.json', '.github/workflows/android.yml']
+    # Die App bringt die Oberfläche mit, deshalb auch bei Änderungen in web/
+    branches: [main]
+    paths: ['web/**', 'android/**', 'capacitor.config.json', '.github/workflows/android.yml']
 
 permissions:
   contents: read
