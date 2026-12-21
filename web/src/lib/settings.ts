@@ -26,6 +26,8 @@ export type Loudness = 'leise' | 'normal' | 'laut'
 export interface Settings {
   /** Sekunden. 0 = Songs folgen direkt aufeinander. */
   crossfade: number
+  /** Auch Songs überblenden, die auf ihrem Album direkt aufeinander folgen */
+  crossfadeAlbums: boolean
   autoplay: boolean
   normalize: boolean
   loudness: Loudness
@@ -38,7 +40,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  crossfade: 0, autoplay: true, normalize: false, loudness: 'normal', mono: false,
+  crossfade: 0, crossfadeAlbums: false, autoplay: true, normalize: false, loudness: 'normal', mono: false,
   eq: false, eqBands: [0, 0, 0, 0, 0, 0], privat: false, motion: 'voll',
 }
 const STORAGE = 'sonocrate.settings'

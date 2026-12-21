@@ -207,8 +207,8 @@ async function advance(auto: boolean) {
   }
 }
 
-/** Songs, die auf dem Album direkt aufeinander folgen, werden nicht überblendet. */
-const continues = (a: Song, b: Song) => a.albumId === b.albumId && !!a.track && b.track === a.track + 1
+/** Songs, die auf dem Album direkt aufeinander folgen, werden nur auf Wunsch überblendet. */
+const continues = (a: Song, b: Song) => !settings().crossfadeAlbums && a.albumId === b.albumId && !!a.track && b.track === a.track + 1
 
 function tick(d: Deck) {
   const song = current()

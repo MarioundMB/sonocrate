@@ -31,7 +31,8 @@ export function SettingsPage() {
           <Slider value={crossfade} max={CROSSFADE_MAX} label="Überblenden" text={`${crossfade} Sekunden`} onChange={(v) => change({ crossfade: Math.round(v) })} />
           <b>{crossfade ? `${crossfade} s` : 'Aus'}</b>
         </div>
-        <p className="muted">{crossfade ? 'Aufeinanderfolgende Songs eines Albums laufen ohne Blende weiter.' : 'Der nächste Song ist vorgeladen und startet ohne Pause.'}</p>
+        <p className="muted">{crossfade ? 'Gilt nur für dieses Gerät.' : 'Aus: Der nächste Song startet ohne Pause und ohne Blende. Das stellst du auf jedem Gerät einzeln ein.'}</p>
+        {crossfade > 0 && <Switch name="crossfadeAlbums" title="Auch innerhalb von Alben" note="Sonst laufen Songs, die auf dem Album aufeinander folgen, ohne Blende weiter." />}
         <Switch name="autoplay" title="Autoplay" note="Am Ende der Warteschlange geht es mit ähnlichen Songs weiter." />
       </section>
 
