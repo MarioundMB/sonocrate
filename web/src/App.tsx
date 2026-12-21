@@ -9,6 +9,7 @@ import { ErrorNote, Logo, Toasts } from './components/bits'
 import { session } from './lib/api'
 import { activeServer, disconnect, isApp } from './lib/server'
 import { useMotionFlag } from './lib/motion'
+import { useLive } from './lib/live'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
 import { endSession } from './lib/session'
@@ -48,6 +49,7 @@ function Shell({ own, lidarr, server }: { own: boolean; lidarr: boolean; server:
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
+  useLive(own)
 
   useLayoutEffect(() => {
     main.current?.scrollTo(0, 0)

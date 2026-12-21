@@ -252,6 +252,33 @@ describe('Mehrere Musikordner', () => {
   })
 })
 
+describe('Neues sofort anzeigen', () => {
+  it('meldet verbundenen Geräten jede Änderung, aber nur angemeldeten', async () => {
+    const extra = join(root, 'Live.mp3')
+    const address = await app.listen({ port: 0, host: '127.0.0.1' })
+    expect((await fetch(`${address}/api/events`)).status).toBe(401)
+    const stop = new AbortController()
+    const res = await fetch(`${address}/api/events`, { headers: guest, signal: stop.signal })
+    expect(res.headers.get('content-type')).toBe('text/event-stream')
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+    const next = async () => /^data: (.+)$/m.exec((await reader.read()).value ?? '')?.[1]
+    const first = await next()
+    expect(first).toMatch(/-\d+$/)
+    // Ohne Änderung bleibt es still, der nächste Stand kommt erst mit dem neuen Song.
+    await scan()
+    tag(extra, { title: 'Gerade erst da', artist: 'Lotte', album: 'Live' })
+    const news = next()
+    await scan()
+    expect(Number((await news)!.split('-')[1])).toBe(Number(first!.split('-')[1]) + 1)
+    // Eine neue Verbindung bekommt gleich den aktuellen Stand und merkt so, was sie verpasst hat.
+    const again = await fetch(`${address}/api/events`, { headers: guest, signal: stop.signal })
+    expect((await again.body!.pipeThrough(new TextDecoderStream()).getReader().read()).value).toContain(await news)
+    stop.abort()
+    rmSync(extra)
+    await scan()
+  })
+})
+
 describe('Wiedergabe', () => {
   const find = async (q: string) => (await rest(`search3?query=${q}`)).searchResult3.song[0]
   it('liefert Originale mit Range', async () => {

@@ -39,6 +39,9 @@ export class Library implements Source {
   readonly names: Names
   readonly inbox: Inbox
   readonly covers: Covers
+  /** Ändert sich mit allem, was Geräte neu anzeigen müssen. Nach einem Neustart beginnt sie neu. */
+  version = `${Date.now().toString(36)}-0`
+  readonly watchers = new Set<(version: string) => void>()
   private timer?: ReturnType<typeof setInterval>
   private inboxTimer?: ReturnType<typeof setInterval>
 
@@ -59,8 +62,17 @@ export class Library implements Source {
       if (changed) this.transfers.arrive()
       this.transfers.search()
       this.online?.afterScan(changed)
+      if (changed) this.touch()
     }
+    this.chosen.onChange = () => this.touch()
     this.covers = new Covers(this.db, join(dataDir, 'cover'), this.chosen, this.online)
+  }
+
+  /** Sagt allen verbundenen Geräten, dass es etwas Neues gibt. */
+  touch() {
+    const [start, n] = this.version.split('-')
+    this.version = `${start}-${Number(n) + 1}`
+    for (const tell of this.watchers) tell(this.version)
   }
 
   /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
@@ -152,10 +164,12 @@ export class Library implements Source {
     await this.scanner.regroup()
     // Playlists, die unter dem einen Namen gewartet haben, passen jetzt vielleicht.
     this.transfers.arrive()
+    this.touch()
   }
   async splitArtist(alias: string) {
     this.names.unlink(alias)
     await this.scanner.regroup()
+    this.touch()
   }
 
   // --- Abfragen ---------------------------------------------------------------

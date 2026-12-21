@@ -2,12 +2,15 @@
 import { App } from '@capacitor/app'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { coverUrl } from './api'
-import { player, usePlayer } from './player'
+import { placeKey, placeSavers, player, takePlace, usePlayer } from './player'
 import { useUi } from './ui'
 
 interface PlaybackPlugin {
   update(state: { title: string; artist: string; album: string; artwork: string; playing: boolean; position: number; duration: number }): Promise<void>
   stop(): Promise<void>
+  /** Speichert sofort auf dem Gerät. Der Speicher der Oberfläche schreibt oft erst nach einer Minute, und bis dahin kann die App beendet sein. */
+  remember(entry: { key: string; value: string }): Promise<void>
+  recall(entry: { key: string }): Promise<{ value?: string }>
   addListener(event: 'action', fn: (e: { action: 'play' | 'pause' | 'next' | 'prev' | 'seek'; position?: number }) => void): Promise<PluginListenerHandle>
 }
 const Playback = registerPlugin<PlaybackPlugin>('Playback')
@@ -19,6 +22,9 @@ void Playback.addListener('action', ({ action, position }) => {
   if (action === 'prev') player.prev()
   if (action === 'seek' && position !== undefined) player.seek(position)
 })
+
+void Playback.recall({ key: placeKey }).then((r) => takePlace(r.value ?? null), () => {})
+placeSavers.push((value) => { void Playback.remember({ key: placeKey, value }).catch(() => {}) })
 
 let shown = false
 usePlayer.subscribe((s, old) => {

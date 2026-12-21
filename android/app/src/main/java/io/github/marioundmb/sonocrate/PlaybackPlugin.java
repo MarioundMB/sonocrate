@@ -2,6 +2,7 @@ package io.github.marioundmb.sonocrate;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.core.content.ContextCompat;
@@ -68,6 +69,26 @@ public class PlaybackPlugin extends Plugin {
         now = null;
         getContext().stopService(new Intent(getContext(), PlaybackService.class));
         call.resolve();
+    }
+
+    @PluginMethod
+    public void remember(PluginCall call) {
+        String key = call.getString("key");
+        if (key != null) store().edit().putString(key, call.getString("value", "")).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void recall(PluginCall call) {
+        String key = call.getString("key");
+        String value = key == null ? null : store().getString(key, null);
+        JSObject result = new JSObject();
+        if (value != null) result.put("value", value);
+        call.resolve(result);
+    }
+
+    private SharedPreferences store() {
+        return getContext().getSharedPreferences("sonocrate", Context.MODE_PRIVATE);
     }
 
     /** Tasten vom Sperrbildschirm, vom Kopfhörer oder aus dem Auto. */

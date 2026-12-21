@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import cookie from '@fastify/cookie'
@@ -40,6 +41,8 @@ function credentials(body: Credentials | undefined) {
 export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const app = Fastify({
     trustProxy: cfg.trustProxy,
+    // Offene Verbindungen der Geräte sollen das Beenden nicht aufhalten.
+    forceCloseConnections: true,
     logger: process.env.NODE_ENV === 'test' ? false : { level: 'warn' },
   })
   const key = loadKey(cfg.dataDir)
@@ -273,6 +276,36 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     await requireAdmin(req)
     return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null, fixed: needLibrary().fixedCovers() }
   })
+  // --- Neues sofort anzeigen --------------------------------------------------
+
+  const streams = new Set<PassThrough>()
+  /**
+   * Offene Verbindung zu jedem aktiven Gerät. Darüber geht nur der Stand der Bibliothek, die Daten holt sich
+   * das Gerät danach wie immer. Der Herzschlag hält Cloudflare und andere Proxys davon ab, sie zu trennen.
+   */
+  app.get('/api/events', async (req, reply) => {
+    await requireUser(req)
+    const lib = needLibrary()
+    if (streams.size >= 200) throw new HttpError(503, 'Zu viele offene Verbindungen')
+    const stream = new PassThrough()
+    const tell = (version: string) => { stream.write(`data: ${version}\n\n`) }
+    const beat = setInterval(() => stream.write(': da\n\n'), 25_000)
+    // Nach einer Stunde meldet sich das Gerät neu an. So bleibt niemand verbunden, der nicht mehr darf.
+    const end = setTimeout(() => stream.end(), 3_600_000)
+    streams.add(stream)
+    lib.watchers.add(tell)
+    const stop = () => {
+      clearInterval(beat)
+      clearTimeout(end)
+      streams.delete(stream)
+      lib.watchers.delete(tell)
+    }
+    stream.once('close', stop)
+    reply.raw.once('close', () => stream.destroy())
+    tell(lib.version)
+    return reply.headers({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' }).send(stream)
+  })
+
   // --- Cover berichtigen ----------------------------------------------------
 
   const coverTarget = (id: string) => {
@@ -608,7 +641,10 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
 
   let closing = false
-  app.addHook('preClose', async () => { closing = true })
+  app.addHook('preClose', async () => {
+    closing = true
+    for (const s of streams) s.end()
+  })
   const requestItem = async (user: User, kind: Kind, foreignId: string) => {
     if (store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     if (!user.isAdmin && store.countPending(user.username) >= cfg.maxOpenRequests)

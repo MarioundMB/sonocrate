@@ -88,6 +88,43 @@ let announced = 0
 let errors = 0
 let extendedFor = 0
 
+// --- Stelle im Song ----------------------------------------------------------
+
+/** Eigener kleiner Eintrag, denn er ändert sich ständig und die Warteschlange kann lang sein. */
+const PLACE = `${STORAGE}:stelle`
+interface Place { id: string; time: number; at: number }
+let placed: Place = { id: '', time: 0, at: 0 }
+const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
+
+/** Wohin die Stelle gespeichert wird. Die Handy-App hängt sich hier mit einem Speicher ein, der auch hartes Beenden übersteht. */
+export const placeSavers: ((raw: string) => void)[] = [(raw) => { try { localStorage.setItem(PLACE, raw) } catch { /* Speicher voll oder gesperrt */ } }]
+export const placeKey = PLACE
+
+/** Übernimmt eine gespeicherte Stelle, wenn sie zum aktuellen Song passt und noch nichts läuft. */
+export function takePlace(raw: string | null) {
+  try {
+    const p = JSON.parse(raw ?? 'null') as Place | null
+    const song = current()
+    if (!p || !song || p.id !== song.id || p.at <= placed.at || decks.some((d) => d.key)) return
+    placed = p
+    set({ time: p.time < song.duration - 5 ? Math.max(0, p.time) : 0 })
+  } catch { /* unlesbar, dann von vorn */ }
+}
+function savePlace() {
+  const song = current()
+  if (!song || !deck().key) return
+  placed = { id: song.id, time: get().time, at: Date.now() }
+  const raw = JSON.stringify(placed)
+  for (const save of placeSavers) save(raw)
+}
+takePlace(read(PLACE))
+usePlayer.subscribe((s, old) => {
+  const id = s.queue[s.index]?.song.id
+  if (id !== placed.id || s.playing !== old.playing || Math.abs(s.time - placed.time) >= 3) savePlace()
+})
+addEventListener('pagehide', savePlace)
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePlace() })
+
 function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate) {
   d.key = q.key
   d.bitRate = bitRate
@@ -338,7 +375,8 @@ export const player = {
       settle()
       return deck().el.pause()
     }
-    if (item()!.key !== deck().key) load()
+    // Nach dem Öffnen steht hier noch die Stelle vom letzten Mal.
+    if (item()!.key !== deck().key) load(get().time)
     void start()
   },
   pause() {

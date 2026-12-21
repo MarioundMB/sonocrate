@@ -36,7 +36,7 @@ export function disconnect() {
 export function forget(url: string) {
   saved.servers = saved.servers.filter((s) => s.url !== url)
   save()
-  try { localStorage.removeItem(`sonocrate.player:${url}`) } catch { /* Speicher gesperrt */ }
+  try { for (const end of ['', ':stelle']) localStorage.removeItem(`sonocrate.player:${url}${end}`) } catch { /* Speicher gesperrt */ }
 }
 export function rememberLogin(login: { username: string; token?: string; mediaToken?: string } | null) {
   const s = activeServer()

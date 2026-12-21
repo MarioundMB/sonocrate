@@ -119,6 +119,22 @@ export const api = {
   del: <T>(url: string) => request<T>('DELETE', url),
 }
 
+/** Offene Verbindung zum Server. `onVersion` bekommt den Stand der Bibliothek, erst den jetzigen, dann jeden neuen. */
+export async function listen(signal: AbortSignal, onVersion: (version: string) => void, onBeat: () => void): Promise<void> {
+  const res = await fetch(apiUrl('/api/events'), { headers: apiHeaders(), signal, cache: 'no-store' })
+  if (!res.ok || !res.body) throw new ApiError(res.status, 'Keine Verbindung zum Server')
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    onBeat()
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) if (line.startsWith('data: ')) onVersion(line.slice(6))
+  }
+}
+
 type Query = Record<string, string | number | undefined>
 const qs = (q: Query) =>
   new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()
