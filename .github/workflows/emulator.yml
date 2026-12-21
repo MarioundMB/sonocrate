@@ -1,0 +1,33 @@
+name: Emulator
+on: { push: { branches: [emulator-test] } }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg && npm ci && npm i --no-save playwright-core && npm run build:app && npm run build
+      - run: cd android && ./gradlew assembleDebug --no-daemon -q
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          nohup npx tsx mocks/eigen.ts > mock.log 2>&1 &
+          sleep 15
+          MUSIC_DIR=.data-mock/musik DATA_DIR=.data-mock/e PORT=4600 nohup node dist/server/index.js > srv.log 2>&1 &
+          sleep 5
+          curl -s -XPOST localhost:4600/api/setup -H 'content-type: application/json' -d '{"username":"test","password":"test-passwort"}'
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          script: node emulator.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots }
