@@ -22,7 +22,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 ```
 
 - `server/source.ts`: Schnittstelle beider Musikquellen. Beide antworten in Subsonic-Form, die Oberfläche kennt den Unterschied nicht
-- `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
+- `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner: `MUSIC_DIR` fest, weitere aus der Datenbank), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
@@ -49,7 +49,8 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - **Der Musikordner wird nie verändert.** Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
 - Song-IDs sind zufällig und bleiben beim Umbenennen erhalten. Album- und Künstler-IDs entstehen aus dem Namen.
 - `transaction()` nur mit synchronem Inhalt benutzen.
-- Dateipfade kommen immer aus der Datenbank, nie aus der Anfrage.
+- Dateipfade kommen immer aus der Datenbank, nie aus der Anfrage. Ausnahme: `folders.ts`, wo ein Admin Musikordner auswählt.
+- In `songs.path` stehen volle Pfade. Fällt ein Musikordner aus, bleiben seine Songs stehen und die anderen laufen weiter.
 
 ## Gestaltung
 

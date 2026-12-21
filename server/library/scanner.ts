@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { opendir, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, extname, join, relative } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { parseFile, type ICommonTagsResult } from 'music-metadata'
+import { inside } from './folders.ts'
 import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
 
 export const AUDIO: Record<string, string> = {
@@ -53,7 +54,7 @@ async function walk(root: string): Promise<Found[]> {
       else if (entry.isSymbolicLink() || (entry.isFile() && isAudio)) {
         const s = await stat(full).catch(() => null)
         if (s?.isDirectory()) await visit(full, false)
-        else if (s?.isFile() && isAudio) out.push({ path: relative(root, full), mtime: Math.floor(s.mtimeMs), size: s.size })
+        else if (s?.isFile() && isAudio) out.push({ path: full, mtime: Math.floor(s.mtimeMs), size: s.size })
       }
     }
   }
@@ -77,10 +78,10 @@ async function exactDuration(file: string): Promise<number> {
   return Number(probe?.stdout.trim()) || 0
 }
 
-async function readSong(root: string, f: Found): Promise<Row> {
-  const { common: c, format } = await parseFile(join(root, f.path))
+async function readSong(f: Found): Promise<Row> {
+  const { common: c, format } = await parseFile(f.path)
   // Manche Formate, etwa Opus, nennen ihre Länge nicht im Kopf. Ohne Länge ginge kein Spulen.
-  const duration = format.duration || (await exactDuration(join(root, f.path)))
+  const duration = format.duration || (await exactDuration(f.path))
   const file = basename(f.path, extname(f.path))
   const artist = c.artist?.trim() || c.albumArtist?.trim() || 'Unbekannter Künstler'
   const title = c.title?.trim() || file.replace(/^\d{1,3}[\s._-]+/, '')
@@ -107,19 +108,31 @@ export class Scanner {
   status: ScanStatus = { scanning: false, done: 0, total: 0, lastScan: null, error: null, broken: [] }
   private running: Promise<void> | null = null
   private stopped = false
+  private again = false
+  /** Ordner, die sich beim letzten Durchlauf nicht lesen ließen, mit Grund */
+  readonly folderErrors = new Map<string, string>()
 
-  constructor(private db: DatabaseSync, private root: string) {}
+  constructor(private db: DatabaseSync, private folders: () => string[]) {}
+
+  /** Nach einer Änderung an den Ordnern: Ein laufender Durchlauf kennt sie noch nicht, danach folgt ein neuer. */
+  rescan() {
+    if (this.running) this.again = true
+    else void this.scan()
+  }
 
   /** Läuft schon einer, bekommt man denselben. */
   scan(): Promise<void> {
     this.running ??= this.run()
       .catch((err: NodeJS.ErrnoException) => {
-        this.status.error = err.code === 'ENOENT' ? 'Der Musikordner existiert nicht'
-          : err.code === 'EACCES' ? 'Der Musikordner ist nicht lesbar. Prüfe die Rechte.' : err.message
+        this.status.error = err.message
       })
       .finally(() => {
         this.status.scanning = false
         this.running = null
+        if (this.again && !this.stopped) {
+          this.again = false
+          void this.scan()
+        }
       })
     return this.running
   }
@@ -131,15 +144,31 @@ export class Scanner {
 
   private async run() {
     this.status = { ...this.status, scanning: true, done: 0, total: 0, error: null }
-    const files = await walk(this.root)
+    const folders = this.folders()
+    for (const path of this.folderErrors.keys()) if (!folders.includes(path)) this.folderErrors.delete(path)
+    const files: Found[] = []
     const known = new Map(
       this.db.prepare('SELECT id, path, mtime, size, missing FROM songs').all().map((r) => [r.path as string, r as Row]),
     )
-    const present = [...known.values()].filter((r) => !r.missing).length
-    if (!files.length && present) throw new Error('Der Musikordner ist leer. Ist die Festplatte eingebunden? Die Bibliothek bleibt unverändert.')
+    // Fällt ein Ordner aus, etwa weil die Festplatte fehlt, bleiben seine Songs stehen und die anderen laufen weiter.
+    const failed: string[] = []
+    for (const folder of folders) {
+      const found = await walk(folder).catch((err: NodeJS.ErrnoException) =>
+        err.code === 'ENOENT' ? 'Dieser Ordner existiert nicht' : err.code === 'EACCES' ? 'Dieser Ordner ist nicht lesbar. Prüfe die Rechte.' : err.message)
+      const problem = typeof found === 'string' ? found
+        : !found.length && [...known.values()].some((r) => !r.missing && inside(r.path, folder)) ? 'Dieser Ordner ist plötzlich leer. Ist die Festplatte eingebunden? Seine Songs bleiben in der Liste.' : null
+      if (problem) {
+        failed.push(folder)
+        this.folderErrors.set(folder, problem)
+      } else {
+        this.folderErrors.delete(folder)
+        // Einzeln, denn push(...) scheitert bei sehr vielen Dateien.
+        for (const f of found as Found[]) files.push(f)
+      }
+    }
 
     const paths = new Set(files.map((f) => f.path))
-    const gone = [...known.values()].filter((r) => !r.missing && !paths.has(r.path))
+    const gone = [...known.values()].filter((r) => !r.missing && !paths.has(r.path) && !failed.some((f) => inside(r.path, f)))
     const back = files.filter((f) => known.get(f.path)?.missing)
     const work = files.filter((f) => {
       const k = known.get(f.path)
@@ -169,7 +198,7 @@ export class Scanner {
         const f = work[next++]!
         try {
           // Erst lesen, dann einsortieren: `ready` kann sich während des Wartens ändern.
-          const row = await readSong(this.root, f)
+          const row = await readSong(f)
           ready.push(row)
           broken.delete(f.path)
         } catch (err) {

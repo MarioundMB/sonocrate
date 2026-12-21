@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 
-export function openDb(dataDir: string): DatabaseSync {
+export function openDb(dataDir: string, musicDir: string): DatabaseSync {
   mkdirSync(dataDir, { recursive: true })
   const db = new DatabaseSync(join(dataDir, 'bibliothek.db'))
   db.exec(`
@@ -37,6 +37,9 @@ export function openDb(dataDir: string): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS songs_album ON songs (albumId);
     CREATE INDEX IF NOT EXISTS songs_artist ON songs (artistId);
+
+    -- Musikordner zusätzlich zu MUSIC_DIR
+    CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY, added INTEGER NOT NULL);
 
     CREATE TABLE IF NOT EXISTS albums (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, artist TEXT NOT NULL, artistId TEXT NOT NULL,
@@ -83,6 +86,12 @@ export function openDb(dataDir: string): DatabaseSync {
   // Neue Spalten: Danach liest der nächste Scan alle Dateien noch einmal.
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (version < 1) db.exec('ALTER TABLE songs ADD COLUMN copyright TEXT; UPDATE songs SET mtime = 0; PRAGMA user_version = 1')
+  // Seit es mehrere Musikordner gibt, stehen volle Pfade in der Datenbank.
+  if (version < 2) transaction(db, () => {
+    const update = db.prepare('UPDATE songs SET path = ? WHERE id = ?')
+    for (const s of db.prepare('SELECT id, path FROM songs').all()) if (!isAbsolute(s.path as string)) update.run(join(musicDir, s.path as string), s.id!)
+    db.exec('PRAGMA user_version = 2')
+  })
   return db
 }
 

@@ -35,6 +35,8 @@ Der Musikordner muss für alle lesbar sein (`chmod -R a+rX /pfad/zur/musik`), de
 
 **Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Lidarr muss dafür nicht öffentlich erreichbar sein, nur Sonocrate.
 
+**Weitere Musikordner:** Zuerst den Ordner in Docker einbinden, etwa als `/music2` (in Hearth: Container > Bearbeiten > Volumes). Dann als Admin unter „Server und Nutzer“ bei „Musikordner“ hinzufügen.
+
 **Lidarr verbinden:** In der App als Admin oben rechts auf dein Konto, dann „Server und Nutzer“. Adresse und API-Key eintragen, prüfen, speichern. Ohne Lidarr sind Anfragen überall ausgeblendet. Alternativ geht es weiter über die `.env`; was in der App steht, geht vor.
 
 **Umstieg von „Plattenkiste“:** Vorher den alten Container stoppen (`docker compose down`, ohne `-v`), dann die Daten einmal kopieren. Den genauen Namen des alten Volumes zeigt `docker volume ls`.

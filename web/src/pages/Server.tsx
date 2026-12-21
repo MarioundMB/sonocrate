@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { KeyRound, RefreshCw, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { ErrorNote, Loading } from '../components/bits'
+import { FoldersCard } from '../components/FoldersCard'
 import { LidarrCard } from '../components/LidarrCard'
 import { Toggle } from '../components/Sound'
 import { api, type LibraryStatus, type UserRow } from '../lib/api'
@@ -18,7 +19,7 @@ export function ServerPage() {
   return (
     <div className="page settings">
       <h1 className="page-title">Server</h1>
-      {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <LibraryCard status={data} />}
+      {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} /></>}
       <LidarrCard />
       {own && <UsersCard />}
     </div>
@@ -52,7 +53,7 @@ function LibraryCard({ status: s }: { status: LibraryStatus }) {
         </div>
       )}
       {!s.scanning && s.lastScan && <p className="muted">Zuletzt eingelesen: {new Date(s.lastScan).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
-      {s.missing > 0 && <p className="muted">{nr(s.missing)} Songs fehlen gerade im Musikordner. Ihre Playlist-Plätze und Favoriten bleiben gemerkt.</p>}
+      {s.missing > 0 && <p className="muted">{nr(s.missing)} Songs fehlen gerade in deinen Musikordnern. Ihre Playlist-Plätze und Favoriten bleiben gemerkt.</p>}
       {s.broken.length > 0 && (
         <details className="set-details"><summary>{s.broken.length} Dateien ließen sich nicht lesen</summary>
           <ul>{s.broken.map((b) => <li key={b.path}>{b.path}<small> {b.reason}</small></li>)}</ul></details>

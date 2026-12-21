@@ -232,7 +232,24 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   app.get('/api/library', async (req) => {
     await requireAdmin(req)
-    return { ...needLibrary().scanner.status, ...needLibrary().stats() }
+    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: needLibrary().folderStats() }
+  })
+  app.get<{ Querystring: { path?: string } }>('/api/library/browse', async (req) => {
+    await requireAdmin(req)
+    return needLibrary().folders.browse(req.query.path)
+  })
+  app.post<{ Body: { path?: unknown } }>('/api/library/folders', async (req, reply) => {
+    await requireAdmin(req)
+    await needLibrary().folders.add(req.body?.path)
+    needLibrary().scanner.rescan()
+    return reply.code(201).send({ ok: true })
+  })
+  /** Nimmt einen Ordner aus der Bibliothek. Die Dateien selbst rührt niemand an. */
+  app.delete<{ Querystring: { path?: string } }>('/api/library/folders', async (req) => {
+    await requireAdmin(req)
+    needLibrary().folders.remove(req.query.path)
+    needLibrary().scanner.rescan()
+    return { ok: true }
   })
   app.post('/api/library/scan', async (req, reply) => {
     await requireAdmin(req)

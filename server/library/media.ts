@@ -74,7 +74,7 @@ export class Covers {
   private slots = 3
   private waiting: (() => void)[] = []
 
-  constructor(private db: DatabaseSync, private root: string, private cache: string) {}
+  constructor(private db: DatabaseSync, private cache: string) {}
 
   async get(id: string, wanted: number): Promise<Media> {
     const size = wanted <= 96 ? 96 : wanted <= 320 ? 320 : 640
@@ -116,14 +116,14 @@ export class Covers {
   }
 
   private async find(songs: Row[]): Promise<Uint8Array | null> {
-    for (const dir of new Set(songs.map((s) => dirname(join(this.root, s.path))))) {
+    for (const dir of new Set(songs.map((s) => dirname(s.path)))) {
       const names = await readdir(dir).catch(() => [] as string[])
       const hit = names.filter((n) => FOLDER_IMAGE.test(n)).sort()[0]
       if (hit) return readFile(join(dir, hit))
     }
     const song = songs.find((s) => s.hasCover)
     if (!song) return null
-    const { common } = await parseFile(join(this.root, song.path)).catch(() => ({ common: { picture: undefined } }))
+    const { common } = await parseFile(song.path).catch(() => ({ common: { picture: undefined } }))
     return selectCover(common.picture)?.data ?? null
   }
 }

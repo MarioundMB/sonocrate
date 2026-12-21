@@ -45,13 +45,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p musik && ffmpeg -loglevel error -f lavfi -i sine=440:duration=5 -metadata title=Test -metadata artist=Test -metadata album=Test musik/test.flac
-          docker run -d --name probe -p 4600:4600 -v "$PWD/musik:/music:ro" -e MUSIC_DIR=/music sonocrate:test
+          mkdir -p zwei/Unter && ffmpeg -loglevel error -f lavfi -i sine=440:duration=5 -metadata title=Zweitordner -metadata artist=Zwei zwei/Unter/b.mp3
+          docker run -d --name probe -p 4600:4600 -v "$PWD/musik:/music:ro" -v "$PWD/zwei:/music2:ro" -e MUSIC_DIR=/music sonocrate:test
           for i in $(seq 30); do curl -fs localhost:4600/api/health > /dev/null && break; sleep 1; done
           json='content-type: application/json'
           curl -fs -c jar -H "$json" -d '{"username":"probe","password":"probe-passwort"}' localhost:4600/api/setup
           for i in $(seq 20); do id=$(curl -fs -b jar 'localhost:4600/api/rest/search3?query=Test' | jq -r '.searchResult3.song[0].id // empty'); [ -n "$id" ] && break; sleep 1; done
           curl -fs -b jar "localhost:4600/api/rest/stream?id=$id&format=mp3&maxBitRate=128" -o out.mp3
           ffprobe -v error -show_entries format=format_name,duration -of csv=p=0 out.mp3 | tee /dev/stderr | grep -q '^mp3'
+          # Zweiter Musikordner: Die App muss die Einbindung selbst finden.
+          test "$(curl -fs -b jar localhost:4600/api/library/browse | jq -c .folders)" = '["/music","/music2"]'
+          curl -fs -b jar -H "$json" -d '{"path":"/music2"}' localhost:4600/api/library/folders
+          for i in $(seq 20); do n=$(curl -fs -b jar localhost:4600/api/library | jq '.folders[1].songs'); [ "$n" = 1 ] && break; sleep 1; done
+          test "$n" = 1
           docker logs probe
           docker rm -f probe
 

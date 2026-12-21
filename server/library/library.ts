@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Session } from '../session.ts'
 import { SourceError, type Media, type Params, type Source } from '../source.ts'
 import { norm, openDb, transaction, type Row, type Value } from './db.ts'
+import { Folders } from './folders.ts'
 import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
 import { AUDIO, Scanner } from './scanner.ts'
@@ -25,14 +26,16 @@ export class Library implements Source {
   readonly db: DatabaseSync
   readonly users: Users
   readonly scanner: Scanner
+  readonly folders: Folders
   private covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(private root: string, dataDir: string) {
-    this.db = openDb(dataDir)
+  constructor(musicDir: string, dataDir: string) {
+    this.db = openDb(dataDir, musicDir)
+    this.folders = new Folders(this.db, musicDir, dataDir)
     this.users = new Users(this.db)
-    this.scanner = new Scanner(this.db, root)
-    this.covers = new Covers(this.db, root, join(dataDir, 'cover'))
+    this.scanner = new Scanner(this.db, () => this.folders.list())
+    this.covers = new Covers(this.db, join(dataDir, 'cover'))
   }
 
   /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
@@ -54,6 +57,13 @@ export class Library implements Source {
     const n = (table: string) => (this.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as Row).n as number
     const lost = (this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 1').get() as Row).n as number
     return { ...s, albums: n('albums'), artists: n('artists'), missing: lost }
+  }
+  folderStats() {
+    const count = this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 0 AND substr(path, 1, length(?1)) = ?1')
+    return this.folders.list().map((path) => ({
+      path, fixed: path === this.folders.main, songs: (count.get(path.endsWith('/') ? path : `${path}/`) as Row).n as number,
+      error: this.scanner.folderErrors.get(path) ?? null,
+    }))
   }
 
   // --- Abfragen ---------------------------------------------------------------
@@ -287,7 +297,7 @@ export class Library implements Source {
   private file(id: string): Row {
     const song = this.db.prepare('SELECT path, suffix, lyrics FROM songs WHERE id = ? AND missing = 0').get(id) as Row | undefined
     if (!song) throw missing('Song')
-    return { ...song, full: join(this.root, song.path) }
+    return { ...song, full: song.path }
   }
 
   /** Eine .lrc- oder .txt-Datei neben dem Song geht vor dem Text im Tag. */

@@ -10,6 +10,7 @@ import { makeMusic } from '../mocks/music.ts'
 import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
+import { openDb } from '../server/library/db.ts'
 import { parseLyrics } from '../server/library/lyrics.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'pk-musik-'))
@@ -87,7 +88,7 @@ describe('Scanner', () => {
   it('liest FLAC, MP3, M4A und Opus mit Tags', async () => {
     const s = await scan()
     expect(s).toMatchObject({ songs: 43, albums: 10, error: null })
-    expect(s.broken.map((b: any) => b.path)).toEqual(['kaputt.flac'])
+    expect(s.broken.map((b: any) => b.path)).toEqual([join(root, 'kaputt.flac')])
     const { searchResult3 } = await rest('search3?query=polarstation')
     const { album } = await rest(`getAlbum?id=${searchResult3.album[0].id}`)
     expect(album).toMatchObject({ name: 'Polarstation', artist: 'Nordlicht Kollektiv', year: 2024, genre: 'Electronic', songCount: 6 })
@@ -136,9 +137,67 @@ describe('Scanner', () => {
     const names = readdirSync(root)
     const away = mkdtempSync(join(tmpdir(), 'pk-aus-'))
     for (const n of names) renameSync(join(root, n), join(away, n))
-    expect(await scan()).toMatchObject({ songs: 43, error: expect.stringContaining('leer') })
+    expect(await scan()).toMatchObject({ songs: 43, folders: [{ path: root, fixed: true, songs: 43, error: expect.stringContaining('leer') }] })
     for (const n of names) renameSync(join(away, n), join(root, n))
-    expect((await scan()).error).toBeNull()
+    expect((await scan()).folders[0].error).toBeNull()
+  })
+})
+
+describe('Mehrere Musikordner', () => {
+  const second = mkdtempSync(join(tmpdir(), 'pk-zwei-'))
+  const url = (path: string) => `/api/library/folders?path=${encodeURIComponent(path)}`
+  const add = (path: unknown, headers: object = admin) => post('/api/library/folders', { path } as object, headers)
+  const settled = async () => { await new Promise((r) => setTimeout(r, 50)); return scan() }
+  afterAll(() => rmSync(second, { recursive: true, force: true }))
+
+  it('nimmt einen zweiten Ordner auf und spielt daraus', async () => {
+    mkdirSync(join(second, 'Unter Ordner'))
+    tag(join(second, 'Unter Ordner', 'neu.mp3'), { title: 'Zweitordner', artist: 'Platte Zwei', album: 'Anderswo' })
+    expect((await add(second, guest)).statusCode).toBe(403)
+    expect((await get('/api/library/browse', guest)).statusCode).toBe(403)
+    expect((await get(`/api/library/browse?path=${encodeURIComponent(second)}`)).json()).toMatchObject({ path: second, folders: [join(second, 'Unter Ordner')] })
+    expect((await add(second)).statusCode).toBe(201)
+    expect(await settled()).toMatchObject({ songs: 44, folders: [{ path: root, songs: 43 }, { path: second, fixed: false, songs: 1 }] })
+    const song = (await rest('search3?query=Zweitordner')).searchResult3.song[0]
+    expect((await get(`/api/rest/stream?id=${song.id}&format=raw`)).statusCode).toBe(200)
+    await post('/api/rest/star', { id: song.id }, admin)
+  })
+  it('lehnt doppelte, verschachtelte und falsche Ordner ab', async () => {
+    for (const [path, text] of [[second, 'schon dabei'], [join(second, 'Unter Ordner'), 'liegt in'], [tmpdir(), 'liegt schon'],
+      ['/', 'Systemordner'], ['/proc', 'Systemordner'], [dataDir, 'Systemordner'], ['/gibt/es/nicht', 'gibt es hier nicht'], ['musik', 'vollständigen Pfad'], [undefined, 'vollständigen Pfad']] as const) {
+      const res = await add(path)
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error).toContain(text)
+    }
+  })
+  it('lässt die anderen Ordner laufen, wenn einer ausfällt', async () => {
+    renameSync(second, `${second}-weg`)
+    expect(await scan()).toMatchObject({ songs: 44, folders: [{ error: null }, { songs: 1, error: expect.stringContaining('existiert nicht') }] })
+    renameSync(`${second}-weg`, second)
+    expect((await scan()).folders[1].error).toBeNull()
+  })
+  it('entfernt einen Ordner, ohne Dateien oder Favoriten zu verlieren', async () => {
+    expect((await app.inject({ method: 'DELETE', url: url(root), headers: admin })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'DELETE', url: url(second), headers: guest })).statusCode).toBe(403)
+    const starred = (await rest('getStarred2')).starred2.song.length
+    expect((await app.inject({ method: 'DELETE', url: url(second), headers: admin })).statusCode).toBe(200)
+    expect(await settled()).toMatchObject({ songs: 43, folders: [{ path: root }] })
+    expect(readdirSync(join(second, 'Unter Ordner'))).toEqual(['neu.mp3'])
+    await add(second)
+    expect((await settled()).songs).toBe(44)
+    expect((await rest('getStarred2')).starred2.song).toHaveLength(starred)
+    await app.inject({ method: 'DELETE', url: url(second), headers: admin })
+    expect((await settled()).songs).toBe(43)
+  })
+  it('übernimmt eine Datenbank mit alten, kurzen Pfaden', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pk-alt-'))
+    const db = openDb(dir, root)
+    db.exec("INSERT INTO songs (id, path, mtime, size, title, artist, mainArtist, duration, suffix, created, search) VALUES ('so-alt', 'Sampler/01.mp3', 0, 0, 'x', 'x', 'x', 1, 'mp3', 0, 'x'); PRAGMA user_version = 1")
+    db.close()
+    const again = openDb(dir, root)
+    expect(again.prepare('SELECT path FROM songs').get()!.path).toBe(join(root, 'Sampler/01.mp3'))
+    again.close()
+    rmSync(dir, { recursive: true })
   })
 })
 
