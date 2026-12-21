@@ -52,6 +52,8 @@ export class Inbox {
   private lastRun: number | null = null
   private error: string | null = null
   private locked = new Set<string>()
+  private stamp = ''
+  private unmatched = new Set<string>()
   /** In diesem Durchlauf abgelegt. In der Datenbank stehen sie erst nach dem nächsten Einlesen. */
   private arrived: Row[] = []
 
@@ -70,7 +72,7 @@ export class Inbox {
     }
   }
 
-  /** Was beim Auswählen schon im Ordner liegt, bleibt erst einmal liegen. Sonst käme die Sammlung von Jahren auf einmal. */
+  /** Was beim Auswählen schon im Ordner liegt, wird nicht gleich einsortiert. Nur was es in der Bibliothek schon gibt, räumt `tidy` weg. Sonst käme die Sammlung von Jahren auf einmal. */
   async configure(path: unknown, target: unknown): Promise<void> {
     if (typeof target !== 'string' || !this.folders.list().includes(target)) throw new UserError('Wähle einen deiner Musikordner als Ziel')
     await writable(target)
@@ -108,9 +110,10 @@ export class Inbox {
     this.db.prepare(`DELETE FROM inbox_files WHERE note IS NOT NULL ${old ? "OR state = 'old'" : ''}`).run()
   }
 
-  run(): Promise<void> {
+  /** `now`: Jemand hat auf „Jetzt nachsehen“ getippt. Dann reicht eine Minute Ruhe, unfertige Downloads bleiben trotzdem außen vor. */
+  run(now = false): Promise<void> {
     if (this.stopped || !this.config()) return Promise.resolve()
-    this.job ??= this.work().then(() => { this.error = null; this.lastRun = Date.now() }, (err) => { this.error = (err as Error).message }).finally(() => { this.job = null })
+    this.job ??= this.work(now ? Math.min(this.settled, 60_000) : this.settled).then(() => { this.error = null; this.lastRun = Date.now() }, (err) => { this.error = (err as Error).message }).finally(() => { this.job = null })
     return this.job
   }
   async stop() {
@@ -122,25 +125,28 @@ export class Inbox {
     this.db.prepare('INSERT OR REPLACE INTO inbox_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(f.path, f.mtime, f.size, state, more.note ?? null, more.artist ?? null, more.album ?? null, Date.now())
   }
 
-  private async work() {
+  private async work(settled: number) {
     const { path, target } = this.config()!
     if (!this.folders.list().includes(target)) throw new Error(`${target} ist kein Musikordner mehr. Wähle das Ziel neu aus.`)
     const files = await walk(path).catch((err: NodeJS.ErrnoException) => { throw new Error(err.code === 'ENOENT' ? `${path} gibt es nicht mehr` : `${path} ist nicht lesbar. Prüfe die Rechte.`) })
     const seen = new Map((this.db.prepare('SELECT path, mtime, size, state, note FROM inbox_files').all() as Row[]).map((r) => [r.path as string, r]))
     const byDir = Map.groupBy(files, (f) => withoutDisc(dirname(f.path)))
     const ready: Found[][] = []
-    // Früher Einsortiertes, das noch im Download-Ordner liegt
+    // Was schon einmal dran war und noch im Download-Ordner liegt, auch das von vor der Auswahl
     const rest: Found[] = []
     let waiting = 0
     for (const [dir, all] of byDir) {
       const fresh = all.filter((f) => { const s = seen.get(f.path); return !s || s.mtime !== f.mtime || s.size !== f.size })
-      const left = this.config()?.remove ? all.filter((f) => { const s = seen.get(f.path); return s && !fresh.includes(f) && !s.note && (s.state === 'placed' || s.state === 'known') }) : []
+      const left = this.config()?.remove ? all.filter((f) => { const s = seen.get(f.path); return s && !fresh.includes(f) && !s.note && s.state !== 'problem' }) : []
       if (!fresh.length && !left.length) continue
-      if (await this.busy(dir, path, all)) waiting += fresh.length
-      else {
-        if (fresh.length) ready.push(fresh)
-        rest.push(...left)
+      if (await this.partial(dir, path, all)) { waiting += fresh.length; continue }
+      // Direkt im Download-Ordner liegt Verschiedenes nebeneinander. Dort wartet jede Datei nur auf sich selbst.
+      for (const group of dir === path ? fresh.map((f) => [f]) : fresh.length ? [fresh] : []) {
+        if (await this.moving(group, settled)) waiting += group.length
+        else ready.push(group)
       }
+      // Hier zählt das Dateidatum. Geänderte Rechte sollen das Aufräumen nicht aufhalten.
+      rest.push(...left.filter((f) => Date.now() - f.mtime >= settled || f.mtime > Date.now()))
     }
     this.waiting = waiting
     this.forget(new Set(files.map((f) => f.path)))
@@ -165,11 +171,14 @@ export class Inbox {
     this.locked.clear()
     const state = this.db.prepare('SELECT state, note FROM inbox_files WHERE path = ?')
     const root = await realpath(this.config()!.path)
+    // Altes ohne Gegenstück erst wieder lesen, wenn sich in der Bibliothek etwas getan hat.
+    const stamp = JSON.stringify(this.db.prepare('SELECT count(*) AS n, max(mtime) AS m, sum(size) AS s FROM songs WHERE missing = 0').get())
+    if (stamp !== this.stamp) { this.stamp = stamp; this.unmatched.clear() }
     for (const f of files) {
       // Der Schalter kann sich während des Laufs ändern.
       if (this.stopped || !this.config()?.remove) return
       const row = state.get(f.path)
-      if (!row || row.note || (row.state !== 'placed' && row.state !== 'known')) continue
+      if (!row || row.note || row.state === 'problem' || this.unmatched.has(f.path)) continue
       const dir = dirname(f.path)
       if (this.locked.has(dir)) continue
       const keep = (note: string) => this.db.prepare('UPDATE inbox_files SET note = ? WHERE path = ?').run(note, f.path)
@@ -180,6 +189,7 @@ export class Inbox {
         if (!(await access(dir, constants.W_OK | constants.X_OK).then(() => true, () => false))) { this.locked.add(dir); continue }
         const r = await readSong(f)
         const twin = await this.twin(r)
+        if (!twin && row.state === 'old') { this.unmatched.add(f.path); continue }
         if (!twin) { keep('Liegt nicht mehr in deiner Bibliothek, blieb deshalb liegen'); continue }
         if (better(r, twin)) { keep('Schon in deiner Bibliothek, aber dieser Download hat die bessere Qualität'); continue }
         const other = await stat(twin.path)
@@ -215,17 +225,21 @@ export class Inbox {
     for (const r of this.db.prepare('SELECT path FROM inbox_files WHERE at < ?').all(Date.now() - 30 * DAY)) if (!there.has(r.path as string)) this.db.prepare('DELETE FROM inbox_files WHERE path = ?').run(r.path!)
   }
 
-  private async busy(dir: string, root: string, files: Found[]): Promise<boolean> {
+  /** Läuft in diesem Ordner noch ein Download? */
+  private async partial(dir: string, root: string, files: Found[]): Promise<boolean> {
     if (BUSY_DIR.test(dir.slice(root.length))) return true
     for (const d of new Set([dir, ...files.map((f) => dirname(f.path))])) {
       // Direkt im Download-Ordner liegt Verschiedenes nebeneinander. Dort zählt nur die Datei selbst.
       const names = await readdir(d).catch(() => [] as string[])
       if (d !== root ? names.some((n) => PARTIAL.test(n)) : files.some((f) => names.some((n) => PARTIAL.test(n) && n.startsWith(basename(f.path))))) return true
     }
+    return false
+  }
+  private async moving(files: Found[], settled: number): Promise<boolean> {
     for (const f of files) {
       const s = await stat(f.path).catch(() => null)
       // ctime ändert sich bei jedem Schreiben, auch wenn ein Programm das Dateidatum zurückstellt.
-      if (!s || Date.now() - s.ctimeMs < this.settled) return true
+      if (!s || Date.now() - s.ctimeMs < settled) return true
     }
     return false
   }

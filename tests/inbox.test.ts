@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
@@ -171,7 +171,32 @@ describe('Download-Ordner', () => {
     await look()
     expect(files(inbox)).toContain('Weg/01.mp3')
   })
+  it('räumt auch weg, was schon vor der Auswahl da lag, sortiert es aber nicht ungefragt ein', async () => {
+    await call('DELETE', '/api/inbox')
+    mkdirSync(join(inbox, 'Alt'), { recursive: true })
+    copyFileSync(join(music, 'Kante/Heute (2026)/01 Neu.mp3'), join(inbox, 'Alt', 'vorhanden.mp3'))
+    copyFileSync(join(music, 'Kante/Heute (2026)/02 Mehr.mp3'), join(inbox, 'lose.mp3'))
+    tag(join(inbox, 'Alt', 'fremd.mp3'), { title: 'Fremd', artist: 'Frida', album: 'Fremd' })
+    const count = files().length
+    await call('PUT', '/api/inbox', { path: inbox, target: music })
+    const s = await look()
+    expect(files(inbox)).toContain('Alt/fremd.mp3')
+    expect(files(inbox)).not.toContain('Alt/vorhanden.mp3')
+    expect(files(inbox)).not.toContain('lose.mp3')
+    expect(files()).toHaveLength(count)
+    expect(s.old).toBeGreaterThan(0)
+    // Kommt der Song später auf anderem Weg an, verschwindet auch der alte Download.
+    mkdirSync(join(music, 'Frida'))
+    copyFileSync(join(inbox, 'Alt', 'fremd.mp3'), join(music, 'Frida', 'fremd.mp3'))
+    await call('POST', '/api/library/scan', {})
+    await look()
+    await look()
+    expect(files(inbox)).not.toContain('Alt/fremd.mp3')
+    await call('DELETE', '/api/inbox')
+  })
   it('vergisst alles, wenn man den Ordner abwählt', async () => {
+    await call('PUT', '/api/inbox', { path: inbox, target: music })
+    await look()
     const count = files().length
     expect((await call('DELETE', '/api/inbox')).statusCode).toBe(200)
     expect(await status()).toBeNull()
@@ -188,6 +213,15 @@ describe('Download-Ordner', () => {
     await lib.inbox.run()
     expect(lib.inbox.status()).toMatchObject({ waiting: 1, placed: [] })
     expect(files(m)).toEqual([])
+    // Nach dem Umstellen von Rechten sieht alles frisch aus. Bekanntes wird trotzdem aufgeräumt.
+    mkdirSync(join(m, 'A'))
+    copyFileSync(join(i, 'x', '1.mp3'), join(m, 'A', '1.mp3'))
+    lib.db.prepare("INSERT INTO inbox_files (path, mtime, size, state, at) SELECT ?, 1000, ?, 'known', 0").run(join(i, 'x', '1.mp3'), readFileSync(join(i, 'x', '1.mp3')).length)
+    await lib.scanner.scan()
+    chmodSync(join(i, 'x', '1.mp3'), 0o600)
+    await lib.inbox.run()
+    expect(files(i)).toEqual([])
+    expect(files(m)).toEqual(['A/1.mp3'])
     await lib.close()
   })
 })

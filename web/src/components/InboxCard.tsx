@@ -47,7 +47,7 @@ export function InboxCard({ folders }: { folders: MusicFolder[] }) {
             <Toggle on={box.remove} label="Downloads danach entfernen" onChange={(on) => act.mutate(() => api.put('/api/inbox/remove', { on }))} /></div>
           {box.locked.length > 0 && <p className="form-error" role="alert">Einsortiert ist alles, aber Sonocrate darf hier nichts entfernen: {box.locked.slice(0, 3).join(', ')}{box.locked.length > 3 && ` und ${box.locked.length - 3} weitere`}. Mach den Download-Ordner samt Unterordnern für die Nutzer-ID 1000 beschreibbar.</p>}
           {box.error && <p className="form-error" role="alert">{box.error}</p>}
-          {box.waiting > 0 && <p className="muted">{songCount(box.waiting)} {box.waiting === 1 ? 'wartet' : 'warten'} noch. Sonocrate greift zu, wenn sich in einem Ordner 15 Minuten nichts mehr getan hat.</p>}
+          {box.waiting > 0 && <p className="muted">{songCount(box.waiting)} {box.waiting === 1 ? 'wartet' : 'warten'} noch. Sonocrate greift zu, wenn sich 15 Minuten nichts mehr getan hat. Mit „Jetzt nachsehen“ geht es sofort, sobald der Download fertig ist.</p>}
           {box.placed.length > 0 && (
             <ul className="inbox-list" aria-label="Zuletzt einsortiert">{box.placed.map((p) => (
               <li key={`${p.artist}\n${p.album}`}><span className="text"><b>{p.album}</b><small>{p.artist} · {songCount(p.songs)}</small></span><time>{when(p.at)}</time></li>
