@@ -19,6 +19,11 @@ export interface Deck {
   /** Umgewandelte Streams lassen sich nicht spulen. Sie starten neu ab dieser Sekunde. */
   offset: number
   bitRate: number
+  /** Heruntergeladenes wird erst von der Platte geholt. So lange steht hier das Warten darauf. */
+  ready: Promise<void> | null
+  /** Zählt mit, damit ein überholter Ladevorgang nichts mehr anrichtet */
+  turn: number
+  url?: string
   norm?: GainNode
   fade?: GainNode
 }
@@ -28,7 +33,7 @@ const makeDeck = (): Deck => {
   el.preload = 'auto'
   // In der App liegt der Server unter einer fremden Adresse. Ohne das bliebe die Klangkette stumm.
   if (isApp) el.crossOrigin = 'anonymous'
-  return { el, key: 0, offset: 0, bitRate: 0 }
+  return { el, key: 0, offset: 0, bitRate: 0, ready: null, turn: 0 }
 }
 export const decks: [Deck, Deck] = [makeDeck(), makeDeck()]
 

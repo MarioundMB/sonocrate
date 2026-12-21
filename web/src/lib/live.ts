@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { ApiError, listen } from './api'
+import { onBack } from './net'
+import { refreshDownloads } from './offline'
 import { queryClient } from './queries'
 
 /** Hängt nicht an der Bibliothek oder würde beim Neuladen nur durcheinanderspringen. */
@@ -9,6 +11,7 @@ let seen: string | undefined
 function onVersion(version: string) {
   if (seen && seen !== version)
     void queryClient.invalidateQueries({ predicate: ({ queryKey: [kind, type] }) => !KEEP.has(String(kind)) && !(kind === 'albums' && type === 'random') })
+  if (seen && seen !== version) refreshDownloads()
   seen = version
 }
 
@@ -49,6 +52,7 @@ export function useLive(enabled: boolean) {
       connection = null
     }
     void connect()
+    onBack(onVisible)
     document.addEventListener('visibilitychange', onVisible)
     addEventListener('online', onVisible)
     return () => {

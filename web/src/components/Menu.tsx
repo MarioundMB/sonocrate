@@ -1,7 +1,8 @@
-import { ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Radio, Trash2, User } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Radio, Trash2, User } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ndWrite } from '../lib/api'
+import { downloadSongs, removeSongs, useDownloads } from '../lib/offline'
 import { player } from '../lib/player'
 import { queryClient, useMe, usePlaylists } from '../lib/queries'
 import { closeMenu, toast, toastError, useUi, type MenuState } from '../lib/ui'
@@ -21,6 +22,10 @@ function MenuBody({ menu }: { menu: MenuState }) {
   const ids = songs.map((s) => s.id)
   const single = songs.length === 1 ? songs[0] : undefined
   const me = useMe().data
+  const have = useDownloads((s) => s.have)
+  const all = ids.every((id) => have.has(id))
+  /** Einzeln geladen, also auch einzeln zu entfernen */
+  const loose = useDownloads((s) => s.lists.some((l) => l.key === 'songs' && l.songs.some((x) => ids.includes(x.id))))
   const own = (usePlaylists().data ?? []).filter((p) => p.owner === me?.username)
 
   useLayoutEffect(() => {
@@ -85,6 +90,8 @@ function MenuBody({ menu }: { menu: MenuState }) {
             )}
             <button onClick={run(() => player.playNext(songs))}><ListStart size={18} />Als Nächstes spielen</button>
             <button onClick={run(() => player.enqueue(songs))}><ListEnd size={18} />In die Warteschlange</button>
+            {!all && <button onClick={run(() => downloadSongs(songs))}><ArrowDownToLine size={18} />Herunterladen</button>}
+            {all && loose && <button onClick={run(() => removeSongs(ids))}><Trash2 size={18} />Vom Gerät entfernen</button>}
             {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />Song-Radio starten</button>}
             {single && <hr />}
             {single?.artistId && <button onClick={run(() => navigate(`/artist/${single.artistId}`))}><User size={18} />Zum Künstler</button>}

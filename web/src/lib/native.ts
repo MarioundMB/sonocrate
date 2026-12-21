@@ -1,7 +1,7 @@
 /** Nur in der Handy-App: Wiedergabe im Hintergrund, Sperrbildschirm und Zurück-Taste. */
 import { App } from '@capacitor/app'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import { coverUrl } from './api'
+import { remoteCoverUrl } from './api'
 import { placeKey, placeSavers, player, takePlace, usePlayer } from './player'
 import { useUi } from './ui'
 
@@ -40,7 +40,7 @@ usePlayer.subscribe((s, old) => {
   if (!s.playing && !shown) return
   shown = true
   void Playback.update({
-    title: song.title, artist: song.artist, album: song.album, artwork: coverUrl(song.coverArt, 640) ?? '',
+    title: song.title, artist: song.artist, album: song.album, artwork: remoteCoverUrl(song.coverArt, 640) ?? '',
     playing: s.playing, position: s.time, duration: song.duration,
   })
 })

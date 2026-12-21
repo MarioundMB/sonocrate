@@ -1,20 +1,57 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { probe } from './net'
+import { offlineList, type DownloadList } from './offline'
+import { activeServer, isApp } from './server'
 import { api, ApiError, nd, type Album, type InboxStatus, type Artist, type DiscoverAlbum, type DiscoverArtist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type Transfer, type UserRow } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
+    // Ob der Server da ist, weiß net.ts besser als der Browser. Im Heimnetz geht es auch ganz ohne Internet.
+    mutations: { networkMode: 'always' },
     queries: {
+      networkMode: 'always',
       staleTime: 60_000,
       retry: (n, err) => n < 1 && !(err instanceof ApiError && err.status >= 400 && err.status < 500),
     },
   },
 })
 
+const ME = `sonocrate.me${isApp ? `:${activeServer()?.url}` : ''}`
+export function rememberMe(me: Me | null) {
+  try { me ? localStorage.setItem(ME, JSON.stringify(me)) : localStorage.removeItem(ME) } catch { /* Speicher gesperrt */ }
+}
+function rememberedMe(): Me | null {
+  try { return JSON.parse(localStorage.getItem(ME) ?? 'null') } catch { return null }
+}
+/** Erst der Server, dann das Heruntergeladene. */
+async function orOffline<T>(load: Promise<T>, key: string, pick: (l: DownloadList) => T | undefined): Promise<T> {
+  try { return await load } catch (err) {
+    const list = err instanceof ApiError && err.status === 0 ? await offlineList(key) : undefined
+    const data = list && pick(list)
+    if (data) return data
+    throw err
+  }
+}
+
 export const useMe = () =>
   useQuery({
     queryKey: ['me'], staleTime: Infinity,
-    queryFn: () => api.get<Me>('/api/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
+    queryFn: async () => {
+      const known = rememberedMe()
+      // Ein Server außer Reichweite antwortet oft gar nicht. Dann soll es nicht lange dauern.
+      if (known) void probe()
+      try {
+        const me = await api.get<Me>('/api/me', known ? 6000 : undefined)
+        rememberMe(me)
+        return me
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return null
+        // Ohne Verbindung öffnet sich die App mit dem letzten Konto. Der Server prüft Rechte ohnehin selbst.
+        if (e instanceof ApiError && e.status === 0 && known) return known
+        throw e
+      }
+    },
   })
 
 export const useInfo = () => useQuery({ queryKey: ['info'], staleTime: 0, queryFn: () => api.get<ServerInfo>('/api/info') })
@@ -38,7 +75,7 @@ export const useAlbums = (type: AlbumListType, size = 20, extra: Record<string, 
     queryKey: ['albums', type, size, extra],
     queryFn: async () => (await nd<{ albumList2: { album?: Album[] } }>('getAlbumList2', { type, size, ...extra })).albumList2.album ?? [],
   })
-export const fetchAlbum = async (id: string) => (await nd<{ album: Album }>('getAlbum', { id })).album
+export const fetchAlbum = (id: string) => orOffline(nd<{ album: Album }>('getAlbum', { id }).then((r) => r.album), `album:${id}`, (l) => l.data as Album)
 export const useAlbum = (id: string) => useQuery({ queryKey: ['album', id], queryFn: () => fetchAlbum(id) })
 const fetchArtist = async (id: string) => (await nd<{ artist: Artist }>('getArtist', { id })).artist
 export const useArtist = (id: string) =>
@@ -68,21 +105,18 @@ export const useArtistInfo = (id: string) =>
     queryKey: ['artistInfo', id], staleTime: Infinity,
     queryFn: async () => (await nd<{ artistInfo2: { biography?: string; similarArtist?: Artist[] } }>('getArtistInfo2', { id, count: 8 })).artistInfo2,
   })
-export const useStarred = () =>
-  useQuery({
-    queryKey: ['starred'], staleTime: 0,
-    queryFn: async () => {
-      const s = (await nd<{ starred2: { song?: Song[]; album?: Album[]; artist?: Artist[] } }>('getStarred2')).starred2
-      const song = [...(s.song ?? [])].sort((a, b) => (b.starred ?? '').localeCompare(a.starred ?? ''))
-      return { song, album: s.album ?? [], artist: s.artist ?? [] }
-    },
-  })
+type Starred = { song: Song[]; album: Album[]; artist: Artist[] }
+export const fetchStarred = () => orOffline<Starred>(
+  nd<{ starred2: Partial<Starred> }>('getStarred2').then(({ starred2: s }) => ({
+    song: [...(s.song ?? [])].sort((a, b) => (b.starred ?? '').localeCompare(a.starred ?? '')), album: s.album ?? [], artist: s.artist ?? [],
+  })), 'liked', (l) => ({ song: l.songs, album: [], artist: [] }))
+export const useStarred = () => useQuery({ queryKey: ['starred'], staleTime: 0, queryFn: fetchStarred })
 export const usePlaylists = () =>
   useQuery({
     queryKey: ['playlists'],
     queryFn: async () => (await nd<{ playlists: { playlist?: Playlist[] } }>('getPlaylists')).playlists.playlist ?? [],
   })
-const fetchPlaylist = async (id: string) => (await nd<{ playlist: Playlist }>('getPlaylist', { id })).playlist
+export const fetchPlaylist = (id: string) => orOffline(nd<{ playlist: Playlist }>('getPlaylist', { id }).then((r) => r.playlist), `playlist:${id}`, (l) => l.data as Playlist)
 export const usePlaylist = (id: string) => useQuery({ queryKey: ['playlist', id], queryFn: () => fetchPlaylist(id) })
 export const useGenres = () =>
   useQuery({

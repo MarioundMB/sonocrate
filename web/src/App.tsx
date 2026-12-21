@@ -1,3 +1,4 @@
+import { WifiOff } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Menu } from './components/Menu'
@@ -9,6 +10,10 @@ import { ErrorNote, Logo, Toasts } from './components/bits'
 import { session } from './lib/api'
 import { activeServer, disconnect, isApp } from './lib/server'
 import { useMotionFlag } from './lib/motion'
+import { probe, useOffline } from './lib/net'
+import { claim } from './lib/offline'
+import { change, useSettings } from './lib/settings'
+import { DownloadsPage } from './pages/Downloads'
 import { useLive } from './lib/live'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
@@ -39,17 +44,20 @@ function Main() {
   return (
     <>
       {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>Anderer Server</button>}</div>
-        : me.data ? <Shell own={me.data.source === 'eigen'} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
+        : me.data ? <Shell user={me.data.username} own={me.data.source === 'eigen'} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
       <Toasts />
     </>
   )
 }
 
-function Shell({ own, lidarr, server }: { own: boolean; lidarr: boolean; server: boolean }) {
+function Shell({ user, own, lidarr, server }: { user: string; own: boolean; lidarr: boolean; server: boolean }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
   useLive(own)
+  const offline = useOffline()
+  const forced = useSettings((s) => s.offline)
+  useEffect(() => { void claim(user) }, [user])
 
   useLayoutEffect(() => {
     main.current?.scrollTo(0, 0)
@@ -72,7 +80,19 @@ function Shell({ own, lidarr, server }: { own: boolean; lidarr: boolean; server:
       <TopBar />
       <Sidebar />
       <main ref={main} className="main">
-        <Routes key={pathname}>
+        {offline && (
+          <p className="offline-bar" role="status"><WifiOff size={16} />{forced ? 'Offline-Modus' : 'Keine Verbindung zum Server'}
+            <button onClick={() => { if (forced) change({ offline: false }); void probe() }}>{forced ? 'Beenden' : 'Erneut versuchen'}</button></p>
+        )}
+        {offline ? (
+          <Routes key={`offline${pathname}`}>
+            <Route path="/album/:id" element={<AlbumPage />} />
+            <Route path="/playlist/:id" element={<PlaylistPage />} />
+            <Route path="/lieblingssongs" element={<LikedPage />} />
+            <Route path="/einstellungen" element={<SettingsPage />} />
+            <Route path="*" element={<DownloadsPage />} />
+          </Routes>
+        ) : <Routes key={pathname}>
           <Route path="/" element={<HomePage />} />
           <Route path="/suche" element={<SearchPage />} />
           <Route path="/bibliothek" element={<LibraryPage />} />
@@ -88,8 +108,9 @@ function Shell({ own, lidarr, server }: { own: boolean; lidarr: boolean; server:
           {own && <Route path="/uebertragen/:id" element={<TransferDetailPage />} />}
           <Route path="/einstellungen" element={<SettingsPage />} />
           {server && <Route path="/server" element={<ServerPage />} />}
+          <Route path="/downloads" element={<DownloadsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        </Routes>}
       </main>
       <SidePanel />
       <PlayerBar />

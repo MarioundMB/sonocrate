@@ -1,7 +1,8 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Import, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Import, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { useDownloads } from '../lib/offline'
 import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
 import { disconnect, isApp } from '../lib/server'
@@ -82,6 +83,7 @@ export function AccountMenu() {
         <div className="menu account-menu">
           <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
           <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
+          <Link to="/downloads" onClick={() => setOpen(false)}><ArrowDownToLine size={18} />Downloads und Offline</Link>
           {me.source === 'eigen' && <Link to="/uebertragen" onClick={() => setOpen(false)}><Import size={18} />Playlists übertragen</Link>}
           {me.isAdmin && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />{me.source === 'eigen' ? 'Server und Nutzer' : 'Server'}</Link>}
           {isApp && <button onClick={disconnect}><ArrowLeftRight size={18} />Server wechseln</button>}
@@ -104,6 +106,7 @@ export function LibraryList() {
   const albums = useAlbums('alphabeticalByName', 500).data ?? []
   const artists = useArtists().data ?? []
   const source = usePlayer((s) => s.source)
+  const saved = useDownloads((s) => s.have.size)
   const open = useOpen()
   const rows = {
     playlists: playlists.map((p) => ({ to: `/playlist/${p.id}`, title: p.name, sub: `Playlist · ${p.owner}`, cover: p.coverArt })),
@@ -122,6 +125,12 @@ export function LibraryList() {
           <NavLink to="/lieblingssongs" className="lib-row">
             <span className="cover liked"><Heart fill="currentColor" /></span>
             <span><b className={source === '/lieblingssongs' ? 'hot' : ''}>Lieblingssongs</b><small>Playlist</small></span>
+          </NavLink>
+        )}
+        {filter === 'playlists' && saved > 0 && (
+          <NavLink to="/downloads" className="lib-row">
+            <span className="cover saved-tile"><ArrowDownToLine /></span>
+            <span><b>Downloads</b><small>{saved} {saved === 1 ? 'Song' : 'Songs'} auf diesem Gerät</small></span>
           </NavLink>
         )}
         {rows.map((r) => (

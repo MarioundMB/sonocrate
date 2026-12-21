@@ -1,6 +1,8 @@
-import { Clock3, Heart, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { CircleArrowDown, Clock3, Heart, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { fmtTime, type Song } from '../lib/api'
+import { useOffline } from '../lib/net'
+import { useDownloads } from '../lib/offline'
 import { player, usePlayer } from '../lib/player'
 import { queryClient } from '../lib/queries'
 import { openMenu, setStar, toast, useUi } from '../lib/ui'
@@ -22,6 +24,8 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
 }) {
   const currentId = usePlayer((s) => s.queue[s.index]?.song.id)
   const playing = usePlayer((s) => s.playing)
+  const have = useDownloads((s) => s.have)
+  const offline = useOffline()
   const discs = album && new Set(songs.map((s) => s.discNumber ?? 1)).size > 1
 
   return (
@@ -39,12 +43,12 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
         const newDisc = discs && song.discNumber !== songs[i - 1]?.discNumber
         return (
           <div key={`${song.id}-${i}`} role="rowgroup">
-            {newDisc && <p className="disc">CD {song.discNumber ?? 1}</p>}
+            {newDisc && <p className="disc-no">CD {song.discNumber ?? 1}</p>}
             <SwipeRow
               right={{ icon: <ListEnd size={22} />, run: () => player.enqueue([song]) }}
               left={{ icon: <Heart size={22} fill="currentColor" />, run: () => void like(song) }}
             ><div
-              className={`track ${active ? 'active' : ''}`} role="row"
+              className={`track ${active ? 'active' : ''} ${offline && !have.has(song.id) ? 'away' : ''}`} role="row"
               onDoubleClick={() => player.play(songs, i, source)} onClick={() => touch() && start()}
               onContextMenu={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}
             >
@@ -61,7 +65,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
                 {!album && <Cover id={song.coverArt} size={96} />}
                 <span>
                   <b>{song.title}</b>
-                  <ArtistLink song={song} />
+                  <span className="by">{have.has(song.id) && <CircleArrowDown className="saved" size={14} aria-label="Heruntergeladen" />}<ArtistLink song={song} /></span>
                 </span>
               </span>
               {!album && <span className="col-album" role="cell"><Link to={`/album/${song.albumId}`}>{song.album}</Link></span>}

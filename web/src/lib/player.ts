@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { coverUrl, nd, ndWrite, streamUrl, type Song } from './api'
+import { isOffline } from './net'
+import { hasLocal, localAudio } from './offline'
 import { activeServer, isApp } from './server'
 import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio'
 import { settings } from './settings'
@@ -125,14 +127,37 @@ usePlayer.subscribe((s, old) => {
 addEventListener('pagehide', savePlace)
 document.addEventListener('visibilitychange', () => { if (document.hidden) savePlace() })
 
-function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate) {
+/** `remote`: vom Server, auch wenn der Song heruntergeladen ist */
+function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate, remote = false) {
   d.key = q.key
+  const turn = ++d.turn
+  if (d.url) URL.revokeObjectURL(d.url)
+  d.url = undefined
+  if (!remote && hasLocal(q.song.id)) {
+    d.bitRate = 0
+    d.offset = 0
+    prepareDeck(d, q.song)
+    d.ready = localAudio(q.song.id).then((blob) => {
+      if (d.turn !== turn) return
+      d.ready = null
+      if (!blob) return loadInto(d, q, startAt, bitRate, true)
+      d.url = URL.createObjectURL(blob)
+      d.el.src = d.url
+      if (startAt) d.el.currentTime = startAt
+    })
+    // Der vorige Song auf diesem Deck soll nicht weiterlaufen.
+    d.el.pause()
+    return
+  }
+  d.ready = null
   d.bitRate = bitRate
   d.offset = bitRate ? Math.floor(startAt) : 0
   prepareDeck(d, q.song)
   d.el.src = streamUrl(q.song.id, bitRate, d.offset)
   if (!bitRate && startAt) d.el.currentTime = startAt
 }
+
+const playDeck = (d: Deck): Promise<void> => (d.ready ? d.ready.then(() => d.el.play()) : d.el.play())
 
 /** Beendet eine laufende Blende sofort. Nur das aktive Deck bleibt übrig. */
 function settle() {
@@ -142,19 +167,25 @@ function settle() {
   set({ fading: false })
 }
 
-function load(startAt = 0, bitRate = get().bitRate) {
+function load(startAt = 0, bitRate = get().bitRate, remote = false) {
   const q = item()
   if (!q) return
   settle()
   if (deck().key !== q.key) scrobbled = false
-  loadInto(deck(), q, startAt, bitRate)
+  loadInto(deck(), q, startAt, bitRate, remote)
   set({ time: startAt })
   updateMediaSession(q.song)
 }
 
+/** Zählt Start und Pause. Wer während des Ladens pausiert, will nicht, dass es gleich losgeht. */
+let intent = 0
 async function start() {
+  const mine = ++intent
+  const d = deck()
   try {
-    await deck().el.play()
+    if (d.ready) await d.ready
+    if (mine !== intent || d !== deck()) return
+    await d.el.play()
   } catch (err) {
     // Abgebrochen durch einen schnellen Songwechsel ist kein Fehler.
     if ((err as Error).name === 'NotAllowedError') set({ playing: false })
@@ -176,7 +207,8 @@ function handOver(index: number, seconds: number) {
   const fading = seconds > 0 && crossfade(from, to, seconds)
   set({ fading })
   if (fading) fadeTimer = setTimeout(settle, seconds * 1000 + 80)
-  to.el.play().then(() => { if (!fading) from.el.pause() }).catch((err: Error) => {
+  intent++
+  playDeck(to).then(() => { if (!fading) from.el.pause() }).catch((err: Error) => {
     if (err.name !== 'NotAllowedError' || deck() !== to) return
     // iOS gibt das zweite Deck manchmal nicht frei. Dann übernimmt das erste.
     active = active === 0 ? 1 : 0
@@ -199,9 +231,17 @@ function go(index: number, play = true) {
   set({ direction })
 }
 
+/** Ohne Verbindung läuft nur Heruntergeladenes. Alles andere wird übersprungen. */
+const playable = (i: number) => !isOffline() || hasLocal(get().queue[i]!.song.id)
 const upcoming = () => {
   const { queue, index, repeat } = get()
-  return index + 1 < queue.length ? index + 1 : repeat === 'all' && queue.length ? 0 : -1
+  for (let i = index + 1; i < queue.length; i++) if (playable(i)) return i
+  if (repeat === 'all') for (let i = 0; i <= index && i < queue.length; i++) if (playable(i)) return i
+  return -1
+}
+const before = () => {
+  for (let i = get().index - 1; i >= 0; i--) if (playable(i)) return i
+  return -1
 }
 
 /** Autoplay: hängt ähnliche Songs an, bevor die Warteschlange ausläuft. */
@@ -278,7 +318,7 @@ for (const d of decks) {
     void ndWrite('scrobble', { id: d.song!.id, submission: 'false' }).catch(() => {})
   }))
   // Am Songende meldet der Browser kurz "pause". Das wäre nur ein Flackern in der Oberfläche.
-  d.el.addEventListener('pause', mine(() => { if (!d.el.ended) set({ playing: false }) }))
+  d.el.addEventListener('pause', mine(() => { if (!d.el.ended && !d.ready) set({ playing: false }) }))
   d.el.addEventListener('ended', mine(() => void advance(true)))
   d.el.addEventListener('timeupdate', mine(() => tick(d)))
   d.el.addEventListener('error', () => {
@@ -287,8 +327,8 @@ for (const d of decks) {
     const song = current()
     if (!song) return
     // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt Navidrome um.
-    if (!d.bitRate) {
-      load(get().time, 320)
+    if (!d.bitRate && !isOffline()) {
+      load(get().time, 320, true)
       return void start()
     }
     set({ playing: false })
@@ -342,6 +382,12 @@ const shuffled = <T,>(list: T[]) => {
 export const player = {
   play(songs: Song[], start = 0, source: string | null = null) {
     if (!songs.length) return
+    if (isOffline()) {
+      const first = songs[start]
+      songs = songs.filter((s) => hasLocal(s.id))
+      if (!songs.length) return toast('Offline geht nur, was du heruntergeladen hast')
+      start = Math.max(0, songs.indexOf(first!))
+    }
     unlock()
     let queue = wrap(songs)
     let index = start
@@ -371,7 +417,9 @@ export const player = {
   toggle() {
     if (!current()) return
     unlock()
-    if (get().playing) {
+    if (get().playing || deck().ready) {
+      intent++
+      set({ playing: false })
       settle()
       return deck().el.pause()
     }
@@ -380,22 +428,27 @@ export const player = {
     void start()
   },
   pause() {
+    intent++
     settle()
     deck().el.pause()
   },
   next() { unlock(); void advance(false) },
   prev() {
     unlock()
-    if (get().time > 3 || get().index === 0) return player.seek(0)
-    go(get().index - 1)
+    if (get().time > 3 || before() < 0) return player.seek(0)
+    go(before())
   },
   /** Sofort zum vorigen Song, ohne erst an den Anfang zu springen. Fürs Wischen. */
   back() {
     unlock()
-    if (get().index === 0) return player.seek(0)
-    go(get().index - 1)
+    if (before() < 0) return player.seek(0)
+    go(before())
   },
-  jump(index: number) { unlock(); go(index) },
+  jump(index: number) {
+    if (!playable(index)) return toast('Dieser Song ist nicht heruntergeladen')
+    unlock()
+    go(index)
+  },
   seek(time: number) {
     const song = current()
     if (!song) return
@@ -408,7 +461,8 @@ export const player = {
       if (wasPlaying) void start()
     } else {
       if (item()!.key !== d.key) load(t)
-      d.el.currentTime = t
+      if (d.ready) void d.ready.then(() => { d.el.currentTime = t })
+      else d.el.currentTime = t
       set({ time: t })
     }
   },
@@ -480,6 +534,8 @@ export const player = {
     settle()
     for (const d of decks) {
       d.key = 0
+      d.turn++
+      d.ready = null
       d.el.pause()
       d.el.removeAttribute('src')
       d.el.load()

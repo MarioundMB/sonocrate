@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, Empty, ErrorNote, Grid, Loading, PlayButton, Record, Shelf, StarButton } from '../components/bits'
 import { CoverButton } from '../components/CoverPicker'
+import { DownloadButton } from '../components/DownloadButton'
 import { StickyHead } from '../components/StickyHead'
 import { TrackList } from '../components/TrackList'
 import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
@@ -56,7 +57,9 @@ export function AlbumPage() {
         {album.artistId ? <Link to={`/artist/${album.artistId}`}>{album.artist}</Link> : <b>{album.artist}</b>}
         {album.year ? ` · ${album.year}` : ''} · {songCount(songs.length)}, {fmtTotal(total(songs))}
       </Hero>
-      <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} /><CoverButton id={id} name={album.name} coverArt={album.coverArt} /></Actions>
+      <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} />
+        <DownloadButton list={{ key: `album:${id}`, title: album.name, sub: `Album · ${album.artist}`, coverArt: album.coverArt, path: source, songs, data: album }} />
+        <CoverButton id={id} name={album.name} coverArt={album.coverArt} /></Actions>
       <TrackList songs={songs} source={source} album />
       {!!album.copyright?.length && <div className="rights">{album.copyright.map((c) => <p key={c}>{c}</p>)}</div>}
       {more.length > 0 && <Shelf title={`Mehr von ${album.artist}`}>{more.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}
@@ -94,6 +97,7 @@ export function PlaylistPage() {
         <b>{list.owner}</b> · {songCount(songs.length)}, {fmtTotal(total(songs))}
       </Hero>
       <Actions songs={songs} source={source}>
+        <DownloadButton list={{ key: `playlist:${id}`, title: list.name, sub: 'Playlist', coverArt: list.coverArt, path: source, songs, data: list }} />
         {own && <button className="icon-btn" aria-label="Playlist löschen" onClick={remove}><Trash2 size={24} /></button>}
       </Actions>
       {waiting && <Link className="waiting" to={`/uebertragen/${id}`}><b>{songCount(waiting.total - waiting.found)} {waiting.total - waiting.found === 1 ? 'fehlt' : 'fehlen'} noch</b><span>Ansehen</span></Link>}
@@ -118,7 +122,7 @@ export function LikedPage() {
         <b>{me?.username}</b> · {songCount(songs.length)}
       </Hero>
       {songs.length
-        ? <><Actions songs={songs} source="/lieblingssongs" /><TrackList songs={songs} source="/lieblingssongs" /></>
+        ? <><Actions songs={songs} source="/lieblingssongs"><DownloadButton list={{ key: 'liked', title: 'Lieblingssongs', sub: 'Playlist', path: '/lieblingssongs', songs }} /></Actions><TrackList songs={songs} source="/lieblingssongs" /></>
         : <Empty title="Noch keine Lieblingssongs"><p>Tippe bei einem Song auf das Herz, dann landet er hier.</p></Empty>}
     </div>
   )

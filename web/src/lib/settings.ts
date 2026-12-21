@@ -35,11 +35,17 @@ export interface Settings {
   /** Private Sitzung: nichts wird an Navidrome gemeldet. */
   privat: boolean
   motion: 'voll' | 'ruhig'
+  /** Von Hand eingeschaltet: Es zählt nur, was heruntergeladen ist. */
+  offline: boolean
+  /** kbit/s für Downloads, 0 = Original */
+  downloadRate: number
+  downloadWifi: boolean
 }
 
 const DEFAULTS: Settings = {
   crossfade: 0, autoplay: true, normalize: false, loudness: 'normal', mono: false,
   eq: false, eqBands: [0, 0, 0, 0, 0, 0], privat: false, motion: 'voll',
+  offline: false, downloadRate: 320, downloadWifi: true,
 }
 const STORAGE = 'sonocrate.settings'
 

@@ -1,3 +1,4 @@
+import { isOffline, probe } from './net'
 import { apiHeaders, apiUrl, mediaUrl } from './server'
 
 export interface Song {
@@ -93,15 +94,18 @@ export class ApiError extends Error {
 /** Wird gerufen, wenn der Server die Sitzung nicht mehr kennt. */
 export const session = { onExpired: () => {} }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, timeout?: number): Promise<T> {
+  if (isOffline()) throw new ApiError(0, 'Du bist offline')
   let res: Response
   try {
     res = await fetch(apiUrl(url), {
       method,
       headers: body === undefined ? apiHeaders() : { ...apiHeaders(), 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeout ? AbortSignal.timeout(timeout) : undefined,
     })
   } catch {
+    void probe()
     throw new ApiError(0, 'Keine Verbindung zum Server')
   }
   const data = await res.json().catch(() => null)
@@ -113,7 +117,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 }
 
 export const api = {
-  get: <T>(url: string) => request<T>('GET', url),
+  get: <T>(url: string, timeout?: number) => request<T>('GET', url, undefined, timeout),
   post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
@@ -121,6 +125,7 @@ export const api = {
 
 /** Offene Verbindung zum Server. `onVersion` bekommt den Stand der Bibliothek, erst den jetzigen, dann jeden neuen. */
 export async function listen(signal: AbortSignal, onVersion: (version: string) => void, onBeat: () => void): Promise<void> {
+  if (isOffline()) throw new ApiError(0, 'Du bist offline')
   const res = await fetch(apiUrl('/api/events'), { headers: apiHeaders(), signal, cache: 'no-store' })
   if (!res.ok || !res.body) throw new ApiError(res.status, 'Keine Verbindung zum Server')
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -145,7 +150,12 @@ export const nd = <T>(method: string, params: Query = {}) => api.get<T>(`/api/re
 export const ndWrite = <T = unknown>(method: string, params: Record<string, string | string[]>) =>
   api.post<T>(`/api/rest/${method}`, params)
 
+/** Cover, die mit heruntergeladen sind: ID → Adresse im Browser */
+export const localCovers = new Map<string, string>()
 export const coverUrl = (id: string | undefined, size: 96 | 320 | 640) =>
+  id ? localCovers.get(id) ?? remoteCoverUrl(id, size) : undefined
+/** Immer vom Server. Für alles außerhalb der Oberfläche, das lokale Adressen nicht öffnen kann. */
+export const remoteCoverUrl = (id: string | undefined, size: 96 | 320 | 640) =>
   id ? mediaUrl(`/api/rest/getCoverArt?${qs({ id, size })}`) : undefined
 export const streamUrl = (id: string, bitRate: number, timeOffset = 0) =>
   mediaUrl(`/api/rest/stream?${qs(

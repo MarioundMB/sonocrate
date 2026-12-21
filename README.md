@@ -53,6 +53,8 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Downloads einsortieren:** Unter „Server und Nutzer“ wählst du einen Download-Ordner. Sonocrate sieht alle fünf Minuten nach und legt fertige Musik als `Künstler/Album (Jahr)` in deinen Musikordner. Lidarr hat dabei Vorrang: Erst nach 15 Minuten Ruhe greift Sonocrate zu, und was schon da ist, wird übersprungen. Danach verschwindet der Download, auch wenn es den Song schon gab. Gelöscht wird nur, was nachweislich in der Bibliothek liegt, und nie eine Fassung in besserer Qualität. Wer Torrents weiter teilt, schaltet das ab. Beide Ordner müssen für die Nutzer-ID 1000 beschreibbar sein.
 
+**Offline hören:** Alben, Playlists, Lieblingssongs und einzelne Songs lassen sich aufs Gerät laden. Ohne Verbindung läuft Sonocrate damit weiter. Im Browser geht das nur über HTTPS, in der Handy-App immer.
+
 **Künstler mit mehreren Namen:** Steht jemand unter altem und neuem Namen in der Bibliothek, legst du beide auf der Künstlerseite unter „Künstler bearbeiten“ zusammen. Songs, Alben, Suche und Playlist-Übertragung kennen danach alle Namen. Das geht jederzeit zurück, die Dateien bleiben unverändert.
 
 Bilder und Texte sind einstellbar unter „Server und Nutzer“, ganz aus mit `ONLINE=false`.
