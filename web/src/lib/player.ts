@@ -207,9 +207,6 @@ async function advance(auto: boolean) {
   }
 }
 
-/** Songs, die auf dem Album direkt aufeinander folgen, werden nur auf Wunsch überblendet. */
-const continues = (a: Song, b: Song) => !settings().crossfadeAlbums && a.albumId === b.albumId && !!a.track && b.track === a.track + 1
-
 function tick(d: Deck) {
   const song = current()
   if (!song) return
@@ -229,7 +226,7 @@ function tick(d: Deck) {
     if (next < 0) { if (settings().autoplay && repeat === 'off') void extend(); return }
     if (idle().key !== queue[next]!.key) loadInto(idle(), queue[next]!)
   }
-  if (next >= 0 && fade > 0 && left <= fade && left > 0.4 && length > fade * 2 && !continues(song, queue[next]!.song))
+  if (next >= 0 && fade > 0 && left <= fade && left > 0.4 && length > fade * 2)
     handOver(next, Math.max(0.3, left - 0.1))
 }
 
