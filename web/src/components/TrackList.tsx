@@ -1,11 +1,20 @@
-import { Clock3, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { Clock3, Heart, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { fmtTime, type Song } from '../lib/api'
 import { player, usePlayer } from '../lib/player'
-import { openMenu } from '../lib/ui'
+import { queryClient } from '../lib/queries'
+import { openMenu, setStar, toast, useUi } from '../lib/ui'
 import { Cover, StarButton } from './bits'
+import { SwipeRow } from './SwipeRow'
 
 const touch = () => matchMedia('(hover: none)').matches
+
+async function like(song: Song) {
+  const on = !(useUi.getState().stars[song.id] ?? !!song.starred)
+  toast(on ? 'Zu Lieblingssongs hinzugefügt' : 'Aus Lieblingssongs entfernt')
+  await setStar('song', song.id, on)
+  void queryClient.invalidateQueries({ queryKey: ['starred'] })
+}
 
 /** Songtabelle. `source` ist der Pfad der Seite und markiert, woraus gerade gespielt wird. */
 export function TrackList({ songs, source, album, header = true, playlistId }: {
@@ -31,7 +40,10 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
         return (
           <div key={`${song.id}-${i}`} role="rowgroup">
             {newDisc && <p className="disc">CD {song.discNumber ?? 1}</p>}
-            <div
+            <SwipeRow
+              right={{ icon: <ListEnd size={22} />, run: () => player.enqueue([song]) }}
+              left={{ icon: <Heart size={22} fill="currentColor" />, run: () => void like(song) }}
+            ><div
               className={`track ${active ? 'active' : ''}`} role="row"
               onDoubleClick={() => player.play(songs, i, source)} onClick={() => touch() && start()}
               onContextMenu={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}
@@ -58,7 +70,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
               <button className="icon-btn" aria-label={`Mehr zu ${song.title}`} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}>
                 <MoreHorizontal size={20} />
               </button>
-            </div>
+            </div></SwipeRow>
           </div>
         )
       })}

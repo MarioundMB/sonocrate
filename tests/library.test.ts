@@ -44,7 +44,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'kaputt.flac'), 'das ist keine Musik')
   resetNavidrome()
   nd = await startNavidrome(0)
-  app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', NAVIDROME_URL: `http://127.0.0.1:${(nd.address() as AddressInfo).port}` }))
+  app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', NAVIDROME_URL: `http://127.0.0.1:${(nd.address() as AddressInfo).port}` }))
 }, 60_000)
 afterAll(async () => {
   await app.close()
@@ -195,7 +195,7 @@ describe('Mehrere Musikordner', () => {
     const old = join(raid, 'alt')
     mkdirSync(old)
     for (const n of [1, 2]) tag(join(old, `${n}.mp3`), { title: `Umzug ${n}`, artist: 'Karton', album: 'Kisten' })
-    const open = (env: object = {}) => buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0', ...env }))
+    const open = (env: object = {}) => buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false', ...env }))
     let own = await open({ MUSIC_DIR: old })
     let h = cookieOf(await own.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
     const call = async (method: any, url: string, payload?: object) => own.inject({ method, url, headers: h, payload })
@@ -233,7 +233,7 @@ describe('Mehrere Musikordner', () => {
   })
   it('startet ganz ohne Musikordner', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-leer-'))
-    const own = await buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0' }))
+    const own = await buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false' }))
     const h = cookieOf(await own.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
     await new Promise((r) => setTimeout(r, 80))
     expect((await own.inject({ url: '/api/library', headers: h })).json()).toMatchObject({ songs: 0, folders: [], error: null })
@@ -243,7 +243,7 @@ describe('Mehrere Musikordner', () => {
   it('übernimmt eine Datenbank mit alten, kurzen Pfaden', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-alt-'))
     const db = openDb(dir, root)
-    db.exec("INSERT INTO songs (id, path, mtime, size, title, artist, mainArtist, duration, suffix, created, search) VALUES ('so-alt', 'Sampler/01.mp3', 0, 0, 'x', 'x', 'x', 1, 'mp3', 0, 'x'); PRAGMA user_version = 1")
+    db.exec("INSERT INTO songs (id, path, mtime, size, title, artist, mainArtist, duration, suffix, created, search) VALUES ('so-alt', 'Sampler/01.mp3', 0, 0, 'x', 'x', 'x', 1, 'mp3', 0, 'x'); ALTER TABLE songs DROP COLUMN mbAlbum; ALTER TABLE songs DROP COLUMN mbArtist; ALTER TABLE songs DROP COLUMN mbAlbumArtist; DROP TABLE no_image; DROP TABLE online_lyrics; PRAGMA user_version = 1")
     db.close()
     const again = openDb(dir, root)
     expect(again.prepare('SELECT path FROM songs').get()!.path).toBe(join(root, 'Sampler/01.mp3'))
@@ -324,7 +324,7 @@ describe('Übernahme aus Navidrome', () => {
 describe('Demo-Server', () => {
   it('hat ein geschütztes Gastkonto und keine Anfragen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-demo-'))
-    const demo = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
+    const demo = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
     const info = (await demo.inject('/api/info')).json()
     expect(info).toMatchObject({ setup: true, demo: { username: 'demo' } })
     const boss = cookieOf(await demo.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))

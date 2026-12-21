@@ -1,10 +1,11 @@
-import { GripVertical, X } from 'lucide-react'
+import { GripVertical, X, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { calm } from '../lib/motion'
 import { player, useCurrent, usePlayer } from '../lib/player'
 import { useLyrics } from '../lib/queries'
 import { useUi } from '../lib/ui'
 import { Cover, ErrorNote, Loading } from './bits'
+import { SwipeRow } from './SwipeRow'
 
 export function SidePanel() {
   const panel = useUi((s) => s.panel)
@@ -52,7 +53,9 @@ export function Queue() {
         {upcoming.map((item, k) => {
           const i = index + 1 + k
           return (
-            <div className={`queue-row ${drag?.at === i ? 'held' : ''}`} key={item.key} style={{ transform: shift(i) }}>
+            <SwipeRow className={`queue-row ${drag?.at === i ? 'held' : ''}`} key={item.key} style={{ transform: shift(i) }}
+              left={{ icon: <Trash2 size={20} />, gone: true, run: () => player.remove(item.key) }}
+            ><div className="queue-in">
               {main(item, i)}
               <button className="icon-btn" aria-label={`${item.song.title} entfernen`} onClick={() => player.remove(item.key)}><X size={18} /></button>
               <button
@@ -66,7 +69,7 @@ export function Queue() {
                   if (d) { e.preventDefault(); player.move(i, i + d) }
                 }}
               ><GripVertical size={18} /></button>
-            </div>
+            </div></SwipeRow>
           )
         })}
       </div>
@@ -92,12 +95,13 @@ export function Lyrics() {
   if (!song) return <p className="muted pad">Starte einen Song, um den Text zu sehen.</p>
   if (isLoading) return <Loading />
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
-  if (!data?.line.length) return <p className="muted pad">Zu diesem Song liegt kein Text in deiner Bibliothek.</p>
+  if (!data?.line.length) return <p className="muted pad">Zu diesem Song gibt es keinen Text.</p>
   return (
     <div className={`lyrics ${data.synced ? 'synced' : ''}`} ref={box}>
       {data.line.map((l, i) => data.synced
         ? <button key={i} ref={i === at ? active : undefined} className={i === at ? 'current' : i < at ? 'past' : ''} onClick={() => player.seek((l.start ?? 0) / 1000)}>{l.value || '♪'}</button>
         : <p key={i}>{l.value || '\u00a0'}</p>)}
+      {data.source && <p className="lyrics-source">Songtext von {data.source}</p>}
     </div>
   )
 }

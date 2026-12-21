@@ -9,7 +9,9 @@ import { importNavidrome } from './library/import.ts'
 import { norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
+import type { OnlineOptions } from './library/online.ts'
 import { UserError } from './library/users.ts'
+import { webSources } from './web-sources.ts'
 import { Navidrome } from './navidrome.ts'
 import { COOKIE, decrypt, encrypt, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
 import { MEDIA, READ, SourceError, WRITE, type Params, type Source, type User } from './source.ts'
@@ -38,9 +40,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     logger: process.env.NODE_ENV === 'test' ? false : { level: 'warn' },
   })
   const key = loadKey(cfg.dataDir)
+  let lidarr: Lidarr | null = null
   const store = new Store(cfg.dataDir)
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
-  const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir) : null
+  const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
+  const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, ...JSON.parse(store.setting('online') ?? '{}') })
+  const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover) : undefined
+  const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
   let demoTimer: ReturnType<typeof setInterval> | undefined
@@ -62,7 +68,6 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const saved = savedLidarr()
     return saved?.off ? null : (saved ?? cfg.lidarr)
   }
-  let lidarr: Lidarr | null = null
   let autoApprove = cfg.autoApprove
   const connectLidarr = () => {
     const c = lidarrConfig()
@@ -71,9 +76,31 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   }
   connectLidarr()
 
+  // Ist eine Anfrage in Lidarr fertig, soll die Musik gleich auftauchen und nicht erst beim nächsten Einlesen.
+  const finished = new Set<string>()
+  let firstLook = true
+  const lookForFinished = async () => {
+    const client = lidarr
+    if (!client || !library) return
+    const open = store.list().filter((r) => r.decision === 'approved' && !finished.has(r.foreignId) && Date.now() - r.createdAt < 14 * 86_400_000)
+    if (!open.length) { firstLook = false; return }
+    const states = await client.states(open)
+    const done = open.filter((r) => states.get(r.foreignId) === 'available')
+    done.forEach((r) => finished.add(r.foreignId))
+    if (done.length && !firstLook) library.scanner.rescan()
+    firstLook = false
+  }
+  let looking = false
+  const requestTimer = setInterval(() => {
+    if (looking) return
+    looking = true
+    void lookForFinished().catch(() => {}).finally(() => { looking = false })
+  }, cfg.lidarrPollSeconds * 1000)
+
   await app.register(cookie)
   app.addHook('onClose', async () => {
     clearInterval(demoTimer)
+    clearInterval(requestTimer)
     store.close()
     await library?.close()
   })
@@ -213,7 +240,8 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     reply.raw.on('close', () => abort.abort())
     const { status, headers, body } = await source.media(method, mediaSession(req, params), { ...params, auth: undefined }, { range: req.headers.range, signal: abort.signal })
     reply.code(status).headers(headers)
-    if (method === 'getCoverArt' && status === 200) reply.header('Cache-Control', 'private, max-age=604800')
+    // Künstlerbilder können später dazukommen, Cover ändern sich selten.
+    if (method === 'getCoverArt' && status === 200) reply.header('Cache-Control', `private, max-age=${String(params.id).startsWith('ar-') ? 3600 : 604800}`)
     return reply.send(body ?? undefined)
   }
 
@@ -238,7 +266,18 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   app.get('/api/library', async (req) => {
     await requireAdmin(req)
-    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: needLibrary().folderStats() }
+    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null }
+  })
+  /** Was aus dem Internet ergänzt wird. Gilt für den ganzen Server. */
+  app.put<{ Body: Partial<Record<keyof OnlineOptions, unknown>> }>('/api/library/online', async (req) => {
+    await requireAdmin(req)
+    needLibrary()
+    if (!cfg.online) throw new HttpError(409, 'Das ist mit ONLINE=false abgeschaltet')
+    const next = onlineOptions()
+    for (const name of ['images', 'saveImages', 'lyrics'] as const) if (typeof req.body?.[name] === 'boolean') next[name] = req.body[name]
+    store.setSetting('online', JSON.stringify(next))
+    library!.online!.start()
+    return next
   })
   app.get<{ Querystring: { path?: string } }>('/api/library/browse', async (req) => {
     await requireAdmin(req)
@@ -399,7 +438,6 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   // --- Ansehen, bevor man anfragt ------------------------------------------
 
-  const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
   /** Welche Alben dieses Künstlers schon in der Bibliothek stehen: Name des Albums → ID */
   const owned = async (session: Session, artist: string): Promise<Map<string, string>> => {
     const { searchResult3 } = await source.call('search3', session, { query: artist, artistCount: '10', albumCount: '0', songCount: '0' }) as any

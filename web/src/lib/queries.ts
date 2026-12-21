@@ -21,7 +21,7 @@ export const useInfo = () => useQuery({ queryKey: ['info'], staleTime: 0, queryF
 /** Während eines Scans jede Sekunde, sonst selten. */
 export const useLibraryStatus = (enabled: boolean) =>
   useQuery({
-    queryKey: ['library'], enabled, staleTime: 0, refetchInterval: (q) => (q.state.data?.scanning ? 1000 : 30_000),
+    queryKey: ['library'], enabled, staleTime: 0, refetchInterval: (q) => (q.state.data?.scanning || q.state.data?.artwork?.running ? 1000 : 30_000),
     queryFn: () => api.get<LibraryStatus>('/api/library'),
   })
 export const useUsers = (enabled: boolean) =>
@@ -117,7 +117,7 @@ export const useLyrics = (id?: string) =>
   useQuery({
     queryKey: ['lyrics', id], enabled: !!id, staleTime: Infinity,
     queryFn: async () => {
-      const r = await nd<{ lyricsList?: { structuredLyrics?: { synced: boolean; line: LyricLine[] }[] } }>('getLyricsBySongId', { id })
+      const r = await nd<{ lyricsList?: { structuredLyrics?: { synced: boolean; source?: string; line: LyricLine[] }[] } }>('getLyricsBySongId', { id })
       const all = r.lyricsList?.structuredLyrics ?? []
       return all.find((l) => l.synced) ?? all[0] ?? null
     },

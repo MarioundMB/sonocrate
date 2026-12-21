@@ -16,6 +16,12 @@ export interface Config {
   }
   /** Woher Künstler- und Albumseiten vor einer Anfrage kommen */
   musicbrainzUrl: string
+  coverartUrl: string
+  lrclibUrl: string
+  /** Falsch: Bilder und Songtexte nie aus dem Internet ergänzen */
+  online: boolean
+  /** Wie oft bei Lidarr nach fertigen Anfragen geschaut wird */
+  lidarrPollSeconds: number
   autoApprove: boolean
   /** Öffentlicher Vorführ-Server: ein Gastkonto für alle, keine Anfragen, regelmäßig zurückgesetzt. */
   demo: null | { username: string; password: string }
@@ -47,6 +53,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : null,
     musicbrainzUrl: trim(env.MUSICBRAINZ_URL || 'https://musicbrainz.org'),
+    coverartUrl: trim(env.COVERART_URL || 'https://coverartarchive.org'),
+    lrclibUrl: trim(env.LRCLIB_URL || 'https://lrclib.net'),
+    online: env.ONLINE !== 'false',
+    lidarrPollSeconds: num(env.LIDARR_POLL_SECONDS) ?? 60,
     autoApprove: env.AUTO_APPROVE === 'true',
     demo: env.DEMO === 'true' ? { username: env.DEMO_USER?.trim() || 'demo', password: env.DEMO_PASSWORD?.trim() || 'sonocrate-demo' } : null,
     maxOpenRequests: num(env.MAX_OPEN_REQUESTS) ?? 10,

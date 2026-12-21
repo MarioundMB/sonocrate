@@ -153,6 +153,12 @@ svg { display: block; flex: none; }
 .bio p { color: var(--muted); max-width: 70ch; white-space: pre-line; }
 
 /* Songtabelle */
+.swipe { position: relative; overflow: hidden; touch-action: pan-y; } .swipe > :last-child { position: relative; }
+.swipe-hint { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-radius: 4px; font-weight: 700; font-size: .9rem; background: #3a3a3a; color: var(--text); opacity: 0; pointer-events: none; } .swipe-hint.left { justify-content: flex-end; }
+.swipe-hint > * { transition: transform .3s var(--spring); transform: scale(.8); } .swiping-right .swipe-hint.right, .swiping-left .swipe-hint.left { opacity: 1; }
+.armed .swipe-hint { background: var(--accent); color: #000; } .armed .swipe-hint > * { transform: none; }
+.swiping-right > :last-child, .swiping-left > :last-child { background: var(--panel) !important; } .now .swiping-left > :last-child { background: #262626 !important; }
+.lyrics .lyrics-source { font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 24px; }
 .tracks { margin: 0 -12px 36px; }
 .track { display: grid; grid-template-columns: 28px minmax(0, 5fr) minmax(0, 3fr) 32px 48px 32px; align-items: center; gap: 12px; min-height: 56px; padding: 0 12px; border-radius: 4px; color: var(--muted); font-size: .92rem; }
 .is-album .track { grid-template-columns: 28px minmax(0, 1fr) 32px 48px 32px; }
@@ -203,7 +209,7 @@ svg { display: block; flex: none; }
 .side-panel h2 { font-size: 1rem; }
 .queue { overflow-y: auto; padding: 0 8px 12px; min-height: 0; }
 .queue h3 { font-size: .95rem; padding: 14px 8px 6px; }
-.queue-row { display: flex; align-items: center; border-radius: 6px; padding-right: 4px; }
+.queue-row, .queue-in { display: flex; align-items: center; border-radius: 6px; } .queue-row.active, .queue-in { padding-right: 4px; } .queue-in { flex: 1; min-width: 0; }
 .queue-row:hover { background: #ffffff1a; }
 .queue-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px; text-align: left; }
 .queue-main .cover { width: 44px; } .queue-main b { font-weight: 500; }

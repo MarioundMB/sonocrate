@@ -84,7 +84,7 @@ export function MiniPlayer() {
   const color = useCoverColor(coverUrl(song?.coverArt, 96))
   const box = useRef<HTMLDivElement>(null)
   const open = () => openNowPlaying(box.current!.querySelector('.cover'))
-  const swipe = useSwipe({ left: player.next, right: player.prev, up: open })
+  const swipe = useSwipe({ left: player.next, right: player.back, up: open })
   if (!song) return null
   return (
     <div className="mini" ref={box} style={{ '--tint': color } as CSSProperties}>

@@ -106,6 +106,22 @@ export class MusicBrainz {
     return hit.id
   }
 
+  async findAlbum(title: string, artist: string, same: (a: string, b: string) => boolean): Promise<string> {
+    const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
+    const found = await this.get(`release-group?query=${encodeURIComponent(`releasegroup:${quote(title)} AND artist:${quote(artist)}`)}&limit=10`)
+    const hit = (found['release-groups'] ?? []).find((g: any) =>
+      same(g.title, title) && (same(credit(g['artist-credit']), artist) || g['artist-credit']?.some((c: any) => same(c.artist?.name ?? c.name, artist))))
+    if (!hit) throw new DiscoverError(`MusicBrainz kennt „${title}“ nicht`, 404)
+    return hit.id
+  }
+
+  /** Verweise eines Künstlers auf Bilder und Wikidata */
+  async links(id: string): Promise<{ image?: string; wikidata?: string }> {
+    const { relations = [] } = await this.get(`artist/${id}?inc=url-rels`)
+    const url = (type: string) => relations.find((r: any) => r.type === type)?.url?.resource as string | undefined
+    return { image: url('image'), wikidata: url('wikidata') }
+  }
+
   async artist(id: string): Promise<DiscoverArtist> {
     const a = await this.get(`artist/${id}`)
     const groups: DiscoverGroup[] = []

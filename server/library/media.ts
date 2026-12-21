@@ -7,6 +7,8 @@ import { Readable } from 'node:stream'
 import { parseFile, selectCover } from 'music-metadata'
 import { SourceError, type Media } from '../source.ts'
 import type { Row } from './db.ts'
+import { ALBUM_IMAGE, imageType, shrink, withoutDisc } from './images.ts'
+import type { Online } from './online.ts'
 import { AUDIO } from './formats.ts'
 
 const notFound = () => new SourceError('Datei nicht gefunden', 70)
@@ -45,47 +47,37 @@ export async function transcode(file: string, kbit: number, offset: number, sign
   return { status: 200, headers: { 'content-type': 'audio/mpeg' }, body: child.stdout }
 }
 
-const FOLDER_IMAGE = /^(cover|folder|front|album|albumart)\.(jpe?g|png|webp)$/i
-
-function imageType(b: Uint8Array): string | null {
-  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg'
-  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png'
-  if (b[0] === 0x52 && b[8] === 0x57) return 'image/webp'
-  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif'
-  return null
-}
-
-function shrink(image: Uint8Array, size: number): Promise<Buffer> {
-  return new Promise((ok, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', `scale='min(${size},iw)':-2`, '-q:v', '3', '-f', 'mjpeg', 'pipe:1'],
-      { stdio: ['pipe', 'pipe', 'ignore'] })
-    const parts: Buffer[] = []
-    child.once('error', fail)
-    child.stdout.on('data', (d) => parts.push(d))
-    child.stdin.on('error', () => {})
-    child.once('close', (code) => (code === 0 && parts.length ? ok(Buffer.concat(parts)) : fail(new Error('ffmpeg'))))
-    child.stdin.end(image)
-  })
-}
-
 /** Cover aus dem Ordner oder aus der Datei, verkleinert und auf der Platte gemerkt. */
 export class Covers {
   private busy = new Map<string, Promise<Buffer | null>>()
   private slots = 3
   private waiting: (() => void)[] = []
 
-  constructor(private db: DatabaseSync, private cache: string) {}
+  constructor(private db: DatabaseSync, private cache: string, private online?: Online) {}
 
   async get(id: string, wanted: number): Promise<Media> {
     const size = wanted <= 96 ? 96 : wanted <= 320 ? 320 : 640
+    if (/^ar-[0-9a-f]{16}$/.test(id)) {
+      const file = await this.online?.artistImage(id)
+      const s = file && (await stat(file).catch(() => null))
+      if (s) return this.serve(`${id}-${Math.floor(s.mtimeMs)}-${size}.jpg`, size, () => readFile(file))
+      // Kein eigenes Bild, dann das Cover eines seiner Alben.
+      const album = this.db.prepare('SELECT coverArt FROM artists WHERE id = ?').get(id)?.coverArt as string | undefined
+      if (!album) throw notFound()
+      return this.get(album, wanted)
+    }
     const albumId = id.startsWith('so-') ? (this.db.prepare('SELECT albumId FROM songs WHERE id = ?').get(id)?.albumId as string | undefined) : id
     if (!albumId || !/^al-[0-9a-f]{16}$/.test(albumId)) throw notFound()
     const songs = this.db.prepare('SELECT path, mtime, hasCover FROM songs WHERE albumId = ? AND missing = 0 ORDER BY hasCover DESC, disc, track LIMIT 20').all(albumId) as Row[]
     if (!songs.length) throw notFound()
     const name = `${albumId}-${Math.max(...songs.map((s) => s.mtime))}-${size}.jpg`
+    return this.serve(name, size, () => this.find(albumId, songs))
+  }
+
+  private async serve(name: string, size: number, load: () => Promise<Uint8Array | null>): Promise<Media> {
     let job = this.busy.get(name)
     if (!job) {
-      job = this.make(join(this.cache, name), songs, size).finally(() => this.busy.delete(name))
+      job = this.make(join(this.cache, name), load, size).finally(() => this.busy.delete(name))
       this.busy.set(name, job)
     }
     const image = await job
@@ -93,13 +85,13 @@ export class Covers {
     return { status: 200, headers: { 'content-type': imageType(image)!, 'content-length': String(image.length) }, body: Readable.from([image]) }
   }
 
-  private async make(file: string, songs: Row[], size: number): Promise<Buffer | null> {
+  private async make(file: string, load: () => Promise<Uint8Array | null>, size: number): Promise<Buffer | null> {
     const cached = await readFile(file).catch(() => null)
     if (cached) return cached
     if (this.slots === 0) await new Promise<void>((r) => this.waiting.push(r))
     else this.slots--
     try {
-      const source = await this.find(songs)
+      const source = await load()
       if (!source || !imageType(source)) return null
       // Ohne ffmpeg kommt das Bild in Originalgröße. Das wird nicht gemerkt.
       const small = await shrink(source, size).catch(() => null)
@@ -115,14 +107,15 @@ export class Covers {
     }
   }
 
-  private async find(songs: Row[]): Promise<Uint8Array | null> {
-    for (const dir of new Set(songs.map((s) => dirname(s.path)))) {
+  private async find(albumId: string, songs: Row[]): Promise<Uint8Array | null> {
+    const dirs = songs.map((s) => dirname(s.path))
+    for (const dir of new Set([...dirs, ...dirs.map(withoutDisc)])) {
       const names = await readdir(dir).catch(() => [] as string[])
-      const hit = names.filter((n) => FOLDER_IMAGE.test(n)).sort()[0]
+      const hit = names.filter((n) => ALBUM_IMAGE.test(n)).sort()[0]
       if (hit) return readFile(join(dir, hit))
     }
     const song = songs.find((s) => s.hasCover)
-    if (!song) return null
+    if (!song) return this.online ? readFile(this.online.imageFile(albumId)).catch(() => null) : null
     const { common } = await parseFile(song.path).catch(() => ({ common: { picture: undefined } }))
     return selectCover(common.picture)?.data ?? null
   }

@@ -87,12 +87,17 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
   // Neue Spalten: Danach liest der nächste Scan alle Dateien noch einmal.
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (version < 1) db.exec('ALTER TABLE songs ADD COLUMN copyright TEXT; UPDATE songs SET mtime = 0; PRAGMA user_version = 1')
+  if (version < 3) db.exec(`
+    ALTER TABLE songs ADD COLUMN mbAlbum TEXT; ALTER TABLE songs ADD COLUMN mbArtist TEXT; ALTER TABLE songs ADD COLUMN mbAlbumArtist TEXT;
+    -- Wofür es im Netz kein Bild gab, und geladene Songtexte (NULL: keiner gefunden)
+    CREATE TABLE no_image (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE TABLE online_lyrics (songId TEXT PRIMARY KEY REFERENCES songs ON DELETE CASCADE, text TEXT, at INTEGER NOT NULL)`)
   // Seit es mehrere Musikordner gibt, stehen volle Pfade in der Datenbank.
   if (version < 2 && musicDir) transaction(db, () => {
     const update = db.prepare('UPDATE songs SET path = ? WHERE id = ?')
     for (const s of db.prepare('SELECT id, path FROM songs').all()) if (!isAbsolute(s.path as string)) update.run(join(musicDir, s.path as string), s.id!)
-    db.exec('PRAGMA user_version = 2')
   })
+  if (version < 3) db.exec('PRAGMA user_version = 3')
   return db
 }
 

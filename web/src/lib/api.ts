@@ -31,9 +31,13 @@ export interface LidarrOptions {
   version: string; rootFolders: string[]
   qualityProfiles: { id: number; name: string }[]; metadataProfiles: { id: number; name: string }[]
 }
-export interface MusicFolder { path: string; songs: number; error: string | null }
+export interface MusicFolder { path: string; songs: number; writable: boolean; error: string | null }
 export interface BrowseResult { path: string | null; parent: string | null; folders: string[]; songs: string[]; songCount: number }
+export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean }
 export interface LibraryStatus {
+  /** `null`: mit ONLINE=false abgeschaltet */
+  online: OnlineOptions | null
+  artwork: { running: boolean; done: number; total: number; found: number; saved: number; error: string | null } | null
   folders: MusicFolder[]
   scanning: boolean; done: number; total: number; lastScan: number | null; error: string | null
   broken: { path: string; reason: string }[]

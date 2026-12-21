@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { access, constants, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Session } from '../session.ts'
@@ -10,6 +10,7 @@ import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
+import { Online, type OnlineOptions, type OnlineSources } from './online.ts'
 import { Users } from './users.ts'
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ''
@@ -28,16 +29,21 @@ export class Library implements Source {
   readonly users: Users
   readonly scanner: Scanner
   readonly folders: Folders
+  readonly online?: Online
   private covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string | null, dataDir: string) {
+  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false })) {
     this.db = openDb(dataDir, musicDir)
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
     this.users = new Users(this.db)
     this.scanner = new Scanner(this.db, () => this.folders.list())
-    this.covers = new Covers(this.db, join(dataDir, 'cover'))
+    if (sources) {
+      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options)
+      this.scanner.onDone = (changed) => this.online!.afterScan(changed)
+    }
+    this.covers = new Covers(this.db, join(dataDir, 'cover'), this.online)
   }
 
   /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
@@ -47,6 +53,7 @@ export class Library implements Source {
   }
   async close() {
     clearInterval(this.timer)
+    this.online?.stop()
     await this.scanner.stop()
     this.db.close()
   }
@@ -60,12 +67,12 @@ export class Library implements Source {
     const lost = (this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 1').get() as Row).n as number
     return { ...s, albums: n('albums'), artists: n('artists'), missing: lost }
   }
-  folderStats() {
+  async folderStats() {
     const count = this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 0 AND substr(path, 1, length(?1)) = ?1')
-    return this.folders.list().map((path) => ({
-      path, songs: (count.get(path.endsWith('/') ? path : `${path}/`) as Row).n as number,
+    return Promise.all(this.folders.list().map(async (path) => ({
+      path, writable: await access(path, constants.W_OK).then(() => true, () => false), songs: (count.get(path.endsWith('/') ? path : `${path}/`) as Row).n as number,
       error: this.scanner.folderErrors.get(path) ?? null,
-    }))
+    })))
   }
 
   // --- Abfragen ---------------------------------------------------------------
@@ -96,7 +103,7 @@ export class Library implements Source {
     return (this.db.prepare(`
       SELECT a.*, st.at AS starred FROM artists a
       LEFT JOIN stars st ON st.username = ? AND st.kind = 'artist' AND st.itemId = a.id ${tail}`).all(user, ...args) as Row[]).map((a) => ({
-      id: a.id, name: a.name, sort: a.sort as string, coverArt: a.coverArt ?? undefined, albumCount: a.albumCount,
+      id: a.id, name: a.name, sort: a.sort as string, coverArt: a.id, albumCount: a.albumCount,
       starred: a.starred ? iso(a.starred) : undefined,
     }))
   }
@@ -312,7 +319,10 @@ export class Library implements Source {
       if (parsed) return [parsed]
     }
     const parsed = song.lyrics && parseLyrics(song.lyrics)
-    return parsed ? [parsed] : []
+    if (parsed) return [parsed]
+    const found = await this.online?.lyrics(id)
+    const online = found && parseLyrics(found)
+    return online ? [{ ...online, source: 'LRCLIB' }] : []
   }
 
   async media(method: string, session: Session, p: Params, opts: { range?: string; signal: AbortSignal }): Promise<Media> {

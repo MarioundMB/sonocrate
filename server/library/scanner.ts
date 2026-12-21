@@ -92,12 +92,14 @@ async function readSong(f: Found): Promise<Row> {
     gain: c.replayGainTrackGain?.dB ?? null, peak: c.replayGainTrackPeak?.ratio ?? null,
     hasCover: c.picture?.length ? 1 : 0, lyrics: lyricsText(c),
     copyright: [c.copyright, c.license].filter(Boolean).join(' ').trim().slice(0, 500) || null,
+    mbAlbum: c.mbReleaseGroupId ?? null, mbArtist: c.mbArtistId?.[0] ?? null, mbAlbumArtist: c.mbAlbumArtistId?.[0] ?? null,
   }
 }
 
 const COLUMNS = [
   'path', 'mtime', 'size', 'title', 'artist', 'mainArtist', 'tagAlbum', 'tagAlbumArtist', 'track', 'disc', 'year', 'genre',
   'duration', 'suffix', 'bitRate', 'gain', 'peak', 'hasCover', 'lyrics', 'copyright',
+  'mbAlbum', 'mbArtist', 'mbAlbumArtist',
 ]
 
 export class Scanner {
@@ -105,6 +107,8 @@ export class Scanner {
   private running: Promise<void> | null = null
   private stopped = false
   private again = false
+  /** Läuft nach jedem gelungenen Durchlauf */
+  onDone: (changed: boolean) => void = () => {}
   /** Ordner, die sich beim letzten Durchlauf nicht lesen ließen, mit Grund */
   readonly folderErrors = new Map<string, string>()
 
@@ -219,6 +223,7 @@ export class Scanner {
     if (changed) this.rebuild()
     this.status.broken = [...broken.values()].slice(0, 200)
     this.status.lastScan = Date.now()
+    if (!this.stopped) this.onDone(changed > 0)
   }
 
   private save(r: Row) {

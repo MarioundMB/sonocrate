@@ -26,7 +26,7 @@ export function NowPlaying() {
     const target = innerWidth > 760 ? '.player-cover .cover' : '.mini .cover'
     morph(box.current?.querySelector('.record > .cover'), () => useUi.setState({ fullscreen: false }), target)
   }
-  const swipe = useSwipe({ left: player.next, right: player.prev, down: close })
+  const swipe = useSwipe({ left: player.next, right: player.back, down: close })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !useUi.getState().menu && close()
     addEventListener('keydown', onKey)

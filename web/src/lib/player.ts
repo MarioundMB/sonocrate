@@ -6,7 +6,11 @@ import { settings } from './settings'
 import { toast, toastError } from './ui'
 
 /** `key` unterscheidet denselben Song an zwei Stellen der Warteschlange. */
-export interface QueueItem { key: number; song: Song }
+export interface QueueItem {
+  key: number; song: Song
+  /** Von Hand eingereiht. Kommt vor dem Rest des Albums oder der Playlist. */
+  queued?: boolean
+}
 type Repeat = 'off' | 'all' | 'one'
 
 interface PlayerState {
@@ -54,6 +58,13 @@ const set = usePlayer.setState
 export const useCurrent = () => usePlayer((s) => s.queue[s.index]?.song)
 const item = () => get().queue[get().index]
 const current = () => item()?.song
+/** Platz hinter dem laufenden Song und allem, was schon von Hand eingereiht ist */
+const afterQueued = () => {
+  const { queue, index } = get()
+  let at = index + 1
+  while (queue[at]?.queued) at++
+  return at
+}
 
 function persist() {
   const { queue, index, volume, shuffle, repeat, bitRate, source } = get()
@@ -343,6 +354,12 @@ export const player = {
     if (get().time > 3 || get().index === 0) return player.seek(0)
     go(get().index - 1)
   },
+  /** Sofort zum vorigen Song, ohne erst an den Anfang zu springen. Fürs Wischen. */
+  back() {
+    unlock()
+    if (get().index === 0) return player.seek(0)
+    go(get().index - 1)
+  },
   jump(index: number) { unlock(); go(index) },
   seek(time: number) {
     const song = current()
@@ -370,9 +387,11 @@ export const player = {
   },
   enqueue(songs: Song[]) {
     if (!current()) return player.play(songs)
-    set({ queue: [...get().queue, ...wrap(songs)] })
+    const queue = [...get().queue]
+    queue.splice(afterQueued(), 0, ...wrap(songs).map((q) => ({ ...q, queued: true })))
+    set({ queue })
     persist()
-    toast('In der Warteschlange')
+    toast('Zur Warteschlange hinzugefügt')
   },
   remove(key: number) {
     const { queue, index } = get()
@@ -402,10 +421,10 @@ export const player = {
   },
   /** Mischt nur, was noch kommt. Der laufende Song bleibt. */
   toggleShuffle() {
-    const { shuffle, queue, index } = get()
+    const { shuffle, queue } = get()
     set({
       shuffle: !shuffle,
-      queue: shuffle ? queue : [...queue.slice(0, index + 1), ...shuffled(queue.slice(index + 1))],
+      queue: shuffle ? queue : [...queue.slice(0, afterQueued()), ...shuffled(queue.slice(afterQueued()))],
     })
     persist()
   },

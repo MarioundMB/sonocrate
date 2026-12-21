@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MusicBrainz } from '../server/musicbrainz.ts'
+import { webSources } from '../server/web-sources.ts'
 import { Store } from '../server/store.ts'
 
 const store = new Store(mkdtempSync(join(tmpdir(), 'mb-')))
@@ -34,4 +35,12 @@ assert.ok(album.discs[0]!.tracks[0]!.seconds! > 200)
 const image = await fetch(dummy.cover)
 console.log('Cover', image.status, image.headers.get('content-type'))
 assert.ok(image.ok)
+
+// Bilder und Songtexte, wie die Bibliothek sie holt. Vom Text landet nur die Länge im Protokoll.
+const web = webSources(mb, { coverart: 'https://coverartarchive.org', lrclib: 'https://lrclib.net' }, async () => undefined)
+const cover = await patient(() => web.albumImage({ title: 'Dummy', artist: 'Portishead' }))
+const face = await patient(() => web.artistImage({ name: 'Portishead' }))
+const text = await web.lyrics({ title: 'Glory Box', artist: 'Portishead', album: 'Dummy', seconds: 306 })
+console.log('Albumcover', cover?.length, 'Künstlerbild', face?.length, 'Songtext', text?.split('\n').length, 'Zeilen, mit Zeiten:', /^\[\d/.test(text ?? ''))
+assert.ok(cover && face && text)
 store.close()
