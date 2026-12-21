@@ -22,6 +22,22 @@ async function patient<T>(what: () => Promise<T>): Promise<T> {
   }
 }
 
+const looseTitle = (a: string, b: string) => plainTitle(a) === plainTitle(b)
+async function lookup(artist: string, title: string, album: string) {
+  const hit = await patient(() => mb.albumOf({ title, artists: artistNames(artist), album: album || undefined, albumArtists: artistNames(artist) }, looseTitle))
+  console.log(`${hit ? '+' : '-'} ${artist} – ${title} [${album}] → ${hit ? `${hit.artist} / ${hit.title}` : 'nicht gefunden'}`)
+  return !!hit
+}
+// Eigene Liste statt der festen Prüfung
+if (process.env.SONGS?.trim()) {
+  let found = 0
+  const songs = process.env.SONGS.split(';').map((x) => x.split('|').map((y) => y.trim())).filter((x) => x.length >= 2)
+  for (const [artist = '', title = '', album = ''] of songs) if (await lookup(artist, title, album)) found++
+  console.log(`${found} von ${songs.length} gefunden`)
+  store.close()
+  process.exit()
+}
+
 const id = await patient(() => mb.find('Portishead', same))
 const artist = await patient(() => mb.artist(id))
 console.log(artist.name, artist.type, artist.country, artist.from, `${artist.groups.length} Veröffentlichungen`, artist.groups.map((g) => `${g.year} ${g.kind} ${g.title}`).slice(0, 12))

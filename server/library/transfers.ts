@@ -15,6 +15,9 @@ export interface Transfer {
   unknown: { title: string; artist: string }[]
 }
 
+/** So lange gilt „nicht gefunden“. Neue Songs stehen bei MusicBrainz oft erst nach Wochen. */
+const RETRY = 15 * 86_400_000
+
 /** Ohne „(Remastered 2011)“, „- Radio Edit“ und „feat. X“ */
 export const plainTitle = (s: string) =>
   loose(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+[^-]*(remaster|version|edit|mix|live|mono|stereo)[^-]*$/i, '').replace(/\s+(feat|ft)\.?\s.*$/i, '')) || loose(s)
@@ -79,13 +82,13 @@ export class Transfers {
     let failures = 0
     const names = (s: string) => [...new Set(artistNames(s).flatMap((n) => this.library.names.all(n)))]
     while (!this.stopped && failures < 3 && this.wanted()) {
-      const row = this.db.prepare('SELECT rowid, * FROM transfer_songs WHERE songId IS NULL AND searched = 0 ORDER BY rowid LIMIT 1').get() as Row | undefined
+      const row = this.db.prepare('SELECT rowid, * FROM transfer_songs WHERE songId IS NULL AND (searched = 0 OR (mbAlbum IS NULL AND searched < ?)) ORDER BY rowid LIMIT 1').get(Date.now() - RETRY) as Row | undefined
       if (!row) return
       try {
         const album = await this.findAlbum!({ title: row.title, artists: names(row.artist), album: row.album ?? undefined, albumArtists: names(row.albumArtist ?? row.artist) })
         if (this.stopped) return
         failures = 0
-        this.db.prepare('UPDATE transfer_songs SET searched = 1, mbAlbum = ?, foundTitle = ?, foundArtist = ? WHERE rowid = ?').run(album?.id ?? null, album?.title ?? null, album?.artist ?? null, row.rowid)
+        this.db.prepare('UPDATE transfer_songs SET searched = ?, mbAlbum = ?, foundTitle = ?, foundArtist = ? WHERE rowid = ?').run(Date.now(), album?.id ?? null, album?.title ?? null, album?.artist ?? null, row.rowid)
       } catch {
         // Der Dienst hakt gerade. Beim nächsten Einlesen geht es an dieser Stelle weiter.
         failures++
@@ -104,11 +107,12 @@ export class Transfers {
       albums.set(r.mbAlbum, a)
     }
     const open = rows.filter((r) => !r.songId)
+    const waits = (r: Row) => !r.searched || (!r.mbAlbum && r.searched < Date.now() - RETRY)
     return {
       id, name: list.name, total: rows.length, found: rows.length - open.length,
-      searching: open.filter((r) => !r.searched).length,
+      searching: open.filter(waits).length,
       albums: [...albums.values()].sort((a, b) => b.songs - a.songs || a.artist.localeCompare(b.artist)),
-      unknown: open.filter((r) => r.searched && !r.mbAlbum).map((r) => ({ title: r.title, artist: r.artist })),
+      unknown: open.filter((r) => !waits(r) && !r.mbAlbum).map((r) => ({ title: r.title, artist: r.artist })),
     }
   }
   list(user: string): { id: string; name: string; total: number; found: number }[] {

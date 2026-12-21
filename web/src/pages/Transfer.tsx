@@ -130,7 +130,8 @@ export function TransferDetailPage() {
         </section>
       )}
       {t.unknown.length > 0 && (
-        <section className="set-card"><details className="set-details"><summary>{songCount(t.unknown.length)} ohne passendes Album</summary>
+        <section className="set-card"><details className="set-details"><summary>{songCount(t.unknown.length)} nicht bei MusicBrainz gefunden</summary>
+          <p className="muted">Lidarr kennt nur, was dort steht. Lade diese Songs selbst herunter und leg sie in deinen Download- oder Musikordner. Sonocrate setzt sie dann von allein an ihren Platz in der Playlist.</p>
           <ul>{t.unknown.map((s, i) => <li key={i}>{s.artist} – {s.title}</li>)}</ul></details></section>
       )}
     </div>

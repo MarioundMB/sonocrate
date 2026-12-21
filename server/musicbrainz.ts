@@ -1,3 +1,4 @@
+import { loose } from './library/db.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -35,6 +36,12 @@ function group(g: any, size: 250 | 500 = 250): DiscoverGroup {
   }
 }
 const credit = (list: any[] = []) => list.map((c) => `${c.name ?? c.artist?.name ?? ''}${c.joinphrase ?? ''}`).join('')
+
+/**
+ * Ein Titel, wie ihn die Dienste schreiben, und ohne Zusätze: „Fallout (Reimagined)“ und „Fallout“, „EYES CLOSED - Rock“ und „EYES CLOSED“.
+ * MusicBrainz sucht wörtlich und fände sonst nichts.
+ */
+const spellings = (s: string) => [...new Set([s, s.replace(/\s*[([][^)\]]*[)\]]/g, ''), s.replace(/\s+-\s+[^-]*$/, '')].map((x) => x.trim()).filter(Boolean))]
 
 /** Wörtliche Suche nach genau diesem Text */
 const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
@@ -145,19 +152,28 @@ export class MusicBrainz {
    */
   async albumOf(q: { title: string; artists: string[]; album?: string; albumArtists: string[] }, same: (a: string, b: string) => boolean): Promise<{ id: string; title: string; artist: string } | null> {
     const by = (list: any[] = [], names: string[]) => list.some((c) => names.some((n) => same(c.name ?? '', n) || same(c.artist?.name ?? '', n))) || names.some((n) => same(credit(list), n))
-    const any = (field: string, names: string[]) => `(${names.slice(0, 6).flatMap((n) => [field, 'artistname', 'creditname'].map((f) => `${f}:${quote(n)}`)).join(' OR ')})`
+    const any = (fields: string[], values: string[]) => `(${values.flatMap((n) => fields.map((f) => `${f}:${quote(n)}`)).join(' OR ')})`
+    const who = (names: string[]) => any(['artist', 'artistname', 'creditname'], names.slice(0, 6))
     const result = (g: any, list: any[]) => ({ id: g.id as string, title: g.title as string, artist: credit(list) })
+    const titled = (title: string, wanted: string[]) => wanted.some((w) => same(title, w))
+    /** Album vor EP vor Single, bei gleicher Art der genaueste Titel */
+    const pick = (groups: any[], wanted: string[]) => {
+      const kind = (g: any) => (g['primary-type'] === 'Album' ? 0 : g['primary-type'] === 'EP' ? 1 : 2)
+      const exact = (g: any) => (loose(g.title) === loose(wanted[0]!) ? 0 : 1)
+      return groups.filter((g) => titled(g.title, wanted)).sort((x, y) => kind(x) - kind(y) || exact(x) - exact(y))[0]
+    }
+    const albums = q.album ? spellings(q.album) : []
+    const titles = spellings(q.title)
     let fallback: { id: string; title: string; artist: string } | null = null
     if (q.album) {
-      const found = await this.get(`release-group?query=${encodeURIComponent(`releasegroup:${quote(q.album)} AND ${any('artist', q.albumArtists)}`)}&limit=10`)
-      const hits = (found['release-groups'] ?? []).filter((g: any) => same(g.title, q.album!) && by(g['artist-credit'], q.albumArtists))
-      const album = hits.find((g: any) => g['primary-type'] === 'Album') ?? hits.find((g: any) => g['primary-type'] === 'EP')
-      if (album) return result(album, album['artist-credit'])
-      if (hits[0]) fallback = result(hits[0], hits[0]['artist-credit'])
+      const found = await this.get(`release-group?query=${encodeURIComponent(`${any(['releasegroup'], albums)} AND ${who(q.albumArtists)}`)}&limit=25`)
+      const hit = pick((found['release-groups'] ?? []).filter((g: any) => by(g['artist-credit'], q.albumArtists)), albums)
+      if (hit && ['Album', 'EP'].includes(hit['primary-type'])) return result(hit, hit['artist-credit'])
+      if (hit) fallback = result(hit, hit['artist-credit'])
     }
-    const found = await this.get(`recording?query=${encodeURIComponent(`recording:${quote(q.title)} AND ${any('artist', q.artists)} AND status:official`)}&limit=50`)
+    const found = await this.get(`recording?query=${encodeURIComponent(`${any(['recording'], titles)} AND ${who(q.artists)} AND status:official`)}&limit=50`)
     const rank = (g: any) => ((g['secondary-types'] ?? []).length ? 3 : ({ Album: 0, EP: 1, Single: 2 } as Record<string, number>)[g['primary-type']] ?? 4)
-    const options = (found.recordings ?? []).filter((r: any) => same(r.title, q.title) && by(r['artist-credit'], q.artists))
+    const options = (found.recordings ?? []).filter((r: any) => titled(r.title, titles) && by(r['artist-credit'], q.artists))
       .flatMap((r: any) => (r.releases ?? []).filter((x: any) => x['release-group']?.id)
         // Sampler mit vielen Künstlern lädt niemand für einen einzigen Song.
         .filter((x: any) => !x['artist-credit'] || by(x['artist-credit'], q.artists))
@@ -165,7 +181,18 @@ export class MusicBrainz {
       .sort((a: any, b: any) => rank(a.g) - rank(b.g) || a.date.localeCompare(b.date))
     const best = options[0]
     if (best && (rank(best.g) < 2 || !fallback)) return result(best.g, best.credit)
-    return fallback
+    if (fallback) return fallback
+    // Letzter Versuch: alles durchsehen, was der Künstler veröffentlicht hat. Findet ungewöhnliche Schreibweisen wie „iF_i_FaLL“.
+    for (const name of [...new Set([...q.albumArtists, ...q.artists])].slice(0, 3)) {
+      const { artists = [] } = await this.get(`artist?query=${encodeURIComponent(`artist:${quote(name)} OR alias:${quote(name)}`)}&limit=10`)
+      for (const a of artists.filter((x: any) => same(x.name, name) || (x.aliases ?? []).some((y: any) => same(y.name, name))).slice(0, 2)) {
+        const page = await this.get(`release-group?artist=${a.id}&inc=artist-credits&limit=100`)
+        const groups = page['release-groups'] ?? []
+        const hit = (albums.length && pick(groups, albums)) || pick(groups, titles)
+        if (hit) return result(hit, hit['artist-credit'] ?? [{ name: a.name }])
+      }
+    }
+    return null
   }
 
   /** Freie Suche, für die Auswahl von Hand */

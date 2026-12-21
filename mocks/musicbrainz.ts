@@ -46,12 +46,13 @@ export function startMusicBrainz(port: number): Promise<Server> {
       return send({ 'release-groups': catalog.albums.filter((a) => words.some((w) => `${a.artist.artistName} ${a.title}`.toLowerCase().includes(w))).slice(0, 12).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
     }
     if (kind === 'release-group' && q.get('query')) {
-      const [title, ...names] = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.toLowerCase())
-      return send({ 'release-groups': catalog.albums.filter((a) => a.title.toLowerCase() === title && names.includes(a.artist.artistName.toLowerCase())).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
+      const all = [...q.get('query')!.matchAll(/(\w+):"((?:[^"\\]|\\.)*)"/g)].map((m) => [m[1]!, m[2]!.toLowerCase()] as const)
+      const [titles, names] = [all.filter(([f]) => f === 'releasegroup').map(([, v]) => v), all.filter(([f]) => f !== 'releasegroup').map(([, v]) => v)]
+      return send({ 'release-groups': catalog.albums.filter((a) => titles.includes(a.title.toLowerCase()) && names.includes(a.artist.artistName.toLowerCase())).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
     }
     if (kind === 'recording') {
       // Songs heißen hier „<Album>, Teil 3“
-      const [title, ...names] = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!)
+      const [title, ...names] = [...q.get('query')!.matchAll(/(?<!status):"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!)
       const a = catalog.albums.find((x) => title!.startsWith(`${x.title}, Teil`) && names.includes(x.artist.artistName))
       return send({ recordings: a ? [{ id: 'r', title, 'artist-credit': credits(a.artist), releases: [
         { id: 's', title: 'Bunter Mix', status: 'Official', date: '2001', 'artist-credit': [{ name: 'Various Artists' }], 'release-group': { id: 'mix', 'primary-type': 'Album', 'secondary-types': ['Compilation'] } },

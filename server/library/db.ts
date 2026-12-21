@@ -94,7 +94,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
       playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE, ord INTEGER NOT NULL,
       songId TEXT REFERENCES songs ON DELETE SET NULL,
       title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT, albumArtist TEXT, seconds REAL,
-      searched INTEGER NOT NULL DEFAULT 0, mbAlbum TEXT, foundTitle TEXT, foundArtist TEXT,
+      searched INTEGER NOT NULL DEFAULT 0, -- wann zuletzt gesucht, 0: noch nie
+      mbAlbum TEXT, foundTitle TEXT, foundArtist TEXT,
       PRIMARY KEY (playlistId, ord)
     );
     CREATE TABLE IF NOT EXISTS playlist_songs (

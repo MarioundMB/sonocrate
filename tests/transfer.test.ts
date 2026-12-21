@@ -11,6 +11,8 @@ import { startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
 import { plainTitle } from '../server/library/transfers.ts'
+import { MusicBrainz } from '../server/musicbrainz.ts'
+import { Store } from '../server/store.ts'
 import { parsePlaylists } from '../server/playlist-file.ts'
 
 describe('Playlist-Dateien', () => {
@@ -50,6 +52,26 @@ describe('Playlist-Dateien', () => {
     expect(() => one('Video ID,Time Added\nabc,2020')).toThrow('Video-Nummern')
     expect(() => one('Track name,Album\na,b')).toThrow('Künstlern')
     expect(() => one('irgendwas')).toThrow('keine Songs')
+  })
+})
+
+describe('Album zu einem Song', () => {
+  it('findet Singles trotz Zusätzen und ungewohnter Schreibweise', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pk-singles-'))
+    const server = await startMusicBrainz(0)
+    const store = new Store(dir)
+    const mb = new MusicBrainz(store, `http://127.0.0.1:${(server.address() as AddressInfo).port}`, 0)
+    const find = async (title: string, artist: string, album?: string) => (await mb.albumOf({ title, artists: [artist], album, albumArtists: [artist] }, (a, b) => plainTitle(a) === plainTitle(b)))?.title ?? null
+    expect(await find('Fahrtwind', 'Marla Venn', 'Fahrtwind')).toBe('Fahrtwind')
+    expect(await find('Fahrtwind - Acoustic', 'Marla Venn', 'Fahrtwind (Reimagined)')).toBe('Fahrtwind')
+    expect(await find('Fahrtwind', 'Marla Venn', 'Fahrtwind - Rock')).toBe('Fahrtwind')
+    // Ohne Album, und die Songsuche kennt ihn nicht: Dann hilft nur die Liste des Künstlers.
+    expect(await find('Fahrtwind', 'Marla Venn')).toBe('Fahrtwind')
+    expect(await find('Gibt es nicht', 'Marla Venn', 'Auch nicht')).toBeNull()
+    expect(await find('Fahrtwind', 'Jemand anderes', 'Fahrtwind')).toBeNull()
+    store.close()
+    server.close()
+    rmSync(dir, { recursive: true })
   })
 })
 
