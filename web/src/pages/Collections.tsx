@@ -7,7 +7,7 @@ import { TrackList } from '../components/TrackList'
 import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
 import { useCoverColor } from '../lib/color'
 import { player, usePlayer } from '../lib/player'
-import { queryClient, useAlbum, useAlbums, useArtist, useMe, usePlaylist, useStarred } from '../lib/queries'
+import { queryClient, useAlbum, useAlbums, useArtist, useMe, usePlaylist, useStarred, useTransfers } from '../lib/queries'
 import { openMenu, toast, toastError, useUi } from '../lib/ui'
 
 const total = (songs: Song[]) => songs.reduce((n, s) => n + s.duration, 0)
@@ -68,12 +68,14 @@ export function PlaylistPage() {
   const navigate = useNavigate()
   const me = useMe().data
   const { data: list, isPending, error, refetch } = usePlaylist(id)
+  const transfers = useTransfers(me?.source === 'eigen').data
   const color = useCoverColor(coverUrl(list?.coverArt, 96))
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="hero" />
   const songs = list.entry ?? []
   const source = `/playlist/${id}`
   const own = list.owner === me?.username
+  const waiting = transfers?.find((t) => t.id === id && t.found < t.total)
   const remove = async () => {
     if (!confirm(`Playlist „${list.name}“ wirklich löschen?`)) return
     try {
@@ -93,6 +95,7 @@ export function PlaylistPage() {
       <Actions songs={songs} source={source}>
         {own && <button className="icon-btn" aria-label="Playlist löschen" onClick={remove}><Trash2 size={24} /></button>}
       </Actions>
+      {waiting && <Link className="waiting" to={`/uebertragen/${id}`}><b>{songCount(waiting.total - waiting.found)} {waiting.total - waiting.found === 1 ? 'fehlt' : 'fehlen'} noch</b><span>Ansehen</span></Link>}
       {songs.length
         ? <TrackList songs={songs} source={source} playlistId={own ? id : undefined} />
         : <Empty title="Hier ist noch Platz"><p>Such einen Song und füge ihn über das Menü mit den drei Punkten hinzu.</p></Empty>}

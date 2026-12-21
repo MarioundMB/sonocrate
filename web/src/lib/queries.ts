@@ -1,6 +1,6 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { api, ApiError, nd, type Album, type Artist, type DiscoverAlbum, type DiscoverArtist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type UserRow } from './api'
+import { api, ApiError, nd, type Album, type Artist, type DiscoverAlbum, type DiscoverArtist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type Transfer, type UserRow } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -107,6 +107,13 @@ export const useDiscoverArtist = (id: string) =>
   useQuery({ queryKey: ['discover', 'artist', id], retry: false, queryFn: () => api.get<DiscoverArtist>(`/api/discover/artist/${encodeURIComponent(id)}`) })
 export const useDiscoverAlbum = (id: string) =>
   useQuery({ queryKey: ['discover', 'album', id], retry: false, queryFn: () => api.get<DiscoverAlbum>(`/api/discover/album/${encodeURIComponent(id)}`) })
+export const useTransfers = (enabled = true) =>
+  useQuery({ queryKey: ['transfers'], enabled, staleTime: 0, queryFn: async () => (await api.get<{ items: Pick<Transfer, 'id' | 'name' | 'total' | 'found'>[] }>('/api/transfers')).items })
+export const useTransfer = (id: string) =>
+  useQuery({
+    queryKey: ['transfers', id], staleTime: 0, refetchInterval: (q) => (q.state.data?.searching || q.state.data?.asking?.running ? 2000 : 30_000),
+    queryFn: () => api.get<Transfer>(`/api/transfers/${encodeURIComponent(id)}`),
+  })
 export const useRequests = (enabled = true) =>
   useQuery({
     queryKey: ['requests'], enabled, staleTime: 0, refetchInterval: 15_000,

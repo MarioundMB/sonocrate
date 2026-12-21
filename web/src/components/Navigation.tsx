@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Import, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -82,6 +82,7 @@ export function AccountMenu() {
         <div className="menu account-menu">
           <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
           <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
+          {me.source === 'eigen' && <Link to="/uebertragen" onClick={() => setOpen(false)}><Import size={18} />Playlists übertragen</Link>}
           {me.isAdmin && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />{me.source === 'eigen' ? 'Server und Nutzer' : 'Server'}</Link>}
           {isApp && <button onClick={disconnect}><ArrowLeftRight size={18} />Server wechseln</button>}
           <button onClick={async () => {

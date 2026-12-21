@@ -1,0 +1,122 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { calls, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
+import { startMusicBrainz } from '../mocks/musicbrainz.ts'
+import { buildApp } from '../server/app.ts'
+import { loadConfig } from '../server/config.ts'
+import { parsePlaylists } from '../server/playlist-file.ts'
+
+describe('Playlist-Dateien', () => {
+  const one = (text: string) => parsePlaylists(text, 'Liste')[0]!.songs
+  it('liest Exportify mit Kommas, Anführungszeichen und Millisekunden', () => {
+    expect(one('\uFEFF"Track URI","Track Name","Artist URI(s)","Artist Name(s)","Album Name","Album Artist Name(s)","Track Duration (ms)"\r\n"x","Say ""Hi"", Bob","y","Tyler, The Creator","IGOR","Tyler, The Creator","201000"\r\n'))
+      .toEqual([{ title: 'Say "Hi", Bob', artist: 'Tyler, The Creator', album: 'IGOR', albumArtist: 'Tyler, The Creator', seconds: 201 }])
+  })
+  it('trennt mehrere Playlists aus einer TuneMyMusic-Datei', () => {
+    expect(parsePlaylists('Track name,Artist name,Album,Playlist name,Type,ISRC\nA,X,,Sommer,Playlist,\nB,Y,Z,Winter,Playlist,\nC,X,,Sommer,Playlist,', 'x').map((l) => [l.name, l.songs.length])).toEqual([['Sommer', 2], ['Winter', 1]])
+  })
+  it('liest den Export von Apple Music, auch auf Deutsch', () => {
+    expect(one('Titel\tDauer\tInterpret\tAlbum\nLied\t3:21\tKarla\tErstes')).toMatchObject([{ title: 'Lied', artist: 'Karla', album: 'Erstes', seconds: 201 }])
+  })
+  it('liest M3U und einfache Listen', () => {
+    expect(one('#EXTM3U\n#EXTINF:123,Karla - Lied\n/musik/Karla - Lied.mp3')).toEqual([{ title: 'Lied', artist: 'Karla', seconds: 123 }])
+    expect(one('1. Karla - Lied\nBert – Noch eins - Live\nkeine Ahnung')).toEqual([{ title: 'Lied', artist: 'Karla', seconds: undefined }, { title: 'Noch eins - Live', artist: 'Bert', seconds: undefined }])
+  })
+  it('erklärt, was nicht geht', () => {
+    expect(() => one('')).toThrow('leer')
+    expect(() => one('Video ID,Time Added\nabc,2020')).toThrow('Video-Nummern')
+    expect(() => one('Track name,Album\na,b')).toThrow('Künstlern')
+    expect(() => one('irgendwas')).toThrow('keine Songs')
+  })
+})
+
+describe('Playlists übertragen', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pk-ueber-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'pk-ueber-data-'))
+  let servers: Server[]
+  let app: FastifyInstance
+  let admin: Record<string, string>
+  let guest: Record<string, string>
+  const port = (s: Server) => (s.address() as AddressInfo).port
+  const tag = (artist: string, album: string, title: string) => {
+    mkdirSync(join(root, artist, album), { recursive: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=2', '-metadata', `title=${title}`, '-metadata', `artist=${artist}`, '-metadata', `album=${album}`, join(root, artist, album, `${title}.mp3`)])
+  }
+  const call = async (method: any, url: string, headers = admin, payload?: object) => app.inject({ method, url, headers, payload })
+  const until = async <T>(what: () => Promise<T>, ok: (x: T) => boolean) => { for (let i = 0; ; i++) { const x = await what(); if (ok(x) || i > 150) return x; await new Promise((r) => setTimeout(r, 30)) } }
+  const transfer = async (id: string, h = admin) => (await call('GET', `/api/transfers/${id}`, h)).json()
+  const titles = async (id: string) => (await call('GET', `/api/rest/getPlaylist?id=${id}`)).json().playlist.entry.map((s: any) => s.title)
+  const scan = async () => { await call('POST', '/api/library/scan', admin, {}); await until(async () => (await call('GET', '/api/library')).json(), (s) => !s.scanning) }
+  const LIST = 'Track name,Artist name,Album\nDa 1,Karla,Haus\n"Ebbe, Teil 1",Hafenkante,\nDa 2 - Remastered 2011,Karla,Haus\nX,"Hafenkante, Gast",Flut\n"Ebbe, Teil 2",Hafenkante,\nGibt es nicht,Niemand,'
+
+  beforeAll(async () => {
+    tag('Karla', 'Haus', 'Da 1')
+    tag('Karla', 'Haus', 'Da 2')
+    resetLidarr()
+    servers = [await startLidarr(0), await startMusicBrainz(0)]
+    app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, MAX_OPEN_REQUESTS: '1' }))
+    const cookie = (r: any) => ({ cookie: `${r.cookies[0].name}=${r.cookies[0].value}` })
+    admin = cookie(await app.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
+    await call('POST', '/api/users', admin, { username: 'gast', password: 'geheim-genug' })
+    guest = cookie(await app.inject({ method: 'POST', url: '/api/login', payload: { username: 'gast', password: 'geheim-genug' } }))
+    await until(async () => (await call('GET', '/api/library')).json(), (s) => s.songs === 2)
+  }, 30_000)
+  afterAll(async () => {
+    await app.close()
+    servers.forEach((s) => s.close())
+    rmSync(root, { recursive: true })
+    rmSync(dataDir, { recursive: true })
+  })
+
+  it('nimmt Vorhandenes, sucht Alben, fragt an und setzt Neues an seinen Platz', async () => {
+    const res = await call('POST', '/api/transfers', admin, { name: 'Meine Liste', text: LIST })
+    expect(res.statusCode).toBe(201)
+    const id = res.json().ids[0]
+    expect(await titles(id)).toEqual(['Da 1', 'Da 2'])
+    const t = await until(() => transfer(id), (x) => !x.searching)
+    expect(t).toMatchObject({ name: 'Meine Liste', total: 6, found: 2, unknown: [{ title: 'Gibt es nicht', artist: 'Niemand' }] })
+    expect(t.albums.map((a: any) => [a.title, a.songs, a.requested])).toEqual([['Ebbe', 2, null], ['Flut', 1, null]])
+    // Fremde sehen nichts davon.
+    expect((await call('GET', `/api/transfers/${id}`, guest)).statusCode).toBe(404)
+    expect((await call('GET', '/api/transfers', guest)).json().items).toEqual([])
+
+    expect((await call('POST', `/api/transfers/${id}/request`, admin, { albums: t.albums.map((a: any) => a.id).concat('fremd') })).json()).toEqual({ count: 2 })
+    const after = await until(() => transfer(id), (x) => !x.asking.running)
+    expect(after.asking).toMatchObject({ done: 2, total: 2, error: null })
+    expect(after.albums.every((a: any) => a.requested === 'approved')).toBe(true)
+    const posts = calls.filter((c) => c.method === 'POST' && c.path === '/album')
+    expect(posts).toHaveLength(2)
+    expect(posts.every((c) => c.body.artist.addOptions.monitor === 'none')).toBe(true)
+
+    tag('Hafenkante', 'Ebbe', 'Ebbe, Teil 2')
+    await scan()
+    expect(await titles(id)).toEqual(['Da 1', 'Da 2', 'Ebbe, Teil 2'])
+    tag('Hafenkante', 'Ebbe', 'Ebbe, Teil 1')
+    await scan()
+    expect(await titles(id)).toEqual(['Da 1', 'Ebbe, Teil 1', 'Da 2', 'Ebbe, Teil 2'])
+    expect(await transfer(id)).toMatchObject({ found: 4 })
+    await call('POST', '/api/rest/deletePlaylist', admin, { id })
+    expect((await call('GET', `/api/transfers/${id}`)).statusCode).toBe(404)
+  })
+  it('hält sich bei Gästen an die Obergrenze', async () => {
+    const id = (await call('POST', '/api/transfers', guest, { name: 'G', text: 'Velvet Antenna - Signal Lost, Teil 1\nVelvet Antenna - Static Bloom, Teil 1' })).json().ids[0]
+    const t = await until(() => transfer(id, guest), (x) => !x.searching)
+    const albums = t.albums.map((a: any) => a.id)
+    expect((await call('POST', `/api/transfers/${id}/request`, guest, { albums })).json()).toEqual({ count: 1 })
+    const after = await until(() => transfer(id, guest), (x) => !x.asking.running)
+    expect(after.albums.map((a: any) => a.requested).sort()).toEqual([null, 'pending'].sort())
+    expect((await call('POST', `/api/transfers/${id}/request`, guest, { albums })).statusCode).toBe(429)
+  })
+  it('meldet unlesbare Dateien verständlich', async () => {
+    const res = await call('POST', '/api/transfers', admin, { text: 'quatsch' })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toContain('Künstler - Titel')
+    expect((await call('POST', '/api/transfers', admin, {})).statusCode).toBe(400)
+  })
+})

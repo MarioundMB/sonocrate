@@ -402,6 +402,9 @@ svg { display: block; flex: none; }
 .scan { position: relative; height: 32px; border-radius: 6px; background: #00000059; overflow: hidden; } .scan i { position: absolute; inset: 0; background: var(--accent); opacity: .45; transform-origin: left; transition: transform .9s linear; } .scan span { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pick-row { padding: 8px 0; min-height: 56px; border-bottom: 1px solid var(--line); } .pick-row select { max-width: 60%; min-height: 40px; }
 .folder-row b { overflow-wrap: anywhere; font-weight: 600; } .folder-row .warn { color: #ff9d92; }
+.waiting { display: flex; justify-content: space-between; gap: 12px; padding: 14px 16px; margin: 0 0 16px; border-radius: 8px; background: #ffffff1a; } .waiting span { color: var(--muted); }
+.settings textarea { display: block; width: 100%; margin: 12px 0; padding: 12px; border: 1px solid #6b6b6b; border-radius: 6px; background: #141414; color: inherit; font: inherit; font-size: 16px; resize: vertical; }
+.set-card > .pill { justify-self: start; } .set-card > .pill.accent { min-height: 44px; } .user-row > .text { flex: 1; } .user-row input[type='checkbox'] { width: 22px; height: 22px; margin: 9px; flex: none; accent-color: var(--accent); }
 .browse { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .browse-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 12px; background: #00000040; } .browse-head b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
 .browse ul { list-style: none; margin: 0; padding: 4px; max-height: 280px; overflow: auto; }

@@ -23,6 +23,7 @@ import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
 import { ServerPage } from './pages/Server'
+import { TransferDetailPage, TransferPage } from './pages/Transfer'
 import { SettingsPage } from './pages/Settings'
 
 session.onExpired = endSession
@@ -37,13 +38,13 @@ function Main() {
   return (
     <>
       {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>Anderer Server</button>}</div>
-        : me.data ? <Shell lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
+        : me.data ? <Shell own={me.data.source === 'eigen'} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
       <Toasts />
     </>
   )
 }
 
-function Shell({ lidarr, server }: { lidarr: boolean; server: boolean }) {
+function Shell({ own, lidarr, server }: { own: boolean; lidarr: boolean; server: boolean }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
@@ -81,6 +82,8 @@ function Shell({ lidarr, server }: { lidarr: boolean; server: boolean }) {
           {lidarr && <Route path="/entdecken/kuenstler/:id" element={<DiscoverArtistPage />} />}
           {lidarr && <Route path="/entdecken/album/:id" element={<DiscoverAlbumPage />} />}
           {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
+          {own && <Route path="/uebertragen" element={<TransferPage />} />}
+          {own && <Route path="/uebertragen/:id" element={<TransferDetailPage />} />}
           <Route path="/einstellungen" element={<SettingsPage />} />
           {server && <Route path="/server" element={<ServerPage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

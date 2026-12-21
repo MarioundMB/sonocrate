@@ -4,13 +4,15 @@ import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
-import { isMbid, Lidarr, LidarrError, type LidarrConfig, type LidarrState } from './lidarr.ts'
+import { isMbid, Lidarr, LidarrError, type Kind, type LidarrConfig, type LidarrState } from './lidarr.ts'
 import { importNavidrome } from './library/import.ts'
 import { norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import type { OnlineOptions } from './library/online.ts'
+import { plainTitle } from './library/transfers.ts'
 import { UserError } from './library/users.ts'
+import { parsePlaylists, PlaylistFileError } from './playlist-file.ts'
 import { webSources } from './web-sources.ts'
 import { Navidrome } from './navidrome.ts'
 import { COOKIE, decrypt, encrypt, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
@@ -46,7 +48,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
   const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, ...JSON.parse(store.setting('online') ?? '{}') })
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover) : undefined
-  const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions) : null
+  const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
+    find: (q) => musicbrainz.albumOf(q, (a, b) => plainTitle(a) === plainTitle(b)), wanted: () => !!lidarr,
+  }) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
   let demoTimer: ReturnType<typeof setInterval> | undefined
@@ -131,7 +135,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     if (err instanceof DiscoverError) return reply.code(err.status).send({ error: err.message })
-    if (err instanceof UserError) return reply.code(400).send({ error: err.message })
+    if (err instanceof UserError || err instanceof PlaylistFileError) return reply.code(400).send({ error: err.message })
     if (err instanceof SourceError) {
       const status = ({ 10: 400, 40: 401, 41: 401, 50: 403, 70: 404 } as Record<number, number>)[err.code] ?? 502
       return reply.code(status).send({ error: err.message })
@@ -500,21 +504,74 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return { items: rows.map((r) => present(r, states.get(r.foreignId))), warning }
   })
 
-  app.post<{ Body: { kind?: unknown; foreignId?: unknown } }>('/api/requests', async (req, reply) => {
-    const user = await requireUser(req)
-    const client = needLidarr()
-    const { kind, foreignId } = req.body ?? {}
-    if ((kind !== 'album' && kind !== 'artist') || !isMbid(foreignId)) throw new HttpError(400, 'Ungültige Anfrage')
+  let closing = false
+  app.addHook('preClose', async () => { closing = true })
+  const requestItem = async (user: User, kind: Kind, foreignId: string) => {
     if (store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     if (!user.isAdmin && store.countPending(user.username) >= cfg.maxOpenRequests)
       throw new HttpError(429, 'Du hast schon zu viele offene Anfragen')
-
-    const item = await client.describe(kind, foreignId)
+    const item = await needLidarr().describe(kind, foreignId)
     // describe() dauert. In der Zwischenzeit kann ein zweiter Klick angekommen sein.
-    if (store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
+    if (closing || store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     const row = store.add(item, user.username)
+    return user.isAdmin || autoApprove ? await forward(row) : row
+  }
+  app.post<{ Body: { kind?: unknown; foreignId?: unknown } }>('/api/requests', async (req, reply) => {
+    const user = await requireUser(req)
+    needLidarr()
+    const { kind, foreignId } = req.body ?? {}
+    if ((kind !== 'album' && kind !== 'artist') || !isMbid(foreignId)) throw new HttpError(400, 'Ungültige Anfrage')
+    const row = await requestItem(user, kind, foreignId)
     reply.code(201)
-    return present(user.isAdmin || autoApprove ? await forward(row) : row)
+    return present(row)
+  })
+
+  // --- Playlists von anderen Diensten ---------------------------------------
+
+  /** Läuft gerade eine Sammelanfrage? Playlist-ID → Fortschritt */
+  const asking = new Map<string, { done: number; total: number; error: string | null; running: boolean }>()
+  const presentTransfer = (user: User, id: string) => {
+    const t = needLibrary().transfers.get(user.username, id)
+    return { ...t, asking: asking.get(id) ?? null, albums: t.albums.map((a) => ({ ...a, requested: store.byForeignId(a.id)?.decision ?? null })) }
+  }
+  app.post<{ Body: { name?: unknown; text?: unknown } }>('/api/transfers', { bodyLimit: 20_000_000 }, async (req, reply) => {
+    const { username } = await requireUser(req)
+    const { name, text } = req.body ?? {}
+    if (typeof text !== 'string') throw new HttpError(400, 'Es fehlt eine Datei oder eine Liste')
+    const lists = parsePlaylists(text, (typeof name === 'string' && name.trim()) || 'Übertragene Playlist')
+    reply.code(201)
+    return { ids: needLibrary().transfers.create(username, lists) }
+  })
+  app.get('/api/transfers', async (req) => ({ items: needLibrary().transfers.list((await requireUser(req)).username) }))
+  app.get<{ Params: { id: string } }>('/api/transfers/:id', async (req) => presentTransfer(await requireUser(req), req.params.id))
+
+  /** Fragt die fehlenden Alben einer übertragenen Playlist an, eins nach dem anderen und im Hintergrund. */
+  app.post<{ Params: { id: string }; Body: { albums?: unknown } }>('/api/transfers/:id/request', async (req, reply) => {
+    const user = await requireUser(req)
+    needLidarr()
+    const { id } = req.params
+    const chosen = new Set(Array.isArray(req.body?.albums) ? req.body.albums : [])
+    let todo = needLibrary().transfers.get(user.username, id).albums.map((a) => a.id).filter((a) => chosen.has(a) && !store.byForeignId(a))
+    if (asking.get(id)?.running) throw new HttpError(409, 'Die Anfragen laufen schon')
+    if (!user.isAdmin) todo = todo.slice(0, Math.max(0, cfg.maxOpenRequests - store.countPending(user.username)))
+    if (!todo.length) throw new HttpError(user.isAdmin ? 400 : 429, user.isAdmin ? 'Es ist nichts mehr anzufragen' : 'Du hast schon zu viele offene Anfragen')
+    const state = { done: 0, total: todo.length, error: null as string | null, running: true }
+    asking.set(id, state)
+    void (async () => {
+      let failures = 0
+      for (const album of todo) {
+        if (closing || !lidarr) break
+        try {
+          await requestItem(user, 'album', album)
+          failures = 0
+        } catch (err) {
+          state.error = (err as Error).message
+          if (!(err instanceof HttpError) && ++failures >= 3) break
+        }
+        state.done++
+      }
+    })().catch(() => {}).finally(() => { state.running = false })
+    return reply.code(202).send({ count: todo.length })
   })
 
   const findRow = (id: string) => {

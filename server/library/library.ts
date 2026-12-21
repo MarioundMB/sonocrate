@@ -11,6 +11,7 @@ import { Covers, original, transcode } from './media.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
 import { Online, type OnlineOptions, type OnlineSources } from './online.ts'
+import { Transfers, type FindAlbum } from './transfers.ts'
 import { Users } from './users.ts'
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ''
@@ -30,10 +31,11 @@ export class Library implements Source {
   readonly scanner: Scanner
   readonly folders: Folders
   readonly online?: Online
+  readonly transfers: Transfers
   private covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false })) {
+  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false }), albums?: { find: FindAlbum; wanted: () => boolean }) {
     this.db = openDb(dataDir, musicDir)
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
@@ -41,7 +43,12 @@ export class Library implements Source {
     this.scanner = new Scanner(this.db, () => this.folders.list())
     if (sources) {
       this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options)
-      this.scanner.onDone = (changed) => this.online!.afterScan(changed)
+    }
+    this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
+    this.scanner.onDone = (changed) => {
+      if (changed) this.transfers.arrive()
+      this.transfers.search()
+      this.online?.afterScan(changed)
     }
     this.covers = new Covers(this.db, join(dataDir, 'cover'), this.online)
   }
@@ -54,6 +61,7 @@ export class Library implements Source {
   async close() {
     clearInterval(this.timer)
     this.online?.stop()
+    this.transfers.stop()
     await this.scanner.stop()
     this.db.close()
   }
@@ -171,13 +179,13 @@ export class Library implements Source {
     if (list.owner.toLowerCase() !== user.toLowerCase()) throw new SourceError('Das ist nicht deine Playlist', 50)
     return list
   }
-  private playlistSongIds = (id: string) =>
+  playlistSongIds = (id: string) =>
     (this.db.prepare('SELECT songId FROM playlist_songs WHERE playlistId = ? ORDER BY pos').all(id) as Row[]).map((r) => r.songId as string)
   private known = (ids: string[]) => {
     const has = this.db.prepare('SELECT 1 FROM songs WHERE id = ?')
     return ids.filter((id) => has.get(id))
   }
-  private writeSongs(id: string, ids: string[]) {
+  writeSongs(id: string, ids: string[]) {
     this.db.prepare('DELETE FROM playlist_songs WHERE playlistId = ?').run(id)
     const add = this.db.prepare('INSERT INTO playlist_songs VALUES (?, ?, ?)')
     ids.forEach((songId, pos) => add.run(id, pos, songId))

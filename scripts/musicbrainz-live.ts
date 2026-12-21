@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { artistNames, plainTitle } from '../server/library/transfers.ts'
 import { MusicBrainz } from '../server/musicbrainz.ts'
 import { webSources } from '../server/web-sources.ts'
 import { Store } from '../server/store.ts'
@@ -43,4 +44,15 @@ const face = await patient(() => web.artistImage({ name: 'Portishead' }))
 const text = await web.lyrics({ title: 'Glory Box', artist: 'Portishead', album: 'Dummy', seconds: 306 })
 console.log('Albumcover', cover?.length, 'Künstlerbild', face?.length, 'Songtext', text?.split('\n').length, 'Zeilen, mit Zeiten:', /^\[\d/.test(text ?? ''))
 assert.ok(cover && face && text)
+
+// Album zu einem Song, wie beim Übertragen von Playlists
+const loose = (a: string, b: string) => plainTitle(a) === plainTitle(b)
+for (const [title, artist, album, expected] of [
+  ['Glory Box', 'Portishead', undefined, 'Dummy'], ['Mr. Brightside', 'The Killers', 'Hot Fuss (Deluxe Edition)', 'Hot Fuss'],
+  ['Blinding Lights', 'The Weeknd', 'Blinding Lights', 'After Hours'], ['99 Luftballons', 'Nena', '99 Luftballons', null], ['EARFQUAKE', 'Tyler, The Creator', 'IGOR', 'IGOR'],
+] as const) {
+  const hit = await patient(() => mb.albumOf({ title, artists: artistNames(artist), album, albumArtists: artistNames(artist) }, loose))
+  console.log(`${artist} – ${title}: ${hit?.artist} / ${hit?.title}${expected && hit?.title !== expected ? `  (erwartet: ${expected})` : ''}`)
+  assert.ok(hit)
+}
 store.close()

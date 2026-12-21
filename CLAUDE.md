@@ -26,6 +26,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `server/musicbrainz.ts`: Künstler- und Albumseiten vor der Anfrage (`/api/discover`). Höchstens eine Abfrage je Sekunde, sonst sperrt MusicBrainz alle, deshalb Warteschlange und 14 Tage Zwischenspeicher. `scripts/musicbrainz-live.ts` prüft gegen den echten Dienst
 - `server/library/online.ts`: ergänzt fehlende Cover, Künstlerbilder und Songtexte. `server/web-sources.ts`: die Abfragen dazu. In Tests immer `ONLINE=false` oder eigene Quellen
+- `server/playlist-file.ts` liest exportierte Playlists, `server/library/transfers.ts` gleicht sie ab und setzt später angekommene Songs an ihren Platz. Sammelanfragen laufen nacheinander im Hintergrund
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen

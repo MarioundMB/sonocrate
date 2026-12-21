@@ -115,6 +115,36 @@ export class MusicBrainz {
     return hit.id
   }
 
+  /**
+   * Das Album zu einem Song. Bevorzugt ein richtiges Studioalbum, auch wenn nur die Single genannt ist.
+   * `null`, wenn sich nichts Passendes findet.
+   */
+  async albumOf(q: { title: string; artists: string[]; album?: string; albumArtists: string[] }, same: (a: string, b: string) => boolean): Promise<{ id: string; title: string; artist: string } | null> {
+    const quote = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
+    const by = (list: any[] = [], names: string[]) => list.some((c) => names.some((n) => same(c.name ?? '', n) || same(c.artist?.name ?? '', n))) || names.some((n) => same(credit(list), n))
+    const any = (field: string, names: string[]) => `(${names.slice(0, 6).map((n) => `${field}:${quote(n)}`).join(' OR ')})`
+    const result = (g: any, list: any[]) => ({ id: g.id as string, title: g.title as string, artist: credit(list) })
+    let fallback: { id: string; title: string; artist: string } | null = null
+    if (q.album) {
+      const found = await this.get(`release-group?query=${encodeURIComponent(`releasegroup:${quote(q.album)} AND ${any('artist', q.albumArtists)}`)}&limit=10`)
+      const hits = (found['release-groups'] ?? []).filter((g: any) => same(g.title, q.album!) && by(g['artist-credit'], q.albumArtists))
+      const album = hits.find((g: any) => g['primary-type'] === 'Album') ?? hits.find((g: any) => g['primary-type'] === 'EP')
+      if (album) return result(album, album['artist-credit'])
+      if (hits[0]) fallback = result(hits[0], hits[0]['artist-credit'])
+    }
+    const found = await this.get(`recording?query=${encodeURIComponent(`recording:${quote(q.title)} AND ${any('artist', q.artists)} AND status:official`)}&limit=50`)
+    const rank = (g: any) => ((g['secondary-types'] ?? []).length ? 3 : ({ Album: 0, EP: 1, Single: 2 } as Record<string, number>)[g['primary-type']] ?? 4)
+    const options = (found.recordings ?? []).filter((r: any) => same(r.title, q.title) && by(r['artist-credit'], q.artists))
+      .flatMap((r: any) => (r.releases ?? []).filter((x: any) => x['release-group']?.id)
+        // Sampler mit vielen Künstlern lädt niemand für einen einzigen Song.
+        .filter((x: any) => !x['artist-credit'] || by(x['artist-credit'], q.artists))
+        .map((x: any) => ({ g: { title: x.title, ...x['release-group'] }, date: x.date || '9999', credit: x['artist-credit'] ?? r['artist-credit'] })))
+      .sort((a: any, b: any) => rank(a.g) - rank(b.g) || a.date.localeCompare(b.date))
+    const best = options[0]
+    if (best && (rank(best.g) < 2 || !fallback)) return result(best.g, best.credit)
+    return fallback
+  }
+
   /** Verweise eines Künstlers auf Bilder und Wikidata */
   async links(id: string): Promise<{ image?: string; wikidata?: string }> {
     const { relations = [] } = await this.get(`artist/${id}?inc=url-rels`)

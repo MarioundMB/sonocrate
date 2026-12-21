@@ -33,6 +33,19 @@ export function startMusicBrainz(port: number): Promise<Server> {
       const a = catalog.artists.find((x) => x.foreignArtistId === id)
       return a ? send({ id, name: a.artistName, type: 'Group', area: { name: 'Germany' }, 'life-span': { begin: '2019-04', end: null, ended: false }, disambiguation: '' }) : send({ error: 'Not Found' }, 404)
     }
+    if (kind === 'release-group' && q.get('query')) {
+      const [title, ...names] = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.toLowerCase())
+      return send({ 'release-groups': catalog.albums.filter((a) => a.title.toLowerCase() === title && names.includes(a.artist.artistName.toLowerCase())).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
+    }
+    if (kind === 'recording') {
+      // Songs heißen hier „<Album>, Teil 3“
+      const [title, ...names] = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!)
+      const a = catalog.albums.find((x) => title!.startsWith(`${x.title}, Teil`) && names.includes(x.artist.artistName))
+      return send({ recordings: a ? [{ id: 'r', title, 'artist-credit': credits(a.artist), releases: [
+        { id: 's', title: 'Bunter Mix', status: 'Official', date: '2001', 'artist-credit': [{ name: 'Various Artists' }], 'release-group': { id: 'mix', 'primary-type': 'Album', 'secondary-types': ['Compilation'] } },
+        { id: release(a.foreignAlbumId), title: a.title, status: 'Official', date: a.releaseDate.slice(0, 10), 'artist-credit': credits(a.artist), 'release-group': { id: a.foreignAlbumId, title: a.title, 'primary-type': a.albumType } },
+      ] }] : [] })
+    }
     if (kind === 'release-group' && !id) {
       const all = catalog.albums.filter((a) => a.artist.foreignArtistId === q.get('artist')).map(group)
       return send({ 'release-group-count': all.length, 'release-group-offset': 0, 'release-groups': all.slice(Number(q.get('offset') ?? 0)) })

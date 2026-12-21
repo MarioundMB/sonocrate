@@ -77,6 +77,14 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
       owner TEXT NOT NULL COLLATE NOCASE REFERENCES users ON DELETE CASCADE,
       public INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL
     );
+    -- Übertragene Playlists: jeder Song mit seinem Platz. songId ist leer, solange er auf dem Server fehlt.
+    CREATE TABLE IF NOT EXISTS transfer_songs (
+      playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE, ord INTEGER NOT NULL,
+      songId TEXT REFERENCES songs ON DELETE SET NULL,
+      title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT, albumArtist TEXT, seconds REAL,
+      searched INTEGER NOT NULL DEFAULT 0, mbAlbum TEXT, foundTitle TEXT, foundArtist TEXT,
+      PRIMARY KEY (playlistId, ord)
+    );
     CREATE TABLE IF NOT EXISTS playlist_songs (
       playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE,
       pos INTEGER NOT NULL,

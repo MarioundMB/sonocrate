@@ -62,6 +62,12 @@ export interface DiscoverAlbum extends DiscoverGroup {
   artist: string; artistId?: string; date?: string; label?: string
   discs: { title?: string; tracks: { number: string; title: string; artist?: string; seconds?: number }[] }[]
 }
+export interface Transfer {
+  id: string; name: string; total: number; found: number; searching: number
+  albums: { id: string; title: string; artist: string; songs: number; requested: string | null }[]
+  unknown: { title: string; artist: string }[]
+  asking: { done: number; total: number; error: string | null; running: boolean } | null
+}
 export type RequestStatus =
   | 'pending' | 'declined' | 'failed' | 'missing' | 'searching' | 'downloading' | 'partial' | 'available'
 export interface MusicRequest {
