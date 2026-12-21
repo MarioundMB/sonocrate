@@ -4,13 +4,14 @@ permissions: { contents: read }
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup $ANDROID_HOME/ndk /opt/hostedtoolcache/CodeQL; df -h /
       - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg && npm ci && npm i --no-save playwright-core && npm run build:app && npm run build
       - run: cd android && ./gradlew assembleDebug --no-daemon -q
       - run: |
@@ -27,6 +28,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: false
+          disk-size: 4096M
+          emulator-boot-timeout: 240
           script: node emulator.mjs
       - if: always()
         uses: actions/upload-artifact@v4
