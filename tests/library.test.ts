@@ -137,7 +137,7 @@ describe('Scanner', () => {
     const names = readdirSync(root)
     const away = mkdtempSync(join(tmpdir(), 'pk-aus-'))
     for (const n of names) renameSync(join(root, n), join(away, n))
-    expect(await scan()).toMatchObject({ songs: 43, folders: [{ path: root, fixed: true, songs: 43, error: expect.stringContaining('leer') }] })
+    expect(await scan()).toMatchObject({ songs: 43, folders: [{ path: root, songs: 43, error: expect.stringContaining('leer') }] })
     for (const n of names) renameSync(join(away, n), join(root, n))
     expect((await scan()).folders[0].error).toBeNull()
   })
@@ -155,9 +155,10 @@ describe('Mehrere Musikordner', () => {
     tag(join(second, 'Unter Ordner', 'neu.mp3'), { title: 'Zweitordner', artist: 'Platte Zwei', album: 'Anderswo' })
     expect((await add(second, guest)).statusCode).toBe(403)
     expect((await get('/api/library/browse', guest)).statusCode).toBe(403)
-    expect((await get(`/api/library/browse?path=${encodeURIComponent(second)}`)).json()).toMatchObject({ path: second, folders: [join(second, 'Unter Ordner')] })
+    expect((await get(`/api/library/browse?path=${encodeURIComponent(second)}`)).json()).toMatchObject({ path: second, folders: [join(second, 'Unter Ordner')], songCount: 0 })
+    expect((await get(`/api/library/browse?path=${encodeURIComponent(join(second, 'Unter Ordner'))}`)).json()).toMatchObject({ folders: [], songs: ['neu.mp3'], songCount: 1 })
     expect((await add(second)).statusCode).toBe(201)
-    expect(await settled()).toMatchObject({ songs: 44, folders: [{ path: root, songs: 43 }, { path: second, fixed: false, songs: 1 }] })
+    expect(await settled()).toMatchObject({ songs: 44, folders: [{ path: root, songs: 43 }, { path: second, songs: 1 }] })
     const song = (await rest('search3?query=Zweitordner')).searchResult3.song[0]
     expect((await get(`/api/rest/stream?id=${song.id}&format=raw`)).statusCode).toBe(200)
     await post('/api/rest/star', { id: song.id }, admin)
@@ -177,7 +178,6 @@ describe('Mehrere Musikordner', () => {
     expect((await scan()).folders[1].error).toBeNull()
   })
   it('entfernt einen Ordner, ohne Dateien oder Favoriten zu verlieren', async () => {
-    expect((await app.inject({ method: 'DELETE', url: url(root), headers: admin })).statusCode).toBe(400)
     expect((await app.inject({ method: 'DELETE', url: url(second), headers: guest })).statusCode).toBe(403)
     const starred = (await rest('getStarred2')).starred2.song.length
     expect((await app.inject({ method: 'DELETE', url: url(second), headers: admin })).statusCode).toBe(200)
@@ -188,6 +188,57 @@ describe('Mehrere Musikordner', () => {
     expect((await rest('getStarred2')).starred2.song).toHaveLength(starred)
     await app.inject({ method: 'DELETE', url: url(second), headers: admin })
     expect((await settled()).songs).toBe(43)
+  })
+  it('zieht mit einem Ordner um, ohne Songs, Favoriten oder den Startwert durcheinanderzubringen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pk-umzug-'))
+    const raid = mkdtempSync(join(tmpdir(), 'pk-raid-'))
+    const old = join(raid, 'alt')
+    mkdirSync(old)
+    for (const n of [1, 2]) tag(join(old, `${n}.mp3`), { title: `Umzug ${n}`, artist: 'Karton', album: 'Kisten' })
+    const open = (env: object = {}) => buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0', ...env }))
+    let own = await open({ MUSIC_DIR: old })
+    let h = cookieOf(await own.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
+    const call = async (method: any, url: string, payload?: object) => own.inject({ method, url, headers: h, payload })
+    const state = async () => { for (;;) { await new Promise((r) => setTimeout(r, 60)); const s = (await call('GET', '/api/library')).json(); if (!s.scanning) return s } }
+    const ids = async () => (await call('GET', '/api/rest/search3?query=Umzug')).json().searchResult3.song.map((s: any) => s.id).sort()
+    expect((await state()).songs).toBe(2)
+    const before = await ids()
+    // Andere Einbindung: der alte Pfad ist weg, dieselbe Musik liegt woanders
+    mkdirSync(join(raid, 'Media'))
+    const neu = join(raid, 'Media', 'Musik')
+    renameSync(old, neu)
+    expect((await call('PUT', '/api/library/folders', { from: '/fremd', path: neu })).statusCode).toBe(400)
+    expect((await call('PUT', '/api/library/folders', { from: old, path: neu })).statusCode).toBe(200)
+    expect(await state()).toMatchObject({ songs: 2, missing: 0, folders: [{ path: neu, songs: 2, error: null }] })
+    expect(await ids()).toEqual(before)
+    // Erst weiter fassen, dann hinzufügen statt ändern: auch das behält die Songs
+    expect((await call('PUT', '/api/library/folders', { from: neu, path: raid })).statusCode).toBe(200)
+    expect((await state()).songs).toBe(2)
+    expect(await ids()).toEqual(before)
+    const away = `${raid}-2`
+    renameSync(raid, away)
+    await call('POST', '/api/library/folders', { path: join(away, 'Media', 'Musik') })
+    expect(await state()).toMatchObject({ songs: 2, folders: [{ path: raid, error: expect.stringContaining('existiert nicht') }, { songs: 2 }] })
+    expect(await ids()).toEqual(before)
+    await call('DELETE', `/api/library/folders?path=${encodeURIComponent(raid)}`)
+    await state()
+    await own.close()
+    // Der Startwert kommt nach einem Neustart nicht zurück, und ohne ihn läuft es genauso
+    for (const env of [{ MUSIC_DIR: old }, {}]) {
+      own = await open(env)
+      expect(await state()).toMatchObject({ songs: 2, folders: [{ path: join(away, 'Media', 'Musik') }] })
+      await own.close()
+    }
+    rmSync(dir, { recursive: true }); rmSync(away, { recursive: true })
+  })
+  it('startet ganz ohne Musikordner', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pk-leer-'))
+    const own = await buildApp(loadConfig({ DATA_DIR: dir, SCAN_MINUTES: '0' }))
+    const h = cookieOf(await own.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
+    await new Promise((r) => setTimeout(r, 80))
+    expect((await own.inject({ url: '/api/library', headers: h })).json()).toMatchObject({ songs: 0, folders: [], error: null })
+    await own.close()
+    rmSync(dir, { recursive: true })
   })
   it('übernimmt eine Datenbank mit alten, kurzen Pfaden', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-alt-'))

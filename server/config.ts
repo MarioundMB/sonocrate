@@ -1,7 +1,9 @@
 import { resolve } from 'node:path'
 
 export interface Config {
-  /** Eigene Bibliothek. Ist der Ordner gesetzt, dient Navidrome nur noch zum Übernehmen alter Daten. */
+  /** Eigene Bibliothek. Navidrome dient dann nur noch zum Übernehmen alter Daten. */
+  ownLibrary: boolean
+  /** Erster Musikordner. Nur ein Startwert, danach gilt, was in der App eingestellt ist. */
   musicDir: string | null
   scanMinutes: number
   navidromeUrl: string | null
@@ -26,8 +28,9 @@ const trim = (s: string) => s.trim().replace(/\/+$/, '')
 const num = (s?: string) => (s?.trim() ? Number(s) : undefined)
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  if (!env.MUSIC_DIR && !env.NAVIDROME_URL) throw new Error('MUSIC_DIR oder NAVIDROME_URL fehlt. Siehe .env.example')
   return {
+    // Nur NAVIDROME_URL ohne MUSIC_DIR heißt: Navidrome liefert die Musik.
+    ownLibrary: !!env.MUSIC_DIR?.trim() || !env.NAVIDROME_URL?.trim(),
     musicDir: env.MUSIC_DIR?.trim() ? resolve(env.MUSIC_DIR.trim()) : null,
     scanMinutes: num(env.SCAN_MINUTES) ?? 15,
     navidromeUrl: env.NAVIDROME_URL ? trim(env.NAVIDROME_URL) : null,

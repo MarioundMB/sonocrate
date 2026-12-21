@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import { parseFile, selectCover } from 'music-metadata'
 import { SourceError, type Media } from '../source.ts'
 import type { Row } from './db.ts'
-import { AUDIO } from './scanner.ts'
+import { AUDIO } from './formats.ts'
 
 const notFound = () => new SourceError('Datei nicht gefunden', 70)
 

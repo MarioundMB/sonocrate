@@ -8,7 +8,8 @@ import { norm, openDb, transaction, type Row, type Value } from './db.ts'
 import { Folders } from './folders.ts'
 import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
-import { AUDIO, Scanner } from './scanner.ts'
+import { AUDIO } from './formats.ts'
+import { Scanner } from './scanner.ts'
 import { Users } from './users.ts'
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ''
@@ -30,9 +31,10 @@ export class Library implements Source {
   private covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string, dataDir: string) {
+  constructor(musicDir: string | null, dataDir: string) {
     this.db = openDb(dataDir, musicDir)
-    this.folders = new Folders(this.db, musicDir, dataDir)
+    this.folders = new Folders(this.db, dataDir)
+    if (musicDir) this.folders.seed(musicDir)
     this.users = new Users(this.db)
     this.scanner = new Scanner(this.db, () => this.folders.list())
     this.covers = new Covers(this.db, join(dataDir, 'cover'))
@@ -61,7 +63,7 @@ export class Library implements Source {
   folderStats() {
     const count = this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 0 AND substr(path, 1, length(?1)) = ?1')
     return this.folders.list().map((path) => ({
-      path, fixed: path === this.folders.main, songs: (count.get(path.endsWith('/') ? path : `${path}/`) as Row).n as number,
+      path, songs: (count.get(path.endsWith('/') ? path : `${path}/`) as Row).n as number,
       error: this.scanner.folderErrors.get(path) ?? null,
     }))
   }

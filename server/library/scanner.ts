@@ -6,13 +6,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { parseFile, type ICommonTagsResult } from 'music-metadata'
 import { inside } from './folders.ts'
+import { AUDIO } from './formats.ts'
 import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
 
-export const AUDIO: Record<string, string> = {
-  mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', m4b: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg',
-  opus: 'audio/ogg', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', wma: 'audio/x-ms-wma', ape: 'audio/x-ape',
-  wv: 'audio/x-wavpack', mka: 'audio/x-matroska', dsf: 'audio/x-dsf',
-}
 const VARIOUS = 'Verschiedene Künstler'
 const PARALLEL = 4
 const BATCH = 100
@@ -120,6 +116,14 @@ export class Scanner {
     else void this.scan()
   }
 
+  /** Führt etwas aus, während garantiert kein Durchlauf mitschreibt. */
+  async pause<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.running) await this.running
+    const job = fn()
+    this.running = job.then(() => {}, () => {}).finally(() => this.release())
+    return job
+  }
+
   /** Läuft schon einer, bekommt man denselben. */
   scan(): Promise<void> {
     this.running ??= this.run()
@@ -128,13 +132,16 @@ export class Scanner {
       })
       .finally(() => {
         this.status.scanning = false
-        this.running = null
-        if (this.again && !this.stopped) {
-          this.again = false
-          void this.scan()
-        }
+        this.release()
       })
     return this.running
+  }
+
+  private release() {
+    this.running = null
+    if (!this.again || this.stopped) return
+    this.again = false
+    void this.scan()
   }
 
   async stop() {
@@ -220,8 +227,8 @@ export class Scanner {
     // Verschoben oder umbenannt? Dann behält der Song seine ID und damit Favoriten und Playlists.
     const old = this.db.prepare('SELECT id FROM songs WHERE path = ?').get(r.path) ??
       this.db.prepare(
-        `SELECT id FROM songs WHERE missing = 1 AND title = ? AND artist = ? AND tagAlbum IS ? AND track IS ? AND abs(duration - ?) < 1.5 LIMIT 1`,
-      ).get(r.title, r.artist, r.tagAlbum, r.track, r.duration)
+        `SELECT id FROM songs WHERE (missing = 1 OR EXISTS (SELECT 1 FROM json_each(?) f WHERE substr(songs.path, 1, length(f.value) + 1) = f.value || '/')) AND title = ? AND artist = ? AND tagAlbum IS ? AND track IS ? AND abs(duration - ?) < 1.5 LIMIT 1`,
+      ).get(JSON.stringify([...this.folderErrors.keys()]), r.title, r.artist, r.tagAlbum, r.track, r.duration)
     if (old) {
       this.db.prepare(`UPDATE songs SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, search = ?, missing = 0 WHERE id = ?`)
         .run(...values, search, old.id as string)

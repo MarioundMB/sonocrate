@@ -22,13 +22,13 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 ```
 
 - `server/source.ts`: Schnittstelle beider Musikquellen. Beide antworten in Subsonic-Form, die Oberfläche kennt den Unterschied nicht
-- `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner: `MUSIC_DIR` fest, weitere aus der Datenbank), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
+- `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner, in der App gewählt. `MUSIC_DIR` ist nur ein Startwert), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
 - `web/src/lib/server.ts`: `isApp`, gespeicherte Server, Token und Adressen der Handy-App. `native.ts`: Brücke zu Android, wird nur in der App geladen
-- `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab. Port, `/music`, `/data` und `MUSIC_DIR` stehen auch in Hearths App Store, Änderungen dort nachziehen
+- `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab. Port, `/media` und `/data` stehen auch in Hearths App Store, Änderungen dort nachziehen
 - `android/`: Capacitor-Projekt. `PlaybackService.java` hält die Wiedergabe im Hintergrund am Leben, den Ton macht die Oberfläche
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests

@@ -57,8 +57,8 @@ function NoMusic() {
   return (
     <Empty title="Noch keine Musik">
       <p>{me?.source === 'navidrome' ? 'Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.'
-        : me?.isAdmin ? 'Dein Musikordner wird gerade eingelesen oder ist leer. Den Stand siehst du auf der Server-Seite.' : 'Der Server hat noch keine Musik eingelesen.'}</p>
-      {me?.isAdmin && me.source === 'eigen' && <Link className="pill solid" to="/server">Zur Server-Seite</Link>}
+        : me?.isAdmin ? 'Wähle auf der Server-Seite aus, wo deine Musik liegt. Dort siehst du auch, wie weit das Einlesen ist.' : 'Der Server hat noch keine Musik eingelesen.'}</p>
+      {me?.isAdmin && me.source === 'eigen' && <Link className="pill solid" to="/server">Musikordner wählen</Link>}
     </Empty>
   )
 }

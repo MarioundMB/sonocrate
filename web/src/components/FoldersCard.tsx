@@ -1,14 +1,17 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Folder, FolderPlus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight, Folder, FolderPen, FolderPlus, HardDrive, Music2, Trash2 } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { api, songCount, type BrowseResult, type MusicFolder } from '../lib/api'
 import { queryClient } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
 
 const done = () => queryClient.invalidateQueries({ queryKey: ['library'] })
 
+/** Wo die Musik liegt. Ganz ohne Ordner ist die Auswahl gleich offen. */
 export function FoldersCard({ folders }: { folders: MusicFolder[] }) {
-  const [open, setOpen] = useState(false)
+  // `null` heißt zu, `new` heißt hinzufügen, sonst der Ordner, der ersetzt wird
+  const [open, setOpen] = useState<string | null>(null)
+  const target = open ?? (folders.length ? null : 'new')
   const remove = useMutation({
     mutationFn: (path: string) => api.del(`/api/library/folders?path=${encodeURIComponent(path)}`),
     onSuccess: () => toast('Ordner entfernt'), onError: toastError, onSettled: done,
@@ -17,60 +20,71 @@ export function FoldersCard({ folders }: { folders: MusicFolder[] }) {
     <section className="set-card">
       <div className="set-head">
         <h2>Musikordner</h2>
-        {!open && <button className="pill" onClick={() => setOpen(true)}><FolderPlus size={16} />Hinzufügen</button>}
+        {!target && <button className="pill" onClick={() => setOpen('new')}><FolderPlus size={16} />Hinzufügen</button>}
       </div>
-      <div>
-        {folders.map((f) => (
-          <div className="set-row user-row folder-row" key={f.path}>
-            <span><b>{f.path}</b><small>{songCount(f.songs)}{f.fixed && ' · beim Start festgelegt'}</small>{f.error && <small className="warn" role="alert">{f.error}</small>}</span>
-            {!f.fixed && (
-              <button className="icon-btn" aria-label={`${f.path} entfernen`} disabled={remove.isPending} onClick={() => {
-                if (confirm(`${f.path} aus der Bibliothek nehmen? Die Dateien bleiben, wo sie sind.`)) remove.mutate(f.path)
-              }}><Trash2 size={18} /></button>
-            )}
-          </div>
-        ))}
-      </div>
-      {open && <Browser close={() => setOpen(false)} />}
+      {!folders.length && <p className="muted">Wo liegt deine Musik? Tippe dich zum Ordner durch.</p>}
+      {folders.length > 0 && (
+        <div>
+          {folders.map((f) => (
+            <div className="set-row user-row folder-row" key={f.path}>
+              <span><b>{f.path}</b><small>{songCount(f.songs)}</small>{f.error && <small className="warn" role="alert">{f.error}</small>}</span>
+              <span className="row-actions">
+                <button className="icon-btn" aria-label={`${f.path} ändern`} onClick={() => setOpen(f.path)}><FolderPen size={18} /></button>
+                <button className="icon-btn" aria-label={`${f.path} entfernen`} disabled={remove.isPending} onClick={() => {
+                  if (confirm(`${f.path} aus der Bibliothek nehmen? Die Dateien bleiben, wo sie sind.`)) remove.mutate(f.path)
+                }}><Trash2 size={18} /></button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {target && <Browser key={target} replace={target === 'new' ? undefined : target} close={folders.length ? () => setOpen(null) : undefined} finish={() => setOpen(null)} />}
     </section>
   )
 }
 
-/** Ordner auswählen. Zu sehen ist nur, was der Server selbst sehen kann. */
-function Browser({ close }: { close: () => void }) {
+/** Dateiansicht zum Durchtippen. Zu sehen ist nur, was der Server selbst sehen kann. */
+function Browser({ replace, close, finish }: { replace?: string; close?: () => void; finish: () => void }) {
   const [path, setPath] = useState('')
   const { data, error, isPending } = useQuery({
     queryKey: ['browse', path], staleTime: 0, retry: false,
     queryFn: () => api.get<BrowseResult>(`/api/library/browse?path=${encodeURIComponent(path)}`),
   })
-  const add = useMutation({
-    mutationFn: () => api.post('/api/library/folders', { path: data?.path }),
-    onSuccess: () => { toast('Ordner hinzugefügt. Die Musik wird eingelesen.'); void done(); close() },
+  const save = useMutation({
+    mutationFn: () => (replace ? api.put('/api/library/folders', { from: replace, path: data?.path }) : api.post('/api/library/folders', { path: data?.path })),
+    onSuccess: () => { toast('Gespeichert. Die Musik wird eingelesen.'); void done(); finish() },
   })
-  const go = (to: string) => { add.reset(); setPath(to) }
-  const failed = add.error ?? error
+  const go = (to: string) => { save.reset(); setPath(to) }
+  const failed = save.error ?? error
+  const parts = (data?.path ?? path).split('/').filter(Boolean)
   return (
     <>
+      {replace && <p className="muted">Neuer Ort für <b>{replace}</b>. Favoriten und Playlists bleiben erhalten.</p>}
       <div className="browse">
-        <div className="browse-head">
-          {path && <button className="icon-btn" aria-label="Eine Ebene höher" onClick={() => go(data?.parent ?? '')}><ChevronLeft size={20} /></button>}
-          <b>{data?.path ?? (path || 'Eingebundene Ordner')}</b>
-        </div>
+        <nav className="browse-head crumbs" aria-label="Aktueller Ordner">
+          <button onClick={() => go('')}>Server</button>
+          {parts.map((name, i) => <Fragment key={i}><i aria-hidden="true">/</i><button onClick={() => go(`/${parts.slice(0, i + 1).join('/')}`)}>{name}</button></Fragment>)}
+        </nav>
         {isPending ? <p className="muted" style={{ padding: 12 }}>Lädt…</p> : data && (
           <ul>
             {data.folders.map((f) => (
-              <li key={f}><button onClick={() => go(f)}><Folder size={18} /><span>{data.path ? f.split('/').pop() : f}</span><ChevronRight size={16} /></button></li>
+              <li key={f}><button onClick={() => go(f)}>{data.path ? <Folder size={18} /> : <HardDrive size={18} />}<span>{data.path ? f.split('/').pop() : f}</span><ChevronRight size={16} /></button></li>
             ))}
-            {!data.folders.length && <li className="muted" style={{ padding: 10 }}>{data.path ? 'Keine Unterordner' : 'Es ist noch kein weiterer Ordner eingebunden'}</li>}
+            {data.songs.map((s) => <li key={s} className="file"><Music2 size={16} /><span>{s}</span></li>)}
+            {data.songCount > data.songs.length && <li className="file">und {data.songCount - data.songs.length} weitere</li>}
+            {!data.folders.length && !data.songCount && <li className="file">{data.path ? 'Dieser Ordner ist leer' : 'Es ist noch kein Ordner eingebunden'}</li>}
           </ul>
         )}
         <div className="browse-foot">
-          <button className="pill" onClick={close}>Abbrechen</button>
-          <button className="pill accent" disabled={!data?.path || add.isPending} onClick={() => add.mutate()}>{add.isPending ? 'Füge hinzu…' : 'Diesen Ordner nehmen'}</button>
+          <span>{!data?.path ? 'Öffne zuerst einen Ordner' : 'Unterordner zählen mit'}</span>
+          {close && <button className="pill" onClick={close}>Abbrechen</button>}
+          <button className="pill accent" disabled={!data?.path || data.path === '/' || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Speichere…' : 'Auswählen'}</button>
         </div>
       </div>
       {failed && <p className="form-error" role="alert">{failed.message}</p>}
-      <p className="muted">Fehlt dein Ordner? Sonocrate läuft in Docker und sieht nur eingebundene Ordner. Binde ihn dort zuerst ein, zum Beispiel als <b>/music2</b>. In Hearth geht das beim Container unter „Bearbeiten“ bei den Volumes.</p>
+      <details className="set-details"><summary>Dein Ordner fehlt hier?</summary>
+        <p className="muted" style={{ paddingTop: 10 }}>Sonocrate läuft in Docker und sieht nur eingebundene Ordner. Binde am besten die ganze Platte ein, zum Beispiel <b>/mnt/raid</b> als <b>/raid:ro</b>. In Hearth geht das beim Container unter „Bearbeiten“ bei den Volumes. Danach wählst du den Musikordner hier aus.</p>
+      </details>
     </>
   )
 }

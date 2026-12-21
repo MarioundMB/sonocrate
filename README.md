@@ -14,9 +14,9 @@ Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).
 
 ## Auf dem Server starten
 
-**Mit Hearth:** App Store öffnen, bei Sonocrate auf Install, Musikordner angeben. Fertig.
+**Mit Hearth:** App Store öffnen, bei Sonocrate auf Install, die Platte mit deiner Musik angeben. Den Ordner darin wählst du danach in Sonocrate.
 
-**Als fertiges Image:** `ghcr.io/marioundmb/sonocrate:latest` für PC und ARM. Musik nach `/music`, Daten nach `/data` (der Ordner muss der Nutzer-ID 1000 gehören), Port 4600, dazu `MUSIC_DIR=/music`. Mitgelieferte Software anderer: [Übersicht](docs/DRITTSOFTWARE.md).
+**Als fertiges Image:** `ghcr.io/marioundmb/sonocrate:latest` für PC und ARM. Daten nach `/data` (der Ordner muss der Nutzer-ID 1000 gehören), Port 4600, dazu die Platte mit deiner Musik, etwa nach `/media`. Den Musikordner darin wählst du in der App. Mitgelieferte Software anderer: [Übersicht](docs/DRITTSOFTWARE.md).
 
 **Selbst bauen:**
 
@@ -35,7 +35,7 @@ Der Musikordner muss für alle lesbar sein (`chmod -R a+rX /pfad/zur/musik`), de
 
 **Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Lidarr muss dafür nicht öffentlich erreichbar sein, nur Sonocrate.
 
-**Weitere Musikordner:** Zuerst den Ordner in Docker einbinden, etwa als `/music2` (in Hearth: Container > Bearbeiten > Volumes). Dann als Admin unter „Server und Nutzer“ bei „Musikordner“ hinzufügen.
+**Musikordner wählen:** Am einfachsten bindest du die ganze Platte ein, zum Beispiel `/mnt/raid:/raid:ro`. Welche Ordner darin Musik enthalten, wählst du als Admin unter „Server und Nutzer“ bei „Musikordner“. Mehrere sind möglich. `MUSIC_DIR` ist nur ein Startwert für den ersten Ordner und kann fehlen.
 
 **Lidarr verbinden:** In der App als Admin oben rechts auf dein Konto, dann „Server und Nutzer“. Adresse und API-Key eintragen, prüfen, speichern. Ohne Lidarr sind Anfragen überall ausgeblendet. Alternativ geht es weiter über die `.env`; was in der App steht, geht vor.
 
@@ -48,7 +48,7 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Hardware:** Fast egal. Musik umzuwandeln braucht keine Grafikkarte. Ein einzelner Kern mit 2,3 GHz schafft etwa das Hundertfache der Echtzeit, dazu rund 50 MB RAM je Umwandlung. 10.000 Dateien waren im Test in 5 Sekunden eingelesen, von einer Festplatte dauert es länger.
 
-**Lieber mit Navidrome:** `MUSIC_DIR` weglassen und nur `NAVIDROME_URL` setzen. Dann spielt die App dessen Bibliothek.
+**Lieber mit Navidrome:** `MUSIC_DIR` weglassen und `NAVIDROME_URL` setzen. Dann spielt die App dessen Bibliothek.
 
 ## Android-App
 

@@ -35,12 +35,12 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const key = loadKey(cfg.dataDir)
   const store = new Store(cfg.dataDir)
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
-  const library = cfg.musicDir ? new Library(cfg.musicDir, cfg.dataDir) : null
+  const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
   let demoTimer: ReturnType<typeof setInterval> | undefined
   if (cfg.demo) {
-    if (!library) throw new Error('DEMO braucht MUSIC_DIR')
+    if (!library) throw new Error('DEMO braucht die eigene Bibliothek, also NAVIDROME_URL ohne MUSIC_DIR weglassen')
     const { username, password } = cfg.demo
     const known = library.users.list().find((u) => u.username.toLowerCase() === username.toLowerCase())
     if (known?.isAdmin) throw new Error('DEMO_USER darf kein Admin sein')
@@ -243,6 +243,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     await needLibrary().folders.add(req.body?.path)
     needLibrary().scanner.rescan()
     return reply.code(201).send({ ok: true })
+  })
+  /** Tauscht einen Ordner aus. Songs behalten dabei Favoriten und Playlist-Plätze. */
+  app.put<{ Body: { from?: unknown; path?: unknown } }>('/api/library/folders', async (req) => {
+    await requireAdmin(req)
+    await needLibrary().scanner.pause(() => needLibrary().folders.replace(req.body?.from, req.body?.path))
+    needLibrary().scanner.rescan()
+    return { ok: true }
   })
   /** Nimmt einen Ordner aus der Bibliothek. Die Dateien selbst rührt niemand an. */
   app.delete<{ Querystring: { path?: string } }>('/api/library/folders', async (req) => {

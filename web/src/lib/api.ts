@@ -31,8 +31,8 @@ export interface LidarrOptions {
   version: string; rootFolders: string[]
   qualityProfiles: { id: number; name: string }[]; metadataProfiles: { id: number; name: string }[]
 }
-export interface MusicFolder { path: string; fixed: boolean; songs: number; error: string | null }
-export interface BrowseResult { path: string | null; parent: string | null; folders: string[] }
+export interface MusicFolder { path: string; songs: number; error: string | null }
+export interface BrowseResult { path: string | null; parent: string | null; folders: string[]; songs: string[]; songCount: number }
 export interface LibraryStatus {
   folders: MusicFolder[]
   scanning: boolean; done: number; total: number; lastScan: number | null; error: string | null
