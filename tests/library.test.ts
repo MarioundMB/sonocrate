@@ -279,6 +279,44 @@ describe('Neues sofort anzeigen', () => {
   })
 })
 
+describe('Kurzer Weg im Heimnetz', () => {
+  const nonce = 'ab'.repeat(24)
+  it('weist sich mit einer Unterschrift aus, aber nur auf direktem Weg', async () => {
+    const { key, address } = (await get('/api/local')).json()
+    expect(address).toBeNull()
+    const { proof } = (await get(`/api/local/proof?nonce=${nonce}`, {})).json()
+    const known = await crypto.subtle.importKey('spki', Buffer.from(key, 'base64'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
+    const check = (text: string) => crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, known, Buffer.from(proof, 'base64'), new TextEncoder().encode(text))
+    expect(await check(`sonocrate-local:${nonce}`)).toBe(true)
+    expect(await check(`sonocrate-local:${'cd'.repeat(24)}`)).toBe(false)
+    // Kommt die Frage über Cloudflare oder einen Proxy, reicht sie vielleicht gerade ein fremdes Gerät weiter.
+    for (const header of ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip', 'forwarded'])
+      expect((await get(`/api/local/proof?nonce=${nonce}`, { [header]: '1.2.3.4' })).statusCode).toBe(403)
+    expect((await app.inject({ url: `/api/local/proof?nonce=${nonce}`, remoteAddress: '8.8.8.8' })).statusCode).toBe(403)
+    expect((await get('/api/local/proof?nonce=kurz', {})).statusCode).toBe(400)
+    expect((await get('/api/local', {})).statusCode).toBe(401)
+  })
+  it('lernt die Adresse vom Admin im Heimnetz und lässt sich von Hand ändern', async () => {
+    const seen = async () => (await get('/api/local')).json().address
+    await get('/api/me', { ...guest, host: '192.168.0.10:4600' })
+    await get('/api/me', { ...admin, host: 'musik.example' })
+    await get('/api/me', { ...admin, host: '8.8.8.8:4600' })
+    await get('/api/me', { ...admin, host: '192.168.0.66:4600', 'x-forwarded-for': '1.2.3.4' })
+    expect(await seen()).toBeNull()
+    await get('/api/me', { ...admin, host: '192.168.0.10:4600' })
+    expect(await seen()).toBe('http://192.168.0.10:4600')
+    const put = (address: unknown, headers = admin) => app.inject({ method: 'PUT', url: '/api/local', headers: headers as any, payload: { address } })
+    expect((await put('http://x', guest)).statusCode).toBe(403)
+    expect((await put('http://a b')).statusCode).toBe(400)
+    expect((await put('server.lan:4600/pfad')).json().address).toBe('http://server.lan:4600')
+    await get('/api/me', { ...admin, host: '192.168.0.10:4600' })
+    expect(await seen()).toBe('http://server.lan:4600')
+    await put('')
+    await get('/api/me', { ...admin, host: '192.168.0.10:4600' })
+    expect(await seen()).toBeNull()
+  })
+})
+
 describe('Wiedergabe', () => {
   const find = async (q: string) => (await rest(`search3?query=${q}`)).searchResult3.song[0]
   it('liefert Originale mit Range', async () => {

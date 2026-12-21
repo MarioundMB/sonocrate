@@ -2,10 +2,11 @@ import { ArrowDownToLine, ArrowLeftRight, ChevronLeft, ChevronRight, Heart, Hous
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { useOffline } from '../lib/net'
 import { useDownloads } from '../lib/offline'
 import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
-import { disconnect, isApp } from '../lib/server'
+import { disconnect, isApp, isDirectRoute } from '../lib/server'
 import { endSession } from '../lib/session'
 import { Cover, Logo, useOpen } from './bits'
 
@@ -64,6 +65,7 @@ export function TopBar() {
 
 export function AccountMenu() {
   const me = useMe().data
+  const offline = useOffline()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -81,7 +83,7 @@ export function AccountMenu() {
       <button className="avatar" aria-label="Konto" aria-expanded={open} onClick={() => setOpen(!open)}>{me.username[0]?.toUpperCase()}</button>
       {open && (
         <div className="menu account-menu">
-          <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
+          <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}{isApp && ` · ${offline ? 'offline' : isDirectRoute() ? 'direkt im Heimnetz' : 'über das Internet'}`}</p>
           <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
           <Link to="/downloads" onClick={() => setOpen(false)}><ArrowDownToLine size={18} />Downloads und Offline</Link>
           {me.source === 'eigen' && <Link to="/uebertragen" onClick={() => setOpen(false)}><Import size={18} />Playlists übertragen</Link>}

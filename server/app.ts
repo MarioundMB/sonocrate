@@ -9,6 +9,7 @@ import { isMbid, Lidarr, LidarrError, type Kind, type LidarrConfig, type LidarrS
 import { importNavidrome } from './library/import.ts'
 import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
+import { isDirect, LocalRoute } from './local.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
@@ -203,6 +204,36 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     demo: cfg.demo,
   }))
 
+  // --- Kurzer Weg im Heimnetz ----------------------------------------------
+
+  const local = new LocalRoute(store, key)
+  app.get('/api/local', async (req) => {
+    const user = await requireUser(req)
+    if (user.isAdmin) local.learn(req.raw)
+    const { address, byHand } = local.saved()
+    return { address, key: local.publicKey, ...(user.isAdmin && { byHand }) }
+  })
+  app.put<{ Body: { address?: unknown } }>('/api/local', async (req) => {
+    await requireAdmin(req)
+    if (typeof req.body?.address !== 'string') throw new HttpError(400, 'Die Adresse fehlt')
+    try {
+      return { address: local.set(req.body.address) }
+    } catch {
+      throw new HttpError(400, 'Das ist keine gültige Adresse. Beispiel: http://192.168.0.10:4600')
+    }
+  })
+  /**
+   * Der Server weist sich aus, bevor die App ihm hier ihre Anmeldung gibt. Nur auf direktem Weg:
+   * Käme die Frage über das Internet, könnte ein fremdes Gerät sie einfach weiterreichen.
+   */
+  app.get<{ Querystring: { nonce?: string } }>('/api/local/proof', async (req, reply) => {
+    const { nonce } = req.query
+    if (typeof nonce !== 'string' || !/^[0-9a-f]{32,64}$/.test(nonce)) throw new HttpError(400, 'Ungültige Anfrage')
+    if (!isDirect(req.raw)) throw new HttpError(403, 'Das geht nur im Heimnetz')
+    reply.header('Cache-Control', 'no-store')
+    return { proof: local.proof(nonce) }
+  })
+
   app.post<{ Body: Credentials }>('/api/setup', async (req, reply) => {
     if (!library || !library.users.needsAdmin()) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
     const { username, password } = credentials(req.body)
@@ -238,7 +269,11 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return { ok: true }
   })
 
-  app.get('/api/me', async (req) => describe(await requireUser(req)))
+  app.get('/api/me', async (req) => {
+    const user = await requireUser(req)
+    if (user.isAdmin) local.learn(req.raw)
+    return describe(user)
+  })
   app.get('/api/health', async () => ({ ok: true }))
 
   // --- Musik ---------------------------------------------------------------

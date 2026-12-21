@@ -5,6 +5,7 @@ import { ErrorNote, Loading } from '../components/bits'
 import { FoldersCard } from '../components/FoldersCard'
 import { InboxCard } from '../components/InboxCard'
 import { OnlineCard } from '../components/OnlineCard'
+import { LocalCard } from '../components/LocalCard'
 import { LidarrCard } from '../components/LidarrCard'
 import { Toggle } from '../components/Sound'
 import { api, type LibraryStatus, type UserRow } from '../lib/api'
@@ -23,6 +24,7 @@ export function ServerPage() {
       <h1 className="page-title">Server</h1>
       {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} />{data.folders.length > 0 && <InboxCard folders={data.folders} />}{data.online && <OnlineCard options={data.online} status={data} />}</>}
       <LidarrCard />
+      <LocalCard />
       {own && <UsersCard />}
     </div>
   )

@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { coverUrl, nd, ndWrite, streamUrl, type Song } from './api'
-import { isOffline } from './net'
+import { isOffline, probe } from './net'
 import { hasLocal, localAudio } from './offline'
-import { activeServer, isApp } from './server'
+import { activeServer, isApp, isDirectRoute, onRoute } from './server'
 import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio'
 import { settings } from './settings'
 import { toast, toastError } from './ui'
@@ -326,16 +326,36 @@ for (const d of decks) {
     if (d !== deck()) { d.key = 0; return }
     const song = current()
     if (!song) return
-    // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt Navidrome um.
-    if (!d.bitRate && !isOffline()) {
-      load(get().time, 320, true)
-      return void start()
-    }
-    set({ playing: false })
-    toast(`„${song.title}“ lässt sich nicht abspielen`)
-    if (++errors < 3 && upcoming() >= 0) void advance(false)
+    // Vielleicht ist nur der Weg zum Server weggebrochen. Dann hat onRoute den Song schon neu geladen.
+    const { turn } = d
+    if (isDirectRoute() && !d.url) void probe().then(() => { if (d.turn === turn && d === deck()) failed(d, song) })
+    else failed(d, song)
   })
 }
+function failed(d: Deck, song: Song) {
+  // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt der Server um.
+  if (!d.bitRate && !isOffline()) {
+    load(get().time, 320, true)
+    return void start()
+  }
+  set({ playing: false })
+  toast(`„${song.title}“ lässt sich nicht abspielen`)
+  if (++errors < 3 && upcoming() >= 0) void advance(false)
+}
+
+/**
+ * Aus dem WLAN gegangen: Die alte Adresse antwortet nicht mehr. Der Song läuft an derselben Stelle über das Internet weiter.
+ * Andersherum bleibt der laufende Song, wo er ist, erst der nächste kommt über das Heimnetz.
+ */
+onRoute((home) => {
+  if (home) return
+  if (!idle().url) idle().key = 0
+  const d = deck()
+  if (!d.key || d.url || d.ready) return
+  const { playing, time } = get()
+  load(time, d.bitRate)
+  if (playing) void start()
+})
 
 /** iOS erlaubt Ton pro Element erst nach einem Tippen. Das zweite Deck wird dabei mit freigeschaltet. */
 let unlocked = false

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { apiUrl } from './server'
+import { apiUrl, findRoute, isApp } from './server'
 import { settings, useSettings } from './settings'
 
 /** Ist der Server gerade zu erreichen? Das zählt, nicht ob das Handy Internet hat. */
@@ -16,7 +16,7 @@ export const useOffline = () => {
 
 let probing: Promise<void> | null = null
 export function probe(): Promise<void> {
-  probing ??= fetch(apiUrl('/api/info'), { signal: AbortSignal.timeout(5000), cache: 'no-store' })
+  probing ??= findRoute().then(() => fetch(apiUrl('/api/info'), { signal: AbortSignal.timeout(5000), cache: 'no-store' }))
     .then((r) => r.ok, () => false)
     .then((ok) => {
       const was = useNet.getState().lost
@@ -31,6 +31,8 @@ export function probe(): Promise<void> {
 if (!navigator.onLine) void probe()
 addEventListener('offline', () => void probe())
 addEventListener('online', () => void probe())
-document.addEventListener('visibilitychange', () => { if (!document.hidden && useNet.getState().lost) void probe() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (isApp || useNet.getState().lost)) void probe() })
+// Aus dem WLAN gegangen oder hineingekommen
+;(navigator as { connection?: EventTarget }).connection?.addEventListener?.('change', () => { if (isApp) void probe() })
 setInterval(() => { if (useNet.getState().lost && !document.hidden) void probe() }, 15_000)
 useSettings.subscribe((s, old) => { if (old.offline && !s.offline && !useNet.getState().lost) for (const fn of back) fn() })

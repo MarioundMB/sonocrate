@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import { ApiError, listen } from './api'
-import { onBack } from './net'
+import { api, ApiError, listen } from './api'
+import { onBack, probe } from './net'
+import { isApp, onRoute, rememberLocal } from './server'
 import { refreshDownloads } from './offline'
 import { queryClient } from './queries'
 
@@ -17,6 +18,11 @@ function onVersion(version: string) {
 
 /** Neue Songs erscheinen von allein, solange die Oberfläche zu sehen ist. Beim Zurückkommen holt sie Verpasstes nach. */
 export function useLive(enabled: boolean) {
+  useEffect(() => {
+    if (!isApp) return
+    // Kennt die App den kurzen Weg noch nicht oder hat er sich geändert, prüft sie ihn gleich.
+    void api.get<{ address: string | null; key: string }>('/api/local').then((r) => { if (rememberLocal(r.address, r.key)) void probe() }, () => {})
+  }, [])
   useEffect(() => {
     if (!enabled) return
     let stopped = false
@@ -53,6 +59,7 @@ export function useLive(enabled: boolean) {
     }
     void connect()
     onBack(onVisible)
+    onRoute(() => { connection?.abort(); connection = null; onVisible() })
     document.addEventListener('visibilitychange', onVisible)
     addEventListener('online', onVisible)
     return () => {

@@ -1,7 +1,11 @@
 /** Mit welchem Server die Oberfläche spricht. Im Browser immer der eigene, in der Handy-App frei wählbar. */
 export const isApp = import.meta.env.VITE_APP === '1'
 
-export interface SavedServer { url: string; username?: string; token?: string; mediaToken?: string }
+export interface SavedServer {
+  url: string
+  /** Adresse im Heimnetz und der Schlüssel, mit dem sich der Server dort ausweist */
+  local?: string | null; key?: string
+  username?: string; token?: string; mediaToken?: string }
 interface Saved { active: string | null; servers: SavedServer[] }
 const STORAGE = 'sonocrate.servers'
 
@@ -47,8 +51,51 @@ export function rememberLogin(login: { username: string; token?: string; mediaTo
   save()
 }
 
+// --- Kurzer Weg im Heimnetz ---------------------------------------------------
+
+/** Über welche Adresse es gerade geht. Der Server bleibt derselbe, `url` ist weiter sein Name in allen Speichern. */
+let base = activeServer()?.url ?? ''
+export const isDirectRoute = () => !!activeServer()?.local && base === activeServer()!.local
+const moved = new Set<(home: boolean) => void>()
+/** Läuft nach jedem Wechsel zwischen Heimnetz und Internet. */
+export const onRoute = (fn: (home: boolean) => void) => { moved.add(fn) }
+
+export function rememberLocal(local: string | null, key: string) {
+  const s = activeServer()
+  if (!s || (s.local === local && s.key === key)) return false
+  s.local = local === s.url ? null : local
+  s.key = key
+  save()
+  return true
+}
+
+const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+/** Antwortet dort wirklich unser Server? Er muss eine frische Zufallszahl unterschreiben. Bis dahin geht nichts Geheimes hin. */
+async function verify(address: string, key: string): Promise<boolean> {
+  try {
+    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('')
+    const res = await fetch(`${address}/api/local/proof?nonce=${nonce}`, { signal: AbortSignal.timeout(1500), cache: 'no-store', credentials: 'omit' })
+    if (!res.ok) return false
+    const { proof } = await res.json()
+    const algorithm = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
+    const known = await crypto.subtle.importKey('spki', bytes(key), algorithm, false, ['verify'])
+    return await crypto.subtle.verify(algorithm, known, bytes(proof), new TextEncoder().encode(`sonocrate-local:${nonce}`))
+  } catch {
+    return false
+  }
+}
+/** Sucht den besten Weg zum Server. */
+export async function findRoute(): Promise<void> {
+  const s = isApp ? activeServer() : undefined
+  if (!s) return
+  const next = s.local && s.key && (await verify(s.local, s.key)) ? s.local : s.url
+  if (next === base) return
+  base = next
+  for (const fn of moved) fn(isDirectRoute())
+}
+
 /** Macht aus `/api/…` eine Adresse beim gewählten Server. */
-export const apiUrl = (path: string) => (isApp ? (activeServer()?.url ?? '') + path : path)
+export const apiUrl = (path: string) => (isApp ? base + path : path)
 export const mediaUrl = (path: string) => {
   const token = isApp && activeServer()?.mediaToken
   return token ? `${apiUrl(path)}&auth=${encodeURIComponent(token)}` : apiUrl(path)
