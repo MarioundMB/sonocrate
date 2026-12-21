@@ -49,7 +49,7 @@ docker volume create sonocrate-data
 docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu alpine cp -a /alt/. /neu/
 ```
 
-**Bilder und Songtexte:** Fehlende Cover und Künstlerbilder lädt Sonocrate nach (Cover Art Archive, Lidarr, Wikimedia), Songtexte kommen bei Bedarf von [LRCLIB](https://lrclib.net). Dabei gehen Titel, Künstler und Album an diese Dienste. Auf Wunsch legt Sonocrate die Bilder als `cover.jpg` und `artist.jpg` neben die Musik. Dafür darf der Ordner nicht mit `:ro` eingebunden sein und muss für die Nutzer-ID 1000 beschreibbar sein. Alles einstellbar unter „Server und Nutzer“, ganz aus mit `ONLINE=false`.
+**Bilder und Songtexte:** Fehlende Cover und Künstlerbilder lädt Sonocrate nach (Cover Art Archive, Lidarr, Wikimedia), Songtexte kommen bei Bedarf von [LRCLIB](https://lrclib.net). Dabei gehen Titel, Künstler und Album an diese Dienste. Auf Wunsch legt Sonocrate die Bilder als `cover.jpg` und `artist.jpg` neben die Musik. Dafür darf der Ordner nicht mit `:ro` eingebunden sein und muss für die Nutzer-ID 1000 beschreibbar sein. Zeigt ein Album das falsche Cover, tauschst du es auf der Albumseite über „Cover ändern“ aus. Auf Wunsch vergleicht Sonocrate auch alle Cover einmal mit den offiziellen und berichtigt eindeutig falsche. Beides ändert nur die Anzeige, nie deine Dateien. Alles einstellbar unter „Server und Nutzer“, ganz aus mit `ONLINE=false`.
 
 **Hardware:** Fast egal. Musik umzuwandeln braucht keine Grafikkarte. Ein einzelner Kern mit 2,3 GHz schafft etwa das Hundertfache der Echtzeit, dazu rund 50 MB RAM je Umwandlung. 10.000 Dateien waren im Test in 5 Sekunden eingelesen, von einer Festplatte dauert es länger.
 

@@ -8,6 +8,7 @@ import { parseFile, selectCover } from 'music-metadata'
 import { SourceError, type Media } from '../source.ts'
 import type { Row } from './db.ts'
 import { ALBUM_IMAGE, imageType, shrink, withoutDisc } from './images.ts'
+import type { Chosen } from './chosen.ts'
 import type { Online } from './online.ts'
 import { AUDIO } from './formats.ts'
 
@@ -53,10 +54,17 @@ export class Covers {
   private slots = 3
   private waiting: (() => void)[] = []
 
-  constructor(private db: DatabaseSync, private cache: string, private online?: Online) {}
+  constructor(private db: DatabaseSync, private cache: string, private chosen: Chosen, private online?: Online) {}
 
-  async get(id: string, wanted: number): Promise<Media> {
+  /** Hinter `~` steht, welche Fassung gemeint ist. `~0` zeigt immer das ursprüngliche Bild. */
+  async get(address: string, wanted: number): Promise<Media> {
     const size = wanted <= 96 ? 96 : wanted <= 320 ? 320 : 640
+    const [id = '', version] = address.split('~')
+    if (version !== '0' && this.chosen.has(id)) {
+      const file = this.chosen.file(id)
+      const s = await stat(file).catch(() => null)
+      if (s) return this.serve(`${id}-wahl-${Math.floor(s.mtimeMs)}-${size}.jpg`, size, () => readFile(file))
+    }
     if (/^ar-[0-9a-f]{16}$/.test(id)) {
       const file = await this.online?.artistImage(id)
       const s = file && (await stat(file).catch(() => null))
@@ -64,13 +72,14 @@ export class Covers {
       // Kein eigenes Bild, dann das Cover eines seiner Alben.
       const album = this.db.prepare('SELECT coverArt FROM artists WHERE id = ?').get(id)?.coverArt as string | undefined
       if (!album) throw notFound()
-      return this.get(album, wanted)
+      return this.get(version === '0' ? `${album}~0` : album, wanted)
     }
     const albumId = id.startsWith('so-') ? (this.db.prepare('SELECT albumId FROM songs WHERE id = ?').get(id)?.albumId as string | undefined) : id
+    if (id !== albumId && version !== '0' && albumId && this.chosen.has(albumId)) return this.get(albumId, wanted)
     if (!albumId || !/^al-[0-9a-f]{16}$/.test(albumId)) throw notFound()
-    const songs = this.db.prepare('SELECT path, mtime, hasCover FROM songs WHERE albumId = ? AND missing = 0 ORDER BY hasCover DESC, disc, track LIMIT 20').all(albumId) as Row[]
+    const songs = this.songsOf(albumId)
     if (!songs.length) throw notFound()
-    const name = `${albumId}-${Math.max(...songs.map((s) => s.mtime))}-${size}.jpg`
+    const name = `${albumId}-${Math.max(...songs.map((s) => s.mtime))}-b-${size}.jpg`
     return this.serve(name, size, () => this.find(albumId, songs))
   }
 
@@ -107,15 +116,31 @@ export class Covers {
     }
   }
 
+  private songsOf = (albumId: string) =>
+    this.db.prepare('SELECT path, mtime, hasCover FROM songs WHERE albumId = ? AND missing = 0 ORDER BY hasCover DESC, disc, track LIMIT 20').all(albumId) as Row[]
+  /** Das Bild, das ohne eine Wahl zu sehen wäre, in voller Größe */
+  original = (albumId: string) => this.find(albumId, this.songsOf(albumId))
+
+  /** Teilen sich mehrere Alben einen Ordner, sagt das Bild darin nichts über das einzelne Album. */
+  private shared(dir: string, albumId: string): boolean {
+    const prefix = dir.endsWith('/') ? dir : `${dir}/`
+    return !!this.db.prepare("SELECT 1 FROM songs WHERE missing = 0 AND albumId <> ?1 AND substr(path, 1, length(?2)) = ?2 AND instr(substr(path, length(?2) + 1), '/') = 0 LIMIT 1").get(albumId, prefix)
+  }
+
   private async find(albumId: string, songs: Row[]): Promise<Uint8Array | null> {
+    let leftover: string | null = null
     const dirs = songs.map((s) => dirname(s.path))
     for (const dir of new Set([...dirs, ...dirs.map(withoutDisc)])) {
       const names = await readdir(dir).catch(() => [] as string[])
       const hit = names.filter((n) => ALBUM_IMAGE.test(n)).sort()[0]
-      if (hit) return readFile(join(dir, hit))
+      if (hit && !this.shared(dir, albumId)) return readFile(join(dir, hit))
+      if (hit) leftover ??= join(dir, hit)
     }
     const song = songs.find((s) => s.hasCover)
-    if (!song) return this.online ? readFile(this.online.imageFile(albumId)).catch(() => null) : null
+    if (!song) {
+      const loaded = this.online && (await readFile(this.online.imageFile(albumId)).catch(() => null))
+      return loaded || (leftover ? readFile(leftover) : null)
+    }
     const { common } = await parseFile(song.path).catch(() => ({ common: { picture: undefined } }))
     return selectCover(common.picture)?.data ?? null
   }

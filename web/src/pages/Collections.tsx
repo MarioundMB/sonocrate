@@ -2,6 +2,7 @@ import { Heart, MoreHorizontal, Shuffle, Trash2 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, Empty, ErrorNote, Grid, Loading, PlayButton, Record, Shelf, StarButton } from '../components/bits'
+import { CoverButton } from '../components/CoverPicker'
 import { StickyHead } from '../components/StickyHead'
 import { TrackList } from '../components/TrackList'
 import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
@@ -55,7 +56,7 @@ export function AlbumPage() {
         {album.artistId ? <Link to={`/artist/${album.artistId}`}>{album.artist}</Link> : <b>{album.artist}</b>}
         {album.year ? ` · ${album.year}` : ''} · {songCount(songs.length)}, {fmtTotal(total(songs))}
       </Hero>
-      <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} /></Actions>
+      <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} /><CoverButton id={id} name={album.name} coverArt={album.coverArt} /></Actions>
       <TrackList songs={songs} source={source} album />
       {!!album.copyright?.length && <div className="rights">{album.copyright.map((c) => <p key={c}>{c}</p>)}</div>}
       {more.length > 0 && <Shelf title={`Mehr von ${album.artist}`}>{more.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}

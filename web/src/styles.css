@@ -261,6 +261,19 @@ svg { display: block; flex: none; }
 .status.failed, .status.declined { color: var(--bad); }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 176px; }
 
+/* Cover aussuchen */
+.picker { margin: auto; width: min(680px, calc(100vw - 32px)); max-height: min(760px, calc(100dvh - 48px)); padding: 0; border: 0; border-radius: 12px; background: #1c1c1c; color: var(--text); overflow-y: auto; overscroll-behavior: contain; animation: grow .25s var(--ease); }
+.picker::backdrop { background: #000a; }
+.picker-body { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.picker header { display: flex; align-items: center; gap: 12px; } .picker header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .picker header .icon-btn { min-width: 44px; min-height: 44px; }
+.picker-search { display: flex; gap: 8px; } .picker-search input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: 6px; background: #333; } .picker-search .pill { height: 44px; }
+.picker-own { display: flex; flex-wrap: wrap; gap: 8px; } .picker-own .pill { min-height: 40px; }
+.picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; margin: 0 -8px; }
+.picker-grid button { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding: 8px; border-radius: 6px; text-align: left; transition: transform .2s var(--spring); } .picker-grid button:hover { background: #ffffff14; } .picker-grid button:active { transform: scale(.97); }
+.picker-grid button.is-busy { opacity: 1; background: #ffffff1f; } .picker-grid .cover { width: 100%; margin-bottom: 6px; } .picker-grid b, .picker-grid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; } .picker-grid b { font-weight: 500; }
+.center { text-align: center; }
+.fixed-covers summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; } .fixed-covers ul { list-style: none; padding: 0; } .fixed-covers li { display: flex; align-items: center; gap: 8px; min-height: 60px; } .fixed-covers .cover { width: 44px; } .fixed-covers .text { flex: 1; } .fixed-covers .pill { min-height: 40px; }
+
 /* Anmeldung */
 .login { height: 100%; overflow-y: auto; display: grid; place-items: center; padding: 24px; background: linear-gradient(#3a2608, #000 70%); }
 .login form { width: min(360px, 100%); display: grid; gap: 16px; }

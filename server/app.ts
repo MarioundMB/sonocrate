@@ -9,6 +9,7 @@ import { importNavidrome } from './library/import.ts'
 import { norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
+import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
 import { plainTitle } from './library/transfers.ts'
 import { UserError } from './library/users.ts'
@@ -46,7 +47,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const store = new Store(cfg.dataDir)
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
   const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
-  const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, ...JSON.parse(store.setting('online') ?? '{}') })
+  const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, ...JSON.parse(store.setting('online') ?? '{}') })
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
     find: (q) => musicbrainz.albumOf(q, (a, b) => plainTitle(a) === plainTitle(b)), wanted: () => !!lidarr,
@@ -270,15 +271,47 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   app.get('/api/library', async (req) => {
     await requireAdmin(req)
-    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null }
+    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null, fixed: needLibrary().fixedCovers() }
   })
+  // --- Cover berichtigen ----------------------------------------------------
+
+  const coverTarget = (id: string) => {
+    if (!/^(al|ar)-[0-9a-f]{16}$/.test(id)) throw new HttpError(400, 'Ungültige Adresse')
+    return needLibrary().coverSubject(id)
+  }
+  app.get<{ Params: { id: string }; Querystring: { query?: string } }>('/api/covers/:id', async (req) => {
+    await requireAdmin(req)
+    const subject = coverTarget(req.params.id)
+    if (!sources) throw new HttpError(409, 'Die Suche im Internet ist mit ONLINE=false abgeschaltet. Eigene Bilder gehen trotzdem.')
+    const query = String(req.query.query ?? '').trim().slice(0, 200) || undefined
+    return { items: await sources.options({ ...subject, query }) }
+  })
+  /** Aus der Auswahl (`key`) oder als eigenes Bild (`image`, base64). Eine freie Adresse nimmt der Server nicht an. */
+  app.put<{ Params: { id: string }; Body: { key?: unknown; image?: unknown } }>('/api/covers/:id', { bodyLimit: 20_000_000 }, async (req) => {
+    await requireAdmin(req)
+    coverTarget(req.params.id)
+    const { key: choice, image } = req.body ?? {}
+    const raw = typeof image === 'string' ? Buffer.from(image, 'base64') : typeof choice === 'string' && sources ? await sources.pick(choice) : null
+    if (!raw) throw new HttpError(404, 'Dieses Bild gibt es nicht')
+    const jpeg = imageType(raw) ? await toJpeg(raw, 1200) : null
+    if (!jpeg) throw new HttpError(400, 'Das ist kein lesbares Bild. Es geht JPG, PNG und WebP.')
+    await needLibrary().chosen.set(req.params.id, jpeg, 'hand')
+    return { ok: true }
+  })
+  app.delete<{ Params: { id: string } }>('/api/covers/:id', async (req) => {
+    await requireAdmin(req)
+    coverTarget(req.params.id)
+    await needLibrary().chosen.remove(req.params.id)
+    return { ok: true }
+  })
+
   /** Was aus dem Internet ergänzt wird. Gilt für den ganzen Server. */
   app.put<{ Body: Partial<Record<keyof OnlineOptions, unknown>> }>('/api/library/online', async (req) => {
     await requireAdmin(req)
     needLibrary()
     if (!cfg.online) throw new HttpError(409, 'Das ist mit ONLINE=false abgeschaltet')
     const next = onlineOptions()
-    for (const name of ['images', 'saveImages', 'lyrics'] as const) if (typeof req.body?.[name] === 'boolean') next[name] = req.body[name]
+    for (const name of ['images', 'saveImages', 'lyrics', 'fixCovers'] as const) if (typeof req.body?.[name] === 'boolean') next[name] = req.body[name]
     store.setSetting('online', JSON.stringify(next))
     library!.online!.start()
     return next

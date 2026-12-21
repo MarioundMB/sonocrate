@@ -45,6 +45,14 @@ const text = await web.lyrics({ title: 'Glory Box', artist: 'Portishead', album:
 console.log('Albumcover', cover?.length, 'Künstlerbild', face?.length, 'Songtext', text?.split('\n').length, 'Zeilen, mit Zeiten:', /^\[\d/.test(text ?? ''))
 assert.ok(cover && face && text)
 
+// Auswahl beim Berichtigen eines Covers
+const choice = await patient(() => web.options({ kind: 'album', title: 'Dummy', artist: 'Portishead' }))
+console.log('Auswahl', choice.length, choice.slice(0, 5).map((o) => `${o.key.split(':')[0]} ${o.title} (${o.note})`))
+assert.ok(choice.length > 3 && (await web.pick(choice[0]!.key)))
+const faces = await patient(() => web.options({ kind: 'artist', title: 'Portishead', artist: 'Portishead' }))
+console.log('Künstlerbilder', faces.map((o) => `${o.key.split(':')[0]} ${o.title} (${o.note})`))
+assert.ok(faces.length && (await web.pick(faces[0]!.key)))
+
 // Album zu einem Song, wie beim Übertragen von Playlists
 const loose = (a: string, b: string) => plainTitle(a) === plainTitle(b)
 for (const [title, artist, album, expected] of [

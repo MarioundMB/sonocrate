@@ -282,6 +282,25 @@ describe('Wiedergabe', () => {
     const lyrics = (await rest(`getLyricsBySongId?id=${song.id}`)).lyricsList.structuredLyrics[0]
     expect(lyrics).toMatchObject({ synced: true, line: [{ start: 1000 }, { start: 5000 }, { start: 9500 }] })
   })
+  it('lässt Admins das Cover austauschen und nur sie', async () => {
+    const song = await find('Ankunft')
+    const id = song.coverArt
+    const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=lime:s=200x200', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1']).toString('base64')
+    const put = (payload: object, headers = admin, to = id) => app.inject({ method: 'PUT', url: `/api/covers/${to}`, headers: headers as any, payload })
+    expect((await put({ image: png }, guest)).statusCode).toBe(403)
+    expect((await put({ image: Buffer.from('<svg/>').toString('base64') })).statusCode).toBe(400)
+    expect((await put({ key: 'http://127.0.0.1/geheim' })).statusCode).toBe(404)
+    expect((await put({ image: png }, admin, 'al-..%2F..%2Fx')).statusCode).toBe(400)
+    expect((await get(`/api/covers/${id}`)).statusCode).toBe(409)
+    const before = (await get(`/api/rest/getCoverArt?id=${id}&size=96`)).rawPayload
+    expect((await put({ image: png })).statusCode).toBe(200)
+    const changed = (await find('Ankunft')).coverArt
+    expect(changed).toMatch(new RegExp(`^${id}~`))
+    expect((await get(`/api/rest/getCoverArt?id=${encodeURIComponent(changed)}&size=96`)).rawPayload).not.toEqual(before)
+    expect((await app.inject({ method: 'DELETE', url: `/api/covers/${id}`, headers: admin })).statusCode).toBe(200)
+    expect((await find('Ankunft')).coverArt).toBe(id)
+    expect((await get(`/api/rest/getCoverArt?id=${id}&size=96`)).rawPayload).toEqual(before)
+  })
   it('zählt mit und füllt die Startseite', async () => {
     const song = await find('Balkon')
     await post('/api/rest/scrobble', { id: song.id, submission: 'false' }, admin)

@@ -1,5 +1,5 @@
 import { norm } from './library/db.ts'
-import type { OnlineSources } from './library/online.ts'
+import type { CoverOption, OnlineSources } from './library/online.ts'
 import { DiscoverError, type MusicBrainz } from './musicbrainz.ts'
 
 const AGENT = 'Sonocrate/0.1 ( https://github.com/MarioundMB/sonocrate )'
@@ -51,6 +51,32 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
       const first = fromLidarr && (await image(fromLidarr).catch(() => null))
       if (first) return first
       const url = await commons(id).catch(nothing)
+      return url ? image(url) : null
+    },
+    async options({ kind, title, artist, mbid, query }) {
+      if (kind === 'album') {
+        const main = query ? undefined : (mbid ?? (await mb.findAlbum(title, artist === 'Verschiedene Künstler' ? 'Various Artists' : artist, same).catch(nothing)) ?? undefined)
+        const [editions, found] = [main ? await mb.editions(main).catch(nothing) : null, await mb.searchAlbums(query || `${artist} ${title}`)]
+        const option = (type: string, id: string, name: string, note: string): CoverOption => ({ key: `${type}:${id}`, title: name, note, image: `${urls.coverart}/${type}/${id}/front-250` })
+        return [
+          ...(main ? [option('release-group', main, title, 'Offizielles Cover')] : []),
+          ...(editions ?? []).slice(0, 15).map((e) => option('release', e.id, e.title, e.note || 'Andere Auflage')),
+          ...found.filter((g) => g.id !== main).map((g) => option('release-group', g.id, g.title, [g.artist, g.year].filter(Boolean).join(' · '))),
+        ]
+      }
+      const people = await mb.searchArtists(query || title)
+      const list: CoverOption[] = []
+      for (const p of people.slice(0, 4)) {
+        const [a, b] = await Promise.all([lidarrImage(p.id).catch(() => undefined), commons(p.id).catch(() => null)])
+        if (a) list.push({ key: `lidarr:${p.id}`, title: p.name, note: p.note ?? 'Lidarr', image: a })
+        if (b) list.push({ key: `commons:${p.id}`, title: p.name, note: p.note ?? 'Wikimedia', image: b })
+      }
+      return list
+    },
+    async pick(key) {
+      const [, type, id] = /^(release-group|release|lidarr|commons):([0-9a-f-]{36})$/i.exec(key) ?? []
+      if (!type || !id) return null
+      const url = type === 'lidarr' ? await lidarrImage(id) : type === 'commons' ? await commons(id) : `${urls.coverart}/${type}/${id}/front-1200`
       return url ? image(url) : null
     },
     async lyrics({ title, artist, album, seconds }) {

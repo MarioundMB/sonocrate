@@ -26,12 +26,16 @@ export function startMusicBrainz(port: number): Promise<Server> {
     const [kind, id] = url.pathname.replace('/ws/2/', '').split('/')
     const q = url.searchParams
     if (kind === 'artist' && !id) {
-      const name = /"(.*)"/.exec(q.get('query') ?? '')?.[1]?.toLowerCase() ?? ''
+      const name = (q.get('dismax') ? q.get('query')! : /"(.*)"/.exec(q.get('query') ?? '')?.[1] ?? '').toLowerCase()
       return send({ count: 1, artists: catalog.artists.filter((a) => a.artistName.toLowerCase().includes(name)).map((a) => ({ id: a.foreignArtistId, name: a.artistName, score: 100 })) })
     }
     if (kind === 'artist') {
       const a = catalog.artists.find((x) => x.foreignArtistId === id)
       return a ? send({ id, name: a.artistName, type: 'Group', area: { name: 'Germany' }, 'life-span': { begin: '2019-04', end: null, ended: false }, disambiguation: '' }) : send({ error: 'Not Found' }, 404)
+    }
+    if (kind === 'release-group' && q.get('dismax')) {
+      const words = q.get('query')!.toLowerCase().split(/\s+/)
+      return send({ 'release-groups': catalog.albums.filter((a) => words.some((w) => `${a.artist.artistName} ${a.title}`.toLowerCase().includes(w))).slice(0, 12).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
     }
     if (kind === 'release-group' && q.get('query')) {
       const [title, ...names] = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.toLowerCase())

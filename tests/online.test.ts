@@ -25,6 +25,7 @@ let down = false
 const sources: OnlineSources = {
   albumImage: async (q) => { asked.push(`album ${q.artist}/${q.title}/${q.mbid ?? '-'}`); if (down) throw new Error('weg'); return q.title === 'Unbekanntes' ? null : RED },
   artistImage: async (q) => { asked.push(`artist ${q.name}/${q.mbid ?? '-'}`); if (down) throw new Error('weg'); return BLUE },
+  options: async () => [], pick: async () => null,
   lyrics: async (q) => { asked.push(`text ${q.title}`); if (down) throw new Error('weg'); return q.title === 'Ohne' ? null : '[00:01.00]La\n[00:02.00]Lala' },
 }
 const album = (dir: string, artist: string, name: string, extra: Record<string, string> = {}, cover?: string) => {
@@ -45,7 +46,7 @@ const open = () => { lib = new Library(root, dataDir, sources, () => options) }
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'pk-bilder-'))
   dataDir = mkdtempSync(join(tmpdir(), 'pk-bilder-data-'))
-  options = { images: true, saveImages: true, lyrics: true }
+  options = { images: true, saveImages: true, lyrics: true, fixCovers: false }
   asked = []
   down = false
   open()
@@ -119,6 +120,60 @@ describe('Bilder ergänzen', () => {
     asked.length = 0
     await run()
     expect(asked).toEqual([])
+  })
+})
+
+describe('Falsche Cover', () => {
+  const pixel = (file: Buffer) => execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { input: file })
+  const isRed = (file: Buffer) => { const p = pixel(file); return p[0]! > 150 && p[2]! < 80 }
+  const cover = async (id: string) => { const { body } = await lib.covers.get(id, 640); const parts: Buffer[] = []; for await (const c of body!) parts.push(c); return Buffer.concat(parts) }
+  const idOf = (name: string) => lib.db.prepare('SELECT id FROM albums WHERE name = ?').get(name)!.id as string
+
+  it('ersetzt nur eindeutig falsche, nie die Datei, und lässt sich zurücknehmen', async () => {
+    options = { images: false, saveImages: false, lyrics: false, fixCovers: true }
+    album('Karla/Falsch', 'Karla', 'Falsch')
+    album('Karla/Richtig', 'Karla', 'Richtig')
+    writeFileSync(join(root, 'Karla/Falsch/cover.jpg'), BLUE)
+    // Dasselbe Bild, nur kleiner, dunkler und stark komprimiert
+    writeFileSync(join(root, 'Karla/Richtig/cover.jpg'), execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=120:120,eq=brightness=-0.05', '-q:v', '15', '-f', 'mjpeg', 'pipe:1'], { input: RED }))
+    expect(await run()).toMatchObject({ fixed: 1, error: null })
+    const id = idOf('Falsch')
+    expect(lib.fixedCovers()).toMatchObject([{ id, title: 'Falsch' }])
+    expect(lib.chosen.coverId(id)).toMatch(/~/)
+    expect(isRed(await cover(id))).toBe(true)
+    expect(isRed(await cover(`${id}~0`))).toBe(false)
+    expect(readFileSync(join(root, 'Karla/Falsch/cover.jpg'))).toEqual(BLUE)
+    await lib.chosen.remove(id)
+    expect(isRed(await cover(id))).toBe(false)
+    asked.length = 0
+    await run()
+    expect(asked).toEqual([])
+    expect(lib.fixedCovers()).toEqual([])
+  })
+  it('fasst von Hand Ausgesuchtes nie an, auch nach einem Neustart', async () => {
+    options.fixCovers = true
+    album('Karla/Eigen', 'Karla', 'Eigen')
+    writeFileSync(join(root, 'Karla/Eigen/cover.jpg'), RED)
+    await lib.scanner.scan()
+    const id = idOf('Eigen')
+    await lib.chosen.set(id, BLUE, 'hand')
+    const address = lib.chosen.coverId(id)
+    await lib.close()
+    open()
+    await run()
+    expect(lib.chosen.coverId(id)).toBe(address)
+    expect(isRed(await cover(id))).toBe(false)
+  })
+  it('nimmt in Ordnern mit mehreren Alben nicht das gemeinsame Bild', async () => {
+    options.saveImages = false
+    writeFileSync(join(dataDir, 'rot.jpg'), RED)
+    album('Alles', 'Anna', 'Mit Bild', {}, join(dataDir, 'rot.jpg'))
+    tag(join(root, 'Alles', '02.mp3'), { title: 'x', artist: 'Bert', album: 'Ohne Bild' })
+    writeFileSync(join(root, 'Alles/cover.jpg'), BLUE)
+    await run()
+    expect(isRed(await cover(idOf('Mit Bild')))).toBe(true)
+    expect(isRed(await cover(idOf('Ohne Bild')))).toBe(true)
+    expect(asked.some((x) => x.includes('Ohne Bild'))).toBe(true)
   })
 })
 

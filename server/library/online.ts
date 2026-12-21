@@ -5,7 +5,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { parseFile, selectCover } from 'music-metadata'
 import { norm, type Row } from './db.ts'
 import { inside } from './folders.ts'
-import { ALBUM_IMAGE, ARTIST_IMAGE, imageType, toJpeg, withoutDisc } from './images.ts'
+import type { Chosen } from './chosen.ts'
+import { ALBUM_IMAGE, ARTIST_IMAGE, clearlyDifferent, imageType, toJpeg, withoutDisc } from './images.ts'
 
 export interface OnlineOptions {
   /** Fehlende Cover und Künstlerbilder laden */
@@ -13,13 +14,20 @@ export interface OnlineOptions {
   /** Bilder zusätzlich als Datei in den Musikordner legen */
   saveImages: boolean
   lyrics: boolean
+  /** Cover mit dem offiziellen vergleichen und eindeutig falsche ersetzen */
+  fixCovers: boolean
 }
+/** Ein Bild zur Auswahl. `key` sagt dem Server, woher er es holt. */
+export interface CoverOption { key: string; title: string; note: string; image: string }
 export interface OnlineSources {
+  options(q: { kind: 'album' | 'artist'; title: string; artist: string; mbid?: string; query?: string }): Promise<CoverOption[]>
+  /** Lädt ein Bild aus der Auswahl. Unbekannte Schlüssel ergeben `null`. */
+  pick(key: string): Promise<Uint8Array | null>
   albumImage(q: { title: string; artist: string; mbid?: string }): Promise<Uint8Array | null>
   artistImage(q: { name: string; mbid?: string }): Promise<Uint8Array | null>
   lyrics(q: { title: string; artist: string; album?: string; seconds: number }): Promise<string | null>
 }
-export interface OnlineStatus { running: boolean; done: number; total: number; found: number; saved: number; error: string | null }
+export interface OnlineStatus { running: boolean; done: number; total: number; found: number; saved: number; fixed: number; error: string | null }
 
 const DAY = 86_400_000
 const squash = (s: string) => norm(s).replace(/[^\p{L}\p{N}]+/gu, '')
@@ -30,14 +38,15 @@ const VARIOUS = 'Verschiedene Künstler'
  * Im Musikordner legt sie höchstens neue Bilder ab, und nur wenn ein Admin das einschaltet. Vorhandenes bleibt unberührt.
  */
 export class Online {
-  status: OnlineStatus = { running: false, done: 0, total: 0, found: 0, saved: 0, error: null }
+  status: OnlineStatus = { running: false, done: 0, total: 0, found: 0, saved: 0, fixed: 0, error: null }
   private job: Promise<void> | null = null
   private again = false
   private stopped = false
   private last = 0
   private asking = new Map<string, Promise<string | null>>()
 
-  constructor(private db: DatabaseSync, private folders: () => string[], private dir: string, private sources: OnlineSources, readonly options: () => OnlineOptions) {}
+  constructor(private db: DatabaseSync, private folders: () => string[], private dir: string, private sources: OnlineSources, readonly options: () => OnlineOptions,
+    private chosen: Chosen, private original: (albumId: string) => Promise<Uint8Array | null>) {}
 
   imageFile = (id: string) => join(this.dir, `${id}.jpg`)
 
@@ -46,7 +55,7 @@ export class Online {
     if (changed || Date.now() - this.last > DAY) this.start()
   }
   start() {
-    if (this.stopped || !(this.options().images || this.options().saveImages)) return
+    if (this.stopped || !(this.options().images || this.options().saveImages || this.options().fixCovers)) return
     if (this.job) { this.again = true; return }
     this.job = this.run().catch((err) => { this.status.error = (err as Error).message }).finally(() => {
       this.job = null
@@ -68,7 +77,7 @@ export class Online {
     const perDir = new Map<string, Set<string>>()
     for (const s of songs) perDir.set(dirname(s.path), (perDir.get(dirname(s.path)) ?? new Set()).add(s.albumId))
 
-    this.status = { running: true, done: 0, total: albums.length + artists.length, found: 0, saved: 0, error: null }
+    this.status = { running: true, done: 0, total: albums.length + artists.length, found: 0, saved: 0, fixed: 0, error: null }
     const blocked = new Set<string>()
     let failures = 0
     /** Holt ein Bild und merkt sich auch, wenn es keines gibt. */
@@ -115,17 +124,23 @@ export class Online {
       this.status.done++
       if (!mine.length || !mine.some((s) => s.tagAlbum)) continue
       const dirs = [...new Set(mine.map((s) => dirname(s.path)))]
-      if (await hasImage([...dirs, ...dirs.map(withoutDisc)], ALBUM_IMAGE)) continue
-      let image: Uint8Array | null = await readFile(this.imageFile(a.id)).catch(() => null)
+      const mbid = mine.find((s) => s.mbAlbum)?.mbAlbum as string | undefined
+      const artist = a.artist === VARIOUS ? 'Various Artists' : a.artist
+      if (this.options().fixCovers && failures < 3) await this.check(a.id, a.name, artist, mbid).then(() => { failures = 0 }, () => { failures++ })
+      if (this.stopped) return
+      const alone = (d: string) => [...(perDir.get(d) ?? [])].every((id) => id === a.id)
+      // Ein Bild in einem Ordner mit mehreren Alben gehört nicht sicher zu diesem.
+      if (await hasImage([...dirs, ...dirs.map(withoutDisc)].filter(alone), ALBUM_IMAGE)) continue
+      let image: Uint8Array | null = await readFile(this.chosen.has(a.id) ? this.chosen.file(a.id) : this.imageFile(a.id)).catch(() => null)
       const covered = mine.find((s) => s.hasCover)
       if (!image && covered && this.options().saveImages) image = await embedded(covered.path)
       if (!image && !covered) image = await fetchOnce(a.id, () => this.sources.albumImage({
-        title: a.name, artist: a.artist === VARIOUS ? 'Various Artists' : a.artist, mbid: mine.find((s) => s.mbAlbum)?.mbAlbum,
+        title: a.name, artist, mbid,
       }))
       if (this.stopped) return
       // Nur in Ordner, die allein diesem Album gehören. In einem Sammelordner träfe das Bild auch fremde Songs.
       const homes = [...new Set(dirs.map(withoutDisc))]
-      const home = homes.length === 1 && !this.folders().includes(homes[0]!) && [homes[0]!, ...dirs].every((d) => [...(perDir.get(d) ?? [])].every((id) => id === a.id)) ? homes[0]! : null
+      const home = homes.length === 1 && !this.folders().includes(homes[0]!) && [homes[0]!, ...dirs].every(alone) ? homes[0]! : null
       await save(home, 'cover.jpg', image)
     }
     for (const a of artists) {
@@ -134,12 +149,29 @@ export class Online {
       const home = artistDir(a.name, this.pathsOf(a.id), this.folders())
       if (home && (await hasImage([home], ARTIST_IMAGE))) continue
       const albumTag = this.db.prepare('SELECT mbAlbumArtist AS id FROM songs JOIN albums a ON a.id = songs.albumId WHERE a.artistId = ? AND mbAlbumArtist IS NOT NULL LIMIT 1').get(a.id) as { id: string } | undefined
-      const image = (await readFile(this.imageFile(a.id)).catch(() => null)) ?? (await fetchOnce(a.id, () => this.sources.artistImage({
+      const image = (await readFile(this.chosen.has(a.id) ? this.chosen.file(a.id) : this.imageFile(a.id)).catch(() => null)) ?? (await fetchOnce(a.id, () => this.sources.artistImage({
         name: a.name, mbid: albumTag?.id ?? (byArtist.get(a.id) ?? []).find((s) => s.mbArtist)?.mbArtist,
       })))
       if (this.stopped) return
       await save(home, 'artist.jpg', image)
     }
+  }
+
+  /** Einmal je Album: Passt das Cover zu dem, das MusicBrainz dafür kennt? Nur klare Fälle werden ersetzt, und nur in Sonocrate. */
+  private async check(id: string, title: string, artist: string, mbid?: string) {
+    if (this.chosen.has(id) || this.db.prepare('SELECT 1 FROM cover_checks WHERE id = ?').get(id)) return
+    const shown = await this.original(id)
+    if (!shown || !imageType(shown)) return
+    const official = await this.sources.albumImage({ title, artist, mbid })
+    if (this.stopped) return
+    if (official && imageType(official) && (await clearlyDifferent(shown, official).catch(() => false))) {
+      const image = await toJpeg(official, 1200)
+      if (image && !this.stopped) {
+        await this.chosen.set(id, image, 'auto')
+        this.status.fixed++
+      }
+    }
+    if (!this.stopped) this.db.prepare('INSERT OR IGNORE INTO cover_checks VALUES (?, ?)').run(id, Date.now())
   }
 
   /** Legt eine Datei an, überschreibt aber nie eine vorhandene. */

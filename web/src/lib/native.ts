@@ -41,7 +41,9 @@ usePlayer.subscribe((s, old) => {
 
 void App.addListener('backButton', ({ canGoBack }) => {
   const ui = useUi.getState()
-  if (ui.menu || ui.fullscreen) useUi.setState({ menu: null, fullscreen: false })
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+  if (dialog) dialog.close()
+  else if (ui.menu || ui.fullscreen) useUi.setState({ menu: null, fullscreen: false })
   else if (canGoBack) history.back()
   else void App.minimizeApp()
 })

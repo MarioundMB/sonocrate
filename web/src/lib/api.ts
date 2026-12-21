@@ -33,11 +33,15 @@ export interface LidarrOptions {
 }
 export interface MusicFolder { path: string; songs: number; writable: boolean; error: string | null }
 export interface BrowseResult { path: string | null; parent: string | null; folders: string[]; songs: string[]; songCount: number }
-export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean }
+export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean; fixCovers: boolean }
+/** Ein Bild zur Auswahl. Der Server holt es selbst, der Browser nennt nur den Schlüssel. */
+export interface CoverOption { key: string; title: string; note: string; image: string }
 export interface LibraryStatus {
   /** `null`: mit ONLINE=false abgeschaltet */
   online: OnlineOptions | null
-  artwork: { running: boolean; done: number; total: number; found: number; saved: number; error: string | null } | null
+  artwork: { running: boolean; done: number; total: number; found: number; saved: number; fixed: number; error: string | null } | null
+  /** Cover, die Sonocrate selbst berichtigt hat */
+  fixed: { id: string; title: string; artist: string; coverArt: string }[]
   folders: MusicFolder[]
   scanning: boolean; done: number; total: number; lastScan: number | null; error: string | null
   broken: { path: string; reason: string }[]

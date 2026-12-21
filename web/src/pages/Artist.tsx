@@ -3,6 +3,7 @@ import { Disc3, Shuffle } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, Cover, ErrorNote, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
+import { CoverButton } from '../components/CoverPicker'
 import { TrackList } from '../components/TrackList'
 import { api, coverUrl } from '../lib/api'
 import { useCoverColor } from '../lib/color'
@@ -46,6 +47,7 @@ export function ArtistPage() {
           try { player.playShuffled(await all(), source) } catch (err) { toastError(err) }
         }}><Shuffle size={26} /></button>
         <StarButton kind="artist" id={id} starred={artist.starred} size={28} />
+        <CoverButton id={id} name={artist.name} coverArt={artist.coverArt} round />
         {lidarr && <button className="pill" disabled={find.isPending} onClick={() => find.mutate(artist.name)}><Disc3 size={16} />{find.isPending ? 'Suche…' : 'Was fehlt mir?'}</button>}
       </div>
       {top.length > 0 && <section className="section"><h2>Beliebt</h2><TrackList songs={top.slice(0, 5)} source={source} header={false} /></section>}

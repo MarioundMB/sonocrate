@@ -145,6 +145,21 @@ export class MusicBrainz {
     return fallback
   }
 
+  /** Freie Suche, für die Auswahl von Hand */
+  async searchAlbums(text: string): Promise<{ id: string; title: string; artist: string; year?: number }[]> {
+    const found = await this.get(`release-group?query=${encodeURIComponent(text)}&dismax=true&limit=12`)
+    return (found['release-groups'] ?? []).map((g: any) => ({ id: g.id, title: g.title, artist: credit(g['artist-credit']), year: year(g['first-release-date']) }))
+  }
+  async searchArtists(text: string): Promise<{ id: string; name: string; note?: string }[]> {
+    const found = await this.get(`artist?query=${encodeURIComponent(text)}&dismax=true&limit=5`)
+    return (found.artists ?? []).map((a: any) => ({ id: a.id, name: a.name, note: [a.disambiguation, a.area?.name].filter(Boolean).join(', ') || undefined }))
+  }
+  /** Die einzelnen Auflagen eines Albums. Oft hat jede ein eigenes Cover. */
+  async editions(id: string): Promise<{ id: string; title: string; note: string }[]> {
+    const g = await this.get(`release-group/${id}?inc=artist-credits+releases`)
+    return (g.releases ?? []).map((x: any) => ({ id: x.id, title: x.title, note: [x.date?.slice(0, 4), x.country, x.disambiguation].filter(Boolean).join(' · ') }))
+  }
+
   /** Verweise eines Künstlers auf Bilder und Wikidata */
   async links(id: string): Promise<{ image?: string; wikidata?: string }> {
     const { relations = [] } = await this.get(`artist/${id}?inc=url-rels`)

@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Session } from '../session.ts'
 import { SourceError, type Media, type Params, type Source } from '../source.ts'
 import { norm, openDb, transaction, type Row, type Value } from './db.ts'
+import { Chosen } from './chosen.ts'
 import { Folders } from './folders.ts'
 import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
@@ -32,17 +33,19 @@ export class Library implements Source {
   readonly folders: Folders
   readonly online?: Online
   readonly transfers: Transfers
-  private covers: Covers
+  readonly chosen: Chosen
+  readonly covers: Covers
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false }), albums?: { find: FindAlbum; wanted: () => boolean }) {
+  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false, fixCovers: false }), albums?: { find: FindAlbum; wanted: () => boolean }) {
     this.db = openDb(dataDir, musicDir)
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
     this.users = new Users(this.db)
     this.scanner = new Scanner(this.db, () => this.folders.list())
+    this.chosen = new Chosen(this.db, join(dataDir, 'bilder', 'gewaehlt'))
     if (sources) {
-      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options)
+      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id))
     }
     this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
     this.scanner.onDone = (changed) => {
@@ -50,7 +53,7 @@ export class Library implements Source {
       this.transfers.search()
       this.online?.afterScan(changed)
     }
-    this.covers = new Covers(this.db, join(dataDir, 'cover'), this.online)
+    this.covers = new Covers(this.db, join(dataDir, 'cover'), this.chosen, this.online)
   }
 
   /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
@@ -83,6 +86,20 @@ export class Library implements Source {
     })))
   }
 
+  /** Cover, die Sonocrate selbst berichtigt hat, neueste zuerst */
+  fixedCovers() {
+    return (this.db.prepare("SELECT a.id, a.name, a.artist FROM chosen_covers c JOIN albums a ON a.id = c.id WHERE c.how = 'auto' ORDER BY c.at DESC LIMIT 100").all() as Row[])
+      .map((a) => ({ id: a.id as string, title: a.name as string, artist: a.artist as string, coverArt: this.chosen.coverId(a.id) }))
+  }
+  /** Wonach für ein Bild zu suchen ist: Album oder Künstler samt bekannter MusicBrainz-ID */
+  coverSubject(id: string): { kind: 'album' | 'artist'; title: string; artist: string; mbid?: string } {
+    const album = this.db.prepare('SELECT name, artist, (SELECT mbAlbum FROM songs WHERE albumId = albums.id AND mbAlbum IS NOT NULL LIMIT 1) AS mbid FROM albums WHERE id = ?').get(id) as Row | undefined
+    if (album) return { kind: 'album', title: album.name, artist: album.artist, mbid: album.mbid ?? undefined }
+    const artist = this.db.prepare('SELECT name FROM artists WHERE id = ?').get(id) as Row | undefined
+    if (artist) return { kind: 'artist', title: artist.name, artist: artist.name }
+    throw missing('Eintrag')
+  }
+
   // --- Abfragen ---------------------------------------------------------------
 
   private songs(user: string, tail: string, ...args: Value[]) {
@@ -93,7 +110,7 @@ export class Library implements Source {
       WHERE s.missing = 0 ${tail}`).all(user, user, ...args) as Row[]).map((s) => ({
       id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: s.artist, artistId: s.artistId,
       track: s.track ?? undefined, discNumber: s.disc ?? undefined, year: s.year ?? undefined, genre: s.genre ?? undefined,
-      coverArt: s.albumId, duration: Math.round(s.duration), suffix: s.suffix, contentType: AUDIO[s.suffix], bitRate: s.bitRate ?? undefined,
+      coverArt: this.chosen.coverId(s.albumId), duration: Math.round(s.duration), suffix: s.suffix, contentType: AUDIO[s.suffix], bitRate: s.bitRate ?? undefined,
       created: iso(s.created), playCount: s.playCount ?? 0, starred: s.starred ? iso(s.starred) : undefined,
       replayGain: s.gain === null ? undefined : { trackGain: s.gain, trackPeak: s.peak ?? undefined },
     }))
@@ -103,7 +120,7 @@ export class Library implements Source {
       SELECT a.*, st.at AS starred FROM albums a
       LEFT JOIN stars st ON st.username = ? AND st.kind = 'album' AND st.itemId = a.id ${tail}`).all(user, ...args) as Row[]).map((a) => ({
       id: a.id, name: a.name, artist: a.artist, artistId: a.artistId, year: a.year ?? undefined, genre: a.genre ?? undefined,
-      coverArt: a.id, songCount: a.songCount, duration: Math.round(a.duration), created: iso(a.created),
+      coverArt: this.chosen.coverId(a.id), songCount: a.songCount, duration: Math.round(a.duration), created: iso(a.created),
       starred: a.starred ? iso(a.starred) : undefined,
     }))
   }
@@ -111,7 +128,7 @@ export class Library implements Source {
     return (this.db.prepare(`
       SELECT a.*, st.at AS starred FROM artists a
       LEFT JOIN stars st ON st.username = ? AND st.kind = 'artist' AND st.itemId = a.id ${tail}`).all(user, ...args) as Row[]).map((a) => ({
-      id: a.id, name: a.name, sort: a.sort as string, coverArt: a.id, albumCount: a.albumCount,
+      id: a.id, name: a.name, sort: a.sort as string, coverArt: this.chosen.coverId(a.id), albumCount: a.albumCount,
       starred: a.starred ? iso(a.starred) : undefined,
     }))
   }
@@ -166,7 +183,7 @@ export class Library implements Source {
       FROM playlists p LEFT JOIN playlist_songs ps ON ps.playlistId = p.id LEFT JOIN songs s ON s.id = ps.songId AND s.missing = 0
       WHERE (p.owner = ? OR p.public = 1) ${tail} GROUP BY p.id ORDER BY p.name COLLATE NOCASE`).all(user, ...args) as Row[]).map((p) => ({
       id: p.id, name: p.name, comment: p.comment, owner: p.owner, public: !!p.public, songCount: p.songCount,
-      duration: Math.round(p.duration), changed: iso(p.changed), coverArt: p.coverArt ?? undefined,
+      duration: Math.round(p.duration), changed: iso(p.changed), coverArt: p.coverArt ? this.chosen.coverId(p.coverArt) : undefined,
     }))
   }
   private playlist(user: string, id: string) {
