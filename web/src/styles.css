@@ -291,6 +291,9 @@ svg { display: block; flex: none; }
 .picker .chips { padding: 0; } .picker .chip { min-height: 40px; padding: 0 16px; }
 .names { list-style: none; padding: 0; margin: 0 -8px; } .names li { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 4px 8px; } .names .text { flex: 1; } .names .cover { width: 44px; } .names .pill { min-height: 40px; }
 .which { display: grid; gap: 8px; } .which .pill { min-height: 48px; justify-content: center; overflow-wrap: anywhere; }
+.cover-editor { width: min(440px, calc(100vw - 32px)); } .cover-editor canvas { width: min(100%, 280px); aspect-ratio: 1; justify-self: center; border-radius: 8px; box-shadow: 0 8px 24px #0008; } .cover-editor .chips { flex-wrap: wrap; } .cover-editor .picker-own { justify-content: center; } .cover-editor .set-row { padding: 0; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; } .swatches button { width: 40px; height: 40px; border-radius: 50%; } .swatches [aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 2px; }
+.cover-save { display: flex; justify-content: flex-end; gap: 8px; } .cover-save .pill { min-height: 44px; }
 .center { text-align: center; }
 .fixed-covers summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; } .fixed-covers ul { list-style: none; padding: 0; } .fixed-covers li { display: flex; align-items: center; gap: 8px; min-height: 60px; } .fixed-covers .cover { width: 44px; } .fixed-covers .text { flex: 1; } .fixed-covers .pill { min-height: 40px; }
 

@@ -255,7 +255,7 @@ export class Library implements Source {
       FROM playlists p LEFT JOIN playlist_songs ps ON ps.playlistId = p.id LEFT JOIN songs s ON s.id = ps.songId AND s.missing = 0
       WHERE (p.owner = ? OR p.public = 1) ${tail} GROUP BY p.id ORDER BY p.name COLLATE NOCASE`).all(user, ...args) as Row[]).map((p) => ({
       id: p.id, name: p.name, comment: p.comment, owner: p.owner, public: !!p.public, songCount: p.songCount,
-      duration: Math.round(p.duration), changed: iso(p.changed), coverArt: p.coverArt ? this.chosen.coverId(p.coverArt) : undefined,
+      duration: Math.round(p.duration), changed: iso(p.changed), coverArt: this.chosen.has(p.id) ? this.chosen.coverId(p.id) : p.coverArt ? this.chosen.coverId(p.coverArt) : undefined,
     }))
   }
   private playlist(user: string, id: string) {
@@ -267,6 +267,11 @@ export class Library implements Source {
     const list = this.playlist(user, id)
     if (list.owner.toLowerCase() !== user.toLowerCase()) throw new SourceError('Das ist nicht deine Playlist', 50)
     return list
+  }
+  /** Eigenes Bild einer Playlist. `null` nimmt es weg, dann gilt wieder das Cover des ersten Songs. */
+  async setPlaylistCover(user: string, id: string, image: Uint8Array | null) {
+    this.ownPlaylist(user, id)
+    await (image ? this.chosen.set(id, image, 'hand') : this.chosen.remove(id))
   }
   playlistSongIds = (id: string) =>
     (this.db.prepare('SELECT songId FROM playlist_songs WHERE playlistId = ? ORDER BY pos').all(id) as Row[]).map((r) => r.songId as string)
@@ -397,6 +402,7 @@ export class Library implements Source {
       }
       case 'deletePlaylist':
         this.db.prepare('DELETE FROM playlists WHERE id = ?').run(this.ownPlaylist(user, id).id)
+        if (this.chosen.has(id)) await this.chosen.remove(id)
         return {}
       default: throw new SourceError('Das kann die eigene Bibliothek noch nicht', 0)
     }

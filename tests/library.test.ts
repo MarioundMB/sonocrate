@@ -330,7 +330,7 @@ describe('Wiedergabe', () => {
     expect((await get(`/api/rest/stream?id=${song.id}`, {})).statusCode).toBe(401)
   })
   it('wandelt live in MP3 um, auch mitten im Song', async () => {
-    const song = await find('Ankunft')
+    const song = (await rest('search3?query=Ankunft', guest)).searchResult3.song[0]
     const probe = (data: Buffer) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', '-f', 'mp3', '-i', 'pipe:0'], { input: data }).toString()) || data.length / 16000
     const full = await get(`/api/rest/stream?id=${song.id}&format=mp3&maxBitRate=128`)
     const late = await get(`/api/rest/stream?id=${song.id}&format=mp3&maxBitRate=128&timeOffset=2`)
@@ -339,7 +339,7 @@ describe('Wiedergabe', () => {
     expect(probe(late.rawPayload)).toBeLessThan(2.4)
   })
   it('verkleinert Cover und liest Songtexte', async () => {
-    const song = await find('Ankunft')
+    const song = (await rest('search3?query=Ankunft', guest)).searchResult3.song[0]
     const [small, big] = await Promise.all([96, 640].map((s) => get(`/api/rest/getCoverArt?id=${song.coverArt}&size=${s}`)))
     expect(small!.headers['content-type']).toBe('image/jpeg')
     expect(small!.rawPayload.length).toBeLessThan(big!.rawPayload.length)
@@ -348,7 +348,7 @@ describe('Wiedergabe', () => {
     expect(lyrics).toMatchObject({ synced: true, line: [{ start: 1000 }, { start: 5000 }, { start: 9500 }] })
   })
   it('lässt Admins das Cover austauschen und nur sie', async () => {
-    const song = await find('Ankunft')
+    const song = (await rest('search3?query=Ankunft', guest)).searchResult3.song[0]
     const id = song.coverArt
     const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=lime:s=200x200', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1']).toString('base64')
     const put = (payload: object, headers = admin, to = id) => app.inject({ method: 'PUT', url: `/api/covers/${to}`, headers: headers as any, payload })
@@ -389,6 +389,33 @@ describe('Playlists', () => {
     expect((await post('/api/rest/deletePlaylist', { id: playlist.id }, guest)).statusCode).toBe(403)
     await post('/api/rest/updatePlaylist', { playlistId: playlist.id, songIndexToRemove: ['0', '2'], songIdToAdd: songs[0] }, admin)
     expect((await rest(`getPlaylist?id=${playlist.id}`)).playlist.entry.map((s: any) => s.id)).toEqual([songs[1], songs[3], songs[0]])
+  })
+})
+
+describe('Playlist-Bilder', () => {
+  it('darf nur der Besitzer setzen, und sie verschwinden mit der Playlist', async () => {
+    const song = (await rest('search3?query=Ankunft', guest)).searchResult3.song[0]
+    const { playlist } = (await post('/api/rest/createPlaylist', { name: 'Bunt', songId: [song.id] }, guest)).json()
+    const url = `/api/playlists/${playlist.id}/cover`
+    const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=lime:s=300x300', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1']).toString('base64')
+    const put = (payload: object, headers: any = guest, to = url) => app.inject({ method: 'PUT', url: to, headers, payload })
+    const art = async () => (await rest(`getPlaylist?id=${playlist.id}`, guest)).playlist.coverArt
+    expect(await art()).toBe(song.coverArt)
+    expect((await put({ image: png }, admin)).statusCode).toBeGreaterThanOrEqual(400)
+    expect((await put({ image: png }, {})).statusCode).toBe(401)
+    expect((await put({ image: Buffer.from('<svg/>').toString('base64') })).statusCode).toBe(400)
+    expect((await put({ image: png }, guest, '/api/playlists/..%2Fx/cover')).statusCode).toBeGreaterThanOrEqual(400)
+    expect(await art()).toBe(song.coverArt)
+    expect((await put({ image: png })).statusCode).toBe(200)
+    const own = await art()
+    expect(own).toMatch(new RegExp(`^${playlist.id}~`))
+    expect((await get(`/api/rest/getCoverArt?id=${encodeURIComponent(own)}&size=96`, guest)).headers['content-type']).toBe('image/jpeg')
+    expect((await rest('getPlaylists', guest)).playlists.playlist.find((p: any) => p.id === playlist.id).coverArt).toBe(own)
+    expect((await app.inject({ method: 'DELETE', url, headers: guest })).statusCode).toBe(200)
+    expect(await art()).toBe(song.coverArt)
+    await put({ image: png })
+    await post('/api/rest/deletePlaylist', { id: playlist.id }, guest)
+    expect(readdirSync(join(dataDir, 'bilder', 'gewaehlt')).filter((f) => f.startsWith('pl-'))).toEqual([])
   })
 })
 

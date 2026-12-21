@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, Empty, ErrorNote, Grid, Loading, PlayButton, Record, Shelf, StarButton } from '../components/bits'
 import { CoverButton } from '../components/CoverPicker'
 import { DownloadButton } from '../components/DownloadButton'
+import { PlaylistCoverButton } from '../components/PlaylistCover'
 import { StickyHead } from '../components/StickyHead'
 import { TrackList } from '../components/TrackList'
 import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
@@ -98,6 +99,7 @@ export function PlaylistPage() {
       </Hero>
       <Actions songs={songs} source={source}>
         <DownloadButton list={{ key: `playlist:${id}`, title: list.name, sub: 'Playlist', coverArt: list.coverArt, path: source, songs, data: list }} />
+        {own && me?.source === 'eigen' && <PlaylistCoverButton list={list} />}
         {own && <button className="icon-btn" aria-label="Playlist löschen" onClick={remove}><Trash2 size={24} /></button>}
       </Actions>
       {waiting && <Link className="waiting" to={`/uebertragen/${id}`}><b>{songCount(waiting.total - waiting.found)} {waiting.total - waiting.found === 1 ? 'fehlt' : 'fehlen'} noch</b><span>Ansehen</span></Link>}

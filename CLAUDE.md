@@ -30,6 +30,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/library/names.ts`: Künstler mit mehreren Namen. `resolve()` beim Gruppieren im Scanner, `shown()` für Anzeigen, `all()` für Suchen bei anderen Diensten. Album-IDs entstehen weiter aus dem Namen in der Datei, damit Favoriten und Cover das Zusammenlegen überleben
 - `server/library/inbox.ts`: räumt fertige Downloads in den Musikordner ein. Wartet, bis ein Ordner ruht, überspringt Vorhandenes und merkt sich jede Datei in `inbox_files`. Vorhandenes erkennt `twin()` am Inhalt, am Ton oder an den Angaben. Fehlt der Künstler, rät `guess.ts` aus Ordner- und Dateiname
 - `server/playlist-file.ts` liest exportierte Playlists, `server/library/transfers.ts` gleicht sie ab und setzt später angekommene Songs an ihren Platz. Sammelanfragen laufen nacheinander im Hintergrund
+- `web/src/lib/cover-art.ts`: zeichnet Playlist-Bilder auf dem Gerät, `PlaylistCover.tsx` ist der Editor dazu. Gespeichert wird über `chosen.ts` mit der Playlist-ID, das darf jeder Besitzer
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
@@ -51,6 +52,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - **Neue Subsonic-Aufrufe freigeben:** in `source.ts` unter `READ` oder `WRITE` eintragen und in `library.ts` umsetzen. Alles Schreibende läuft per POST, sonst kann ein fremder Link es auslösen.
 - **Rechte auf dem Server prüfen** (`requireUser`, `requireAdmin`). Einen Knopf auszublenden reicht nicht.
 - Von Lidarr-Anfragen kommt nur `kind` und die MusicBrainz-ID aus dem Browser. Alles Weitere holt der Server frisch bei Lidarr.
+- Lidarr übergeht `searchForNewAlbum`, wenn der Künstler neu ist. Deshalb stößt `lookForFinished()` die Suche für jedes Album ohne `lastSearchTime` einmal selbst an, höchstens 15 je Runde.
 - Eine Album-Anfrage darf nie die ganze Diskografie auslösen (`addOptions.monitor: 'none'`).
 - Neuer Endpunkt heißt: Mock ergänzen und Test schreiben.
 - Neue Pakete nur, wenn es ohne deutlich aufwendiger wäre.

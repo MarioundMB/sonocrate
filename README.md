@@ -57,6 +57,8 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Offline hören:** Alben, Playlists, Lieblingssongs und einzelne Songs lassen sich aufs Gerät laden. Ohne Verbindung läuft Sonocrate damit weiter. Im Browser geht das nur über HTTPS, in der Handy-App immer.
 
+**Playlist-Bilder:** Auf jeder eigenen Playlist gestaltest du ein Bild aus Mustern, Farben, Covern und Schrift oder lädst ein Foto hoch.
+
 **Künstler mit mehreren Namen:** Steht jemand unter altem und neuem Namen in der Bibliothek, legst du beide auf der Künstlerseite unter „Künstler bearbeiten“ zusammen. Songs, Alben, Suche und Playlist-Übertragung kennen danach alle Namen. Das geht jederzeit zurück, die Dateien bleiben unverändert.
 
 Bilder und Texte sind einstellbar unter „Server und Nutzer“, ganz aus mit `ONLINE=false`.

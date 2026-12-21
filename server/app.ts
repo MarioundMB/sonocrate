@@ -383,6 +383,22 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return { ok: true }
   })
 
+  /** Bild einer eigenen Playlist, als base64. Das darf jeder Nutzer, nur nicht das gemeinsame Demokonto. */
+  app.put<{ Params: { id: string }; Body: { image?: unknown } }>('/api/playlists/:id/cover', { bodyLimit: 20_000_000 }, async (req) => {
+    const user = await requireUser(req)
+    if (cfg.demo && !user.isAdmin) throw new HttpError(403, 'Das geht im Demokonto nicht')
+    const raw = typeof req.body?.image === 'string' ? Buffer.from(req.body.image, 'base64') : null
+    const jpeg = raw && imageType(raw) ? await toJpeg(raw, 1200) : null
+    if (!jpeg) throw new HttpError(400, 'Das ist kein lesbares Bild. Es geht JPG, PNG und WebP.')
+    await needLibrary().setPlaylistCover(user.username, req.params.id, jpeg)
+    return { ok: true }
+  })
+  app.delete<{ Params: { id: string } }>('/api/playlists/:id/cover', async (req) => {
+    const user = await requireUser(req)
+    await needLibrary().setPlaylistCover(user.username, req.params.id, null)
+    return { ok: true }
+  })
+
   // --- Künstler mit mehreren Namen --------------------------------------------
 
   const artistId = (id: unknown) => {
