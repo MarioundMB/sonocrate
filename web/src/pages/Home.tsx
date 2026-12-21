@@ -1,0 +1,63 @@
+import { Heart } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf } from '../components/bits'
+import { AccountMenu } from '../components/Navigation'
+import { nd, type Album, type Playlist, type Song } from '../lib/api'
+import { fetchAlbum, useAlbums, usePlaylists, useStarred } from '../lib/queries'
+
+const greeting = () => {
+  const h = new Date().getHours()
+  return h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend'
+}
+
+export function HomePage() {
+  const recent = useAlbums('recent')
+  const newest = useAlbums('newest')
+  const frequent = useAlbums('frequent')
+  const random = useAlbums('random')
+  const playlists = usePlaylists().data ?? []
+  const starred = useStarred().data?.song ?? []
+
+  if (newest.isPending) return <Loading />
+  if (newest.isError) return <ErrorNote error={newest.error} retry={() => newest.refetch()} />
+
+  const tiles = [
+    ...playlists.slice(0, 3).map((p) => ({
+      to: `/playlist/${p.id}`, title: p.name, cover: p.coverArt,
+      load: async () => (await nd<{ playlist: Playlist }>('getPlaylist', { id: p.id })).playlist.entry ?? [],
+    })),
+    ...(recent.data ?? []).map((a) => ({
+      to: `/album/${a.id}`, title: a.name, cover: a.coverArt, load: async () => (await fetchAlbum(a.id)).song ?? [],
+    })),
+  ].slice(0, 7)
+  const shelf = (title: string, albums?: Album[]) =>
+    !!albums?.length && <Shelf title={title}>{albums.map((a) => <AlbumCard key={a.id} album={a} />)}</Shelf>
+
+  return (
+    <div className="page home">
+      <header className="home-head"><h1>{greeting()}</h1><span className="mobile-only"><AccountMenu /></span></header>
+      {newest.data.length === 0
+        ? <Empty title="Noch keine Musik"><p>Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.</p></Empty>
+        : (
+          <div className="tiles">
+            <Tile to="/lieblingssongs" title="Lieblingssongs" load={() => starred} liked />
+            {tiles.map((t) => <Tile key={t.to} {...t} />)}
+          </div>
+        )}
+      {shelf('Zuletzt gehört', recent.data)}
+      {shelf('Neu in deiner Bibliothek', newest.data)}
+      {shelf('Das hörst du oft', frequent.data)}
+      {shelf('Mal wieder reinhören', random.data)}
+    </div>
+  )
+}
+
+function Tile({ to, title, cover, load, liked }: { to: string; title: string; cover?: string; liked?: boolean; load: () => Song[] | Promise<Song[]> }) {
+  return (
+    <div className="tile">
+      {liked ? <span className="cover liked"><Heart fill="currentColor" /></span> : <Cover id={cover} size={96} />}
+      <Link to={to}>{title}</Link>
+      <PlayButton source={to} load={load} size={18} />
+    </div>
+  )
+}

@@ -1,0 +1,96 @@
+import { ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Trash2, User } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ndWrite } from '../lib/api'
+import { player } from '../lib/player'
+import { queryClient, useMe, usePlaylists } from '../lib/queries'
+import { closeMenu, toast, toastError, useUi, type MenuState } from '../lib/ui'
+
+export function Menu() {
+  const menu = useUi((s) => s.menu)
+  return menu && <MenuBody key={`${menu.x}-${menu.y}-${menu.songs[0]?.id}`} menu={menu} />
+}
+
+function MenuBody({ menu }: { menu: MenuState }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState<string | null>(null)
+  const [pos, setPos] = useState({ left: menu.x, top: menu.y })
+  const navigate = useNavigate()
+  const { songs, playlist } = menu
+  const ids = songs.map((s) => s.id)
+  const single = songs.length === 1 ? songs[0] : undefined
+  const me = useMe().data
+  const own = (usePlaylists().data ?? []).filter((p) => p.owner === me?.username)
+
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect()
+    setPos({
+      left: Math.max(8, Math.min(menu.x > innerWidth - r.width ? menu.x - r.width : menu.x, innerWidth - r.width - 8)),
+      top: Math.max(8, Math.min(menu.y, innerHeight - r.height - 8)),
+    })
+  }, [menu, adding])
+  useEffect(() => {
+    ref.current?.querySelector('button')?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeMenu()
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [adding])
+
+  const run = (fn: () => unknown) => async () => {
+    closeMenu()
+    try { await fn() } catch (err) { toastError(err) }
+  }
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['playlists'] }), queryClient.invalidateQueries({ queryKey: ['playlist'] }),
+  ])
+  const addTo = (id: string, title: string) => run(async () => {
+    await ndWrite('updatePlaylist', { playlistId: id, songIdToAdd: ids })
+    await refresh()
+    toast(`Zu „${title}“ hinzugefügt`)
+  })
+  const create = run(async () => {
+    const title = name!.trim()
+    await ndWrite('createPlaylist', { name: title, songId: ids })
+    await refresh()
+    toast(`Playlist „${title}“ angelegt`)
+  })
+
+  return (
+    <div className="menu-layer" onClick={closeMenu} onContextMenu={(e) => { e.preventDefault(); closeMenu() }}>
+      <div ref={ref} className="menu" style={pos} onClick={(e) => e.stopPropagation()}>
+        {single && <p className="menu-title"><b>{single.title}</b>{single.artist}</p>}
+        {adding ? (
+          <>
+            <button onClick={() => setAdding(false)}><ArrowLeft size={18} />Zurück</button>
+            {name === null
+              ? <button onClick={() => setName('')}><Plus size={18} />Neue Playlist</button>
+              : (
+                <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) void create() }}>
+                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Playlist" aria-label="Name der Playlist" maxLength={100} />
+                  <button className="pill solid" disabled={!name.trim()}>Anlegen</button>
+                </form>
+              )}
+            <hr />
+            <div className="menu-scroll">{own.map((p) => <button key={p.id} onClick={addTo(p.id, p.name)}>{p.name}</button>)}</div>
+          </>
+        ) : (
+          <>
+            <button onClick={() => setAdding(true)}><ListPlus size={18} />Zu Playlist hinzufügen<ChevronRight size={16} className="end" /></button>
+            {playlist && (
+              <button onClick={run(async () => {
+                await ndWrite('updatePlaylist', { playlistId: playlist.id, songIndexToRemove: String(playlist.index) })
+                await refresh()
+              })}><Trash2 size={18} />Aus dieser Playlist entfernen</button>
+            )}
+            <button onClick={run(() => player.playNext(songs))}><ListStart size={18} />Als Nächstes spielen</button>
+            <button onClick={run(() => player.enqueue(songs))}><ListEnd size={18} />In die Warteschlange</button>
+            {single && <hr />}
+            {single?.artistId && <button onClick={run(() => navigate(`/artist/${single.artistId}`))}><User size={18} />Zum Künstler</button>}
+            {single && <button onClick={run(() => navigate(`/album/${single.albumId}`))}><Disc3 size={18} />Zum Album</button>}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

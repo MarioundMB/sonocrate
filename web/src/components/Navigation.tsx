@@ -1,0 +1,157 @@
+import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { api } from '../lib/api'
+import { player, usePlayer } from '../lib/player'
+import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
+import { endSession } from '../lib/session'
+import { Cover, Logo } from './bits'
+
+const usePending = () => {
+  const me = useMe().data
+  const items = useRequests(!!me?.lidarr && me.isAdmin).data?.items ?? []
+  return items.filter((r) => r.status === 'pending').length
+}
+
+export function SearchField({ autoFocus }: { autoFocus?: boolean }) {
+  const [params] = useSearchParams()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const inSearch = pathname === '/suche'
+  const query = inSearch ? (params.get('q') ?? '') : ''
+  const [text, setText] = useState(query)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => setText(query), [query])
+  const update = (v: string) => {
+    setText(v)
+    navigate(v ? `/suche?q=${encodeURIComponent(v)}` : '/suche', { replace: inSearch })
+  }
+  return (
+    <div className="search-field">
+      <Search size={22} aria-hidden="true" />
+      <input
+        ref={input} type="text" inputMode="search" enterKeyHint="search" value={text} autoFocus={autoFocus} aria-label="Suchen"
+        placeholder="Was möchtest du hören?" onFocus={() => !inSearch && navigate('/suche')} onChange={(e) => update(e.target.value)}
+      />
+      {text && <button className="icon-btn" aria-label="Suche leeren" onClick={() => { update(''); input.current?.focus() }}><X size={20} /></button>}
+    </div>
+  )
+}
+
+export function TopBar() {
+  const navigate = useNavigate()
+  const me = useMe().data
+  const pending = usePending()
+  return (
+    <header className="topbar">
+      <Link to="/" className="brand"><Logo /><span>Plattenkiste</span></Link>
+      <div className="topbar-mid">
+        <button className="icon-btn" aria-label="Zurück" onClick={() => navigate(-1)}><ChevronLeft /></button>
+        <button className="icon-btn" aria-label="Vor" onClick={() => navigate(1)}><ChevronRight /></button>
+        <NavLink to="/" end className="home-btn" aria-label="Start"><House size={24} /></NavLink>
+        <SearchField />
+      </div>
+      <div className="topbar-end">
+        {me?.lidarr && <NavLink to="/anfragen" className="pill"><Inbox size={16} />Anfragen{pending > 0 && <i className="badge">{pending}</i>}</NavLink>}
+        <AccountMenu />
+      </div>
+    </header>
+  )
+}
+
+export function AccountMenu() {
+  const me = useMe().data
+  const bitRate = usePlayer((s) => s.bitRate)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    addEventListener('pointerdown', close)
+    addEventListener('keydown', close)
+    return () => { removeEventListener('pointerdown', close); removeEventListener('keydown', close) }
+  }, [open])
+  if (!me) return null
+  return (
+    <div className="account" ref={ref}>
+      <button className="avatar" aria-label="Konto" aria-expanded={open} onClick={() => setOpen(!open)}>{me.username[0]?.toUpperCase()}</button>
+      {open && (
+        <div className="menu account-menu">
+          <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
+          <label>Tonqualität
+            <select value={bitRate} onChange={(e) => player.setBitRate(Number(e.target.value))}>
+              <option value={0}>Original</option><option value={320}>320 kbit/s</option>
+              <option value={192}>192 kbit/s</option><option value={128}>128 kbit/s (mobil)</option>
+            </select>
+          </label>
+          <hr />
+          <button onClick={async () => {
+            await api.post('/api/logout').catch(() => {})
+            endSession()
+          }}><LogOut size={18} />Abmelden</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type Filter = 'playlists' | 'alben' | 'künstler'
+const LABEL: Record<Filter, string> = { playlists: 'Playlists', alben: 'Alben', künstler: 'Künstler' }
+
+export function LibraryList() {
+  const [filter, setFilter] = useState<Filter>('playlists')
+  const playlists = usePlaylists().data ?? []
+  const albums = useAlbums('alphabeticalByName', 500).data ?? []
+  const artists = useArtists().data ?? []
+  const source = usePlayer((s) => s.source)
+  const rows = {
+    playlists: playlists.map((p) => ({ to: `/playlist/${p.id}`, title: p.name, sub: `Playlist · ${p.owner}`, cover: p.coverArt })),
+    alben: albums.map((a) => ({ to: `/album/${a.id}`, title: a.name, sub: `Album · ${a.artist}`, cover: a.coverArt })),
+    künstler: artists.map((a) => ({ to: `/artist/${a.id}`, title: a.name, sub: 'Künstler', cover: a.coverArt })),
+  }[filter]
+  return (
+    <>
+      <div className="chips">
+        {(Object.keys(LABEL) as Filter[]).map((f) => (
+          <button key={f} className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>{LABEL[f]}</button>
+        ))}
+      </div>
+      <nav className="lib-list" aria-label="Bibliothek">
+        {filter === 'playlists' && (
+          <NavLink to="/lieblingssongs" className="lib-row">
+            <span className="cover liked"><Heart fill="currentColor" /></span>
+            <span><b className={source === '/lieblingssongs' ? 'hot' : ''}>Lieblingssongs</b><small>Playlist</small></span>
+          </NavLink>
+        )}
+        {rows.map((r) => (
+          <NavLink key={r.to} to={r.to} className="lib-row">
+            <Cover id={r.cover} size={96} round={filter === 'künstler'} />
+            <span><b className={source === r.to ? 'hot' : ''}>{r.title}</b><small>{r.sub}</small></span>
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  )
+}
+
+export const Sidebar = () => (
+  <aside className="sidebar">
+    <h2><Library size={22} />Deine Bibliothek</h2>
+    <LibraryList />
+  </aside>
+)
+
+export function MobileNav() {
+  const me = useMe().data
+  const pending = usePending()
+  return (
+    <nav className="mobile-nav" aria-label="Hauptmenü">
+      <NavLink to="/" end><House />Start</NavLink>
+      <NavLink to="/suche"><Search />Suche</NavLink>
+      <NavLink to="/bibliothek"><Library />Bibliothek</NavLink>
+      {me?.lidarr && <NavLink to="/anfragen"><Inbox />Anfragen{pending > 0 && <i className="badge">{pending}</i>}</NavLink>}
+    </nav>
+  )
+}

@@ -1,0 +1,80 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { Kind, LookupItem } from './lidarr.ts'
+
+export type Decision = 'pending' | 'approved' | 'declined' | 'failed'
+
+export interface RequestRow {
+  id: number
+  kind: Kind
+  foreignId: string
+  title: string
+  artist: string
+  year: number | null
+  cover: string | null
+  username: string
+  decision: Decision
+  error: string | null
+  createdAt: number
+}
+
+export class Store {
+  private db: DatabaseSync
+
+  constructor(dataDir: string) {
+    mkdirSync(dataDir, { recursive: true })
+    this.db = new DatabaseSync(join(dataDir, 'plattenkiste.db'))
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        foreignId TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        year INTEGER,
+        cover TEXT,
+        username TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        error TEXT,
+        createdAt INTEGER NOT NULL
+      );
+    `)
+  }
+
+  list(): RequestRow[] {
+    return this.db.prepare('SELECT * FROM requests ORDER BY createdAt DESC, id DESC').all() as unknown as RequestRow[]
+  }
+  get(id: number): RequestRow | undefined {
+    return this.db.prepare('SELECT * FROM requests WHERE id = ?').get(id) as unknown as RequestRow | undefined
+  }
+  byForeignId(foreignId: string): RequestRow | undefined {
+    return this.db.prepare('SELECT * FROM requests WHERE foreignId = ?').get(foreignId) as unknown as RequestRow | undefined
+  }
+  countPending(username: string): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS n FROM requests WHERE username = ? AND decision = 'pending'")
+      .get(username) as { n: number }
+    return row.n
+  }
+  add(item: LookupItem, username: string): RequestRow {
+    const { lastInsertRowid } = this.db
+      .prepare(
+        `INSERT INTO requests (kind, foreignId, title, artist, year, cover, username, decision, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      )
+      .run(item.kind, item.foreignId, item.title, item.artist, item.year ?? null, item.cover ?? null, username, Date.now())
+    return this.get(Number(lastInsertRowid))!
+  }
+  decide(id: number, decision: Decision, error: string | null = null): RequestRow {
+    this.db.prepare('UPDATE requests SET decision = ?, error = ? WHERE id = ?').run(decision, error, id)
+    return this.get(id)!
+  }
+  remove(id: number): void {
+    this.db.prepare('DELETE FROM requests WHERE id = ?').run(id)
+  }
+  close(): void {
+    this.db.close()
+  }
+}

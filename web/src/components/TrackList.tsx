@@ -1,0 +1,72 @@
+import { Clock3, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { fmtTime, type Song } from '../lib/api'
+import { player, usePlayer } from '../lib/player'
+import { openMenu } from '../lib/ui'
+import { Cover, StarButton } from './bits'
+
+const touch = () => matchMedia('(hover: none)').matches
+
+/** Songtabelle. `source` ist der Pfad der Seite und markiert, woraus gerade gespielt wird. */
+export function TrackList({ songs, source, album, header = true, playlistId }: {
+  songs: Song[]; source: string; album?: boolean; header?: boolean; playlistId?: string
+}) {
+  const currentId = usePlayer((s) => s.queue[s.index]?.song.id)
+  const playing = usePlayer((s) => s.playing)
+  const discs = album && new Set(songs.map((s) => s.discNumber ?? 1)).size > 1
+
+  return (
+    <div className={`tracks ${album ? 'is-album' : ''}`} role="table">
+      {header && (
+        <div className="track head" role="row">
+          <span role="columnheader">#</span><span role="columnheader">Titel</span>
+          {!album && <span role="columnheader" className="col-album">Album</span>}
+          <span /><span role="columnheader" aria-label="Dauer"><Clock3 size={16} /></span><span />
+        </div>
+      )}
+      {songs.map((song, i) => {
+        const active = song.id === currentId
+        const start = () => (active ? player.toggle() : player.play(songs, i, source))
+        const newDisc = discs && song.discNumber !== songs[i - 1]?.discNumber
+        return (
+          <div key={`${song.id}-${i}`} role="rowgroup">
+            {newDisc && <p className="disc">CD {song.discNumber ?? 1}</p>}
+            <div
+              className={`track ${active ? 'active' : ''}`} role="row"
+              onDoubleClick={() => player.play(songs, i, source)} onClick={() => touch() && start()}
+              onContextMenu={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: i } : undefined)}
+            >
+              <span className="num" role="cell">
+                <span>{active && playing ? <span className="bars" aria-hidden="true"><i /><i /><i /></span> : album ? song.track : i + 1}</span>
+                <button
+                  aria-label={`${song.title} ${active && playing ? 'pausieren' : 'abspielen'}`}
+                  onClick={(e) => { e.stopPropagation(); start() }} onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  {active && playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                </button>
+              </span>
+              <span className="title" role="cell">
+                {!album && <Cover id={song.coverArt} size={96} />}
+                <span>
+                  <b>{song.title}</b>
+                  <ArtistLink song={song} />
+                </span>
+              </span>
+              {!album && <span className="col-album" role="cell"><Link to={`/album/${song.albumId}`}>{song.album}</Link></span>}
+              <span role="cell"><StarButton kind="song" id={song.id} starred={song.starred} /></span>
+              <span className="time" role="cell">{fmtTime(song.duration)}</span>
+              <button className="icon-btn" aria-label={`Mehr zu ${song.title}`} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: i } : undefined)}>
+                <MoreHorizontal size={20} />
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+export const ArtistLink = ({ song }: { song: Song }) =>
+  song.artistId
+    ? <Link className="artist" to={`/artist/${song.artistId}`} onClick={(e) => e.stopPropagation()}>{song.artist}</Link>
+    : <span className="artist">{song.artist}</span>

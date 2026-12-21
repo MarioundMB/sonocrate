@@ -1,0 +1,85 @@
+import { useEffect, useRef } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Menu } from './components/Menu'
+import { MobileNav, Sidebar, TopBar } from './components/Navigation'
+import { NowPlaying } from './components/NowPlaying'
+import { SidePanel } from './components/Panel'
+import { MiniPlayer, PlayerBar } from './components/PlayerBar'
+import { ErrorNote, Logo, Toasts } from './components/bits'
+import { session } from './lib/api'
+import { player } from './lib/player'
+import { useMe } from './lib/queries'
+import { endSession } from './lib/session'
+import { useUi } from './lib/ui'
+import { AlbumPage, GenrePage, LikedPage, PlaylistPage } from './pages/Collections'
+import { ArtistPage } from './pages/Artist'
+import { HomePage } from './pages/Home'
+import { LibraryPage } from './pages/Library'
+import { LoginPage } from './pages/Login'
+import { RequestsPage } from './pages/Requests'
+import { SearchPage } from './pages/Search'
+
+session.onExpired = endSession
+
+export function App() {
+  const me = useMe()
+  if (me.isPending) return <div className="splash"><Logo size={56} /></div>
+  return (
+    <>
+      {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} /></div>
+        : me.data ? <Shell lidarr={me.data.lidarr} /> : <LoginPage />}
+      <Toasts />
+    </>
+  )
+}
+
+function Shell({ lidarr }: { lidarr: boolean }) {
+  const { pathname } = useLocation()
+  const main = useRef<HTMLElement>(null)
+  const fullscreen = useUi((s) => s.fullscreen)
+
+  useEffect(() => {
+    main.current?.scrollTo(0, 0)
+    useUi.setState({ fullscreen: false, menu: null })
+  }, [pathname])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select, button, a, dialog')) return
+      if (e.code === 'Space') { e.preventDefault(); player.toggle() }
+      if (e.altKey && e.code === 'ArrowRight') { e.preventDefault(); player.next() }
+      if (e.altKey && e.code === 'ArrowLeft') { e.preventDefault(); player.prev() }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <div className="shell">
+      <TopBar />
+      <Sidebar />
+      <main ref={main} className="main">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/suche" element={<SearchPage />} />
+          <Route path="/bibliothek" element={<LibraryPage />} />
+          <Route path="/album/:id" element={<AlbumPage />} />
+          <Route path="/artist/:id" element={<ArtistPage />} />
+          <Route path="/playlist/:id" element={<PlaylistPage />} />
+          <Route path="/genre/:name" element={<GenrePage />} />
+          <Route path="/lieblingssongs" element={<LikedPage />} />
+          {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+      <SidePanel />
+      <PlayerBar />
+      <div className="bottom">
+        <MiniPlayer />
+        <MobileNav />
+      </div>
+      {fullscreen && <NowPlaying />}
+      <Menu />
+    </div>
+  )
+}

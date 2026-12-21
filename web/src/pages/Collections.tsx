@@ -1,0 +1,122 @@
+import { Heart, MoreHorizontal, Shuffle, Trash2 } from 'lucide-react'
+import type { CSSProperties, ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AlbumCard, Cover, Empty, ErrorNote, Grid, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
+import { TrackList } from '../components/TrackList'
+import { coverUrl, fmtTotal, ndWrite, songCount, type Song } from '../lib/api'
+import { useCoverColor } from '../lib/color'
+import { player } from '../lib/player'
+import { queryClient, useAlbum, useAlbums, useArtist, useMe, usePlaylist, useStarred } from '../lib/queries'
+import { openMenu, toast, toastError, useUi } from '../lib/ui'
+
+const total = (songs: Song[]) => songs.reduce((n, s) => n + s.duration, 0)
+
+function Hero({ kind, title, art, color, children }: { kind: string; title: string; art: ReactNode; color: string; children: ReactNode }) {
+  const size = title.length > 34 ? 'long' : title.length > 18 ? 'mid' : ''
+  return (
+    <header className="hero" style={{ '--tint': color } as CSSProperties}>
+      {art}
+      <div><span className="kind">{kind}</span><h1 className={size}>{title}</h1><p>{children}</p></div>
+    </header>
+  )
+}
+
+function Actions({ songs, source, children }: { songs: Song[]; source: string; children?: ReactNode }) {
+  return (
+    <div className="actions">
+      <PlayButton source={source} load={() => songs} className="lg" size={26} />
+      <button className="icon-btn" aria-label="Zufällig abspielen" onClick={() => player.playShuffled(songs, source)}><Shuffle size={26} /></button>
+      {children}
+      <button className="icon-btn" aria-label="Mehr" onClick={(e) => openMenu(e, songs)}><MoreHorizontal size={26} /></button>
+    </div>
+  )
+}
+
+export function AlbumPage() {
+  const { id = '' } = useParams()
+  const { data: album, isPending, error, refetch } = useAlbum(id)
+  const more = (useArtist(album?.artistId ?? '').data?.album ?? []).filter((a) => a.id !== id)
+  const color = useCoverColor(coverUrl(album?.coverArt, 96))
+  if (error) return <ErrorNote error={error} retry={() => refetch()} />
+  if (isPending) return <Loading />
+  const songs = album.song ?? []
+  const source = `/album/${id}`
+  return (
+    <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
+      <Hero kind="Album" title={album.name} color={color} art={<Cover id={album.coverArt} size={640} />}>
+        {album.artistId ? <Link to={`/artist/${album.artistId}`}>{album.artist}</Link> : <b>{album.artist}</b>}
+        {album.year ? ` · ${album.year}` : ''} · {songCount(songs.length)}, {fmtTotal(total(songs))}
+      </Hero>
+      <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} /></Actions>
+      <TrackList songs={songs} source={source} album />
+      {more.length > 0 && <Shelf title={`Mehr von ${album.artist}`}>{more.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}
+    </div>
+  )
+}
+
+export function PlaylistPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const me = useMe().data
+  const { data: list, isPending, error, refetch } = usePlaylist(id)
+  const color = useCoverColor(coverUrl(list?.coverArt, 96))
+  if (error) return <ErrorNote error={error} retry={() => refetch()} />
+  if (isPending) return <Loading />
+  const songs = list.entry ?? []
+  const source = `/playlist/${id}`
+  const own = list.owner === me?.username
+  const remove = async () => {
+    if (!confirm(`Playlist „${list.name}“ wirklich löschen?`)) return
+    try {
+      await ndWrite('deletePlaylist', { id })
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      toast('Playlist gelöscht')
+      navigate('/', { replace: true })
+    } catch (err) { toastError(err) }
+  }
+  return (
+    <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
+      <Hero kind="Playlist" title={list.name} color={color} art={<Cover id={list.coverArt} size={640} />}>
+        {list.comment && <span className="comment">{list.comment}</span>}
+        <b>{list.owner}</b> · {songCount(songs.length)}, {fmtTotal(total(songs))}
+      </Hero>
+      <Actions songs={songs} source={source}>
+        {own && <button className="icon-btn" aria-label="Playlist löschen" onClick={remove}><Trash2 size={24} /></button>}
+      </Actions>
+      {songs.length
+        ? <TrackList songs={songs} source={source} playlistId={own ? id : undefined} />
+        : <Empty title="Hier ist noch Platz"><p>Such einen Song und füge ihn über das Menü mit den drei Punkten hinzu.</p></Empty>}
+    </div>
+  )
+}
+
+export function LikedPage() {
+  const { data, isPending, error, refetch } = useStarred()
+  const stars = useUi((s) => s.stars)
+  const me = useMe().data
+  if (error) return <ErrorNote error={error} retry={() => refetch()} />
+  if (isPending) return <Loading />
+  const songs = data.song.filter((s) => stars[s.id] !== false)
+  const color = 'rgb(134 72 20)'
+  return (
+    <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
+      <Hero kind="Playlist" title="Lieblingssongs" color={color} art={<span className="cover liked"><Heart fill="currentColor" /></span>}>
+        <b>{me?.username}</b> · {songCount(songs.length)}
+      </Hero>
+      {songs.length
+        ? <><Actions songs={songs} source="/lieblingssongs" /><TrackList songs={songs} source="/lieblingssongs" /></>
+        : <Empty title="Noch keine Lieblingssongs"><p>Tippe bei einem Song auf das Herz, dann landet er hier.</p></Empty>}
+    </div>
+  )
+}
+
+export function GenrePage() {
+  const { name = '' } = useParams()
+  const { data, isPending, error, refetch } = useAlbums('byGenre', 200, { genre: name })
+  return (
+    <div className="page">
+      <h1 className="page-title">{name}</h1>
+      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading /> : <Grid>{data.map((a) => <AlbumCard key={a.id} album={a} />)}</Grid>}
+    </div>
+  )
+}

@@ -1,0 +1,190 @@
+import type { Config } from './config.ts'
+
+export type Kind = 'album' | 'artist'
+
+export interface LookupItem {
+  kind: Kind
+  foreignId: string
+  title: string
+  artist: string
+  year?: number
+  albumType?: string
+  cover?: string
+  inLidarr: boolean
+}
+
+export type LidarrState = 'missing' | 'searching' | 'downloading' | 'partial' | 'available'
+
+export class LidarrError extends Error {}
+
+const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+export const isMbid = (s: unknown): s is string => typeof s === 'string' && MBID.test(s)
+
+const cover = (r: any): string | undefined => {
+  const images: any[] = r.images ?? []
+  const pick = images.find((i) => ['cover', 'poster'].includes(i.coverType)) ?? images[0]
+  const url = r.remoteCover ?? r.remotePoster ?? pick?.remoteUrl ?? pick?.url
+  return typeof url === 'string' && url.startsWith('https://') ? url : undefined
+}
+
+const albumItem = (a: any): LookupItem => ({
+  kind: 'album',
+  foreignId: a.foreignAlbumId,
+  title: a.title,
+  artist: a.artist?.artistName ?? '',
+  year: a.releaseDate ? new Date(a.releaseDate).getFullYear() : undefined,
+  albumType: a.albumType,
+  cover: cover(a),
+  inLidarr: !!a.id && !!a.monitored,
+})
+
+const artistItem = (a: any): LookupItem => ({
+  kind: 'artist',
+  foreignId: a.foreignArtistId,
+  title: a.artistName,
+  artist: a.artistName,
+  cover: cover(a),
+  inLidarr: !!a.id && !!a.monitored,
+})
+
+export class Lidarr {
+  constructor(private cfg: NonNullable<Config['lidarr']>) {}
+
+  private async req<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+    let res: Response
+    try {
+      res = await fetch(`${this.cfg.url}/api/v1${path}`, {
+        method,
+        headers: { 'X-Api-Key': this.cfg.apiKey, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        // Die Metadatensuche von Lidarr kann sehr langsam sein.
+        signal: AbortSignal.timeout(60_000),
+      })
+    } catch {
+      throw new LidarrError('Lidarr ist nicht erreichbar')
+    }
+    const text = await res.text()
+    if (res.status === 401) throw new LidarrError('Lidarr lehnt den API-Key ab')
+    if (!res.ok) {
+      let detail = ''
+      try {
+        const j = JSON.parse(text)
+        detail = Array.isArray(j) ? j.map((e) => e.errorMessage).join(', ') : (j.message ?? '')
+      } catch { /* keine JSON-Antwort */ }
+      throw new LidarrError(`Lidarr meldet HTTP ${res.status}${detail ? `: ${detail}` : ''}`)
+    }
+    try {
+      return (text ? JSON.parse(text) : null) as T
+    } catch {
+      throw new LidarrError('Unerwartete Antwort von Lidarr. Stimmt LIDARR_URL?')
+    }
+  }
+
+  async search(term: string): Promise<LookupItem[]> {
+    const q = encodeURIComponent(term)
+    const [artists, albums] = await Promise.all([
+      this.req<any[]>('GET', `/artist/lookup?term=${q}`),
+      this.req<any[]>('GET', `/album/lookup?term=${q}`),
+    ])
+    return [...artists.slice(0, 6).map(artistItem), ...albums.slice(0, 18).map(albumItem)]
+  }
+
+  /** Holt den Eintrag frisch von Lidarr. Vom Browser kommt nur die MusicBrainz-ID. */
+  private async lookup(kind: Kind, foreignId: string): Promise<any> {
+    const list = await this.req<any[]>('GET', `/${kind}/lookup?term=${encodeURIComponent(`lidarr:${foreignId}`)}`)
+    const key = kind === 'album' ? 'foreignAlbumId' : 'foreignArtistId'
+    const hit = list.find((x) => x[key] === foreignId)
+    if (!hit) throw new LidarrError('Lidarr findet diesen Eintrag nicht mehr')
+    return hit
+  }
+
+  async describe(kind: Kind, foreignId: string): Promise<LookupItem> {
+    const raw = await this.lookup(kind, foreignId)
+    return kind === 'album' ? albumItem(raw) : artistItem(raw)
+  }
+
+  private async defaults() {
+    const [roots, quality, metadata] = await Promise.all([
+      this.cfg.rootFolder ? null : this.req<any[]>('GET', '/rootfolder'),
+      this.cfg.qualityProfileId ? null : this.req<any[]>('GET', '/qualityprofile'),
+      this.cfg.metadataProfileId ? null : this.req<any[]>('GET', '/metadataprofile'),
+    ])
+    const rootFolderPath = this.cfg.rootFolder ?? roots?.[0]?.path
+    const qualityProfileId = this.cfg.qualityProfileId ?? quality?.[0]?.id
+    const metadataProfileId = this.cfg.metadataProfileId ?? metadata?.[0]?.id
+    if (!rootFolderPath || !qualityProfileId || !metadataProfileId)
+      throw new LidarrError('In Lidarr fehlt ein Root Folder oder ein Profil')
+    return { rootFolderPath, qualityProfileId, metadataProfileId }
+  }
+
+  async add(kind: Kind, foreignId: string): Promise<void> {
+    return kind === 'album' ? this.addAlbum(foreignId) : this.addArtist(foreignId)
+  }
+
+  private async monitorArtist(artist: any): Promise<void> {
+    if (!artist.monitored) await this.req('PUT', `/artist/${artist.id}`, { ...artist, monitored: true })
+  }
+
+  private async addAlbum(foreignId: string): Promise<void> {
+    const [existing] = await this.req<any[]>('GET', `/album?foreignAlbumId=${foreignId}`)
+    if (existing) {
+      await this.monitorArtist(await this.req('GET', `/artist/${existing.artistId}`))
+      await this.req('PUT', '/album/monitor', { albumIds: [existing.id], monitored: true })
+      await this.req('POST', '/command', { name: 'AlbumSearch', albumIds: [existing.id] })
+      return
+    }
+    const album = await this.lookup('album', foreignId)
+    await this.req('POST', '/album', {
+      ...album,
+      monitored: true,
+      addOptions: { searchForNewAlbum: true },
+      artist: {
+        ...album.artist,
+        ...(await this.defaults()),
+        monitored: true,
+        monitorNewItems: 'none',
+        // Nur das angefragte Album überwachen, nicht die ganze Diskografie.
+        addOptions: { monitor: 'none', albumsToMonitor: [foreignId], monitored: true, searchForMissingAlbums: false },
+      },
+    })
+  }
+
+  private async addArtist(foreignId: string): Promise<void> {
+    const [existing] = await this.req<any[]>('GET', `/artist?mbId=${foreignId}`)
+    if (existing) {
+      await this.monitorArtist(existing)
+      const albums = await this.req<any[]>('GET', `/album?artistId=${existing.id}`)
+      await this.req('PUT', '/album/monitor', { albumIds: albums.map((a) => a.id), monitored: true })
+      await this.req('POST', '/command', { name: 'ArtistSearch', artistId: existing.id })
+      return
+    }
+    await this.req('POST', '/artist', {
+      ...(await this.lookup('artist', foreignId)),
+      ...(await this.defaults()),
+      monitored: true,
+      monitorNewItems: 'all',
+      addOptions: { monitor: 'all', searchForMissingAlbums: true },
+    })
+  }
+
+  /** Aktueller Stand für mehrere Anfragen mit möglichst wenigen Aufrufen. */
+  async states(items: { kind: Kind; foreignId: string }[]): Promise<Map<string, LidarrState>> {
+    const queue = await this.req<{ records: any[] }>('GET', '/queue?page=1&pageSize=500')
+    const result = new Map<string, LidarrState>()
+    await Promise.all(
+      items.map(async ({ kind, foreignId }) => {
+        const path = kind === 'album' ? `/album?foreignAlbumId=${foreignId}` : `/artist?mbId=${foreignId}`
+        const [hit] = await this.req<any[]>('GET', path)
+        if (!hit) return void result.set(foreignId, 'missing')
+        const queued = queue.records.some((r) => (kind === 'album' ? r.albumId : r.artistId) === hit.id)
+        const percent = hit.statistics?.percentOfTracks ?? 0
+        const files = hit.statistics?.trackFileCount ?? 0
+        result.set(
+          foreignId,
+          queued ? 'downloading' : files > 0 && percent >= 100 ? 'available' : files > 0 ? 'partial' : 'searching',
+        )
+      }),
+    )
+    return result
+  }
+}

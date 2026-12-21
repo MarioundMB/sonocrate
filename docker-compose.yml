@@ -1,0 +1,18 @@
+services:
+  plattenkiste:
+    build: .
+    image: plattenkiste
+    container_name: plattenkiste
+    restart: unless-stopped
+    ports:
+      - "4600:4600"
+    env_file: .env
+    environment:
+      # Im Container fest. Werte aus .env gelten hierfür nicht.
+      PORT: "4600"
+      DATA_DIR: /data
+    volumes:
+      - plattenkiste-data:/data
+
+volumes:
+  plattenkiste-data:

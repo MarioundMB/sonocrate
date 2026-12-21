@@ -1,0 +1,87 @@
+export interface Song {
+  id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
+  track?: number; discNumber?: number; duration: number; coverArt?: string; starred?: string
+  suffix?: string; bitRate?: number
+}
+export interface Album {
+  id: string; name: string; artist: string; artistId?: string; year?: number; coverArt?: string
+  songCount: number; duration: number; starred?: string; song?: Song[]
+}
+export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[] }
+export interface Playlist {
+  id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
+  coverArt?: string; entry?: Song[]
+}
+export interface Me { username: string; isAdmin: boolean; lidarr: boolean }
+export interface LookupItem {
+  kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year?: number
+  albumType?: string; cover?: string; inLidarr: boolean; requested: string | null
+}
+export type RequestStatus =
+  | 'pending' | 'declined' | 'failed' | 'missing' | 'searching' | 'downloading' | 'partial' | 'available'
+export interface MusicRequest {
+  id: number; kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year: number | null
+  cover: string | null; username: string; decision: string; status: RequestStatus; error: string | null; createdAt: number
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+}
+
+/** Wird gerufen, wenn der Server die Sitzung nicht mehr kennt. */
+export const session = { onExpired: () => {} }
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'Keine Verbindung zum Server')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (res.status === 401 && url !== '/api/login') session.onExpired()
+    throw new ApiError(res.status, data?.error ?? `Fehler ${res.status}`)
+  }
+  return data as T
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body),
+  del: <T>(url: string) => request<T>('DELETE', url),
+}
+
+type Query = Record<string, string | number | undefined>
+const qs = (q: Query) =>
+  new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()
+
+/** Lesender Subsonic-Aufruf über den eigenen Server. */
+export const nd = <T>(method: string, params: Query = {}) => api.get<T>(`/api/rest/${method}?${qs(params)}`)
+/** Schreibender Subsonic-Aufruf. */
+export const ndWrite = <T = unknown>(method: string, params: Record<string, string | string[]>) =>
+  api.post<T>(`/api/rest/${method}`, params)
+
+export const coverUrl = (id: string | undefined, size: 96 | 320 | 640) =>
+  id ? `/api/rest/getCoverArt?${qs({ id, size })}` : undefined
+export const streamUrl = (id: string, bitRate: number, timeOffset = 0) =>
+  `/api/rest/stream?${qs(
+    bitRate ? { id, format: 'mp3', maxBitRate: bitRate, timeOffset: timeOffset || undefined } : { id, format: 'raw' },
+  )}`
+
+export const fmtTime = (s: number) => {
+  const t = Math.max(0, Math.floor(s || 0))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor(t / 60) % 60
+  const sec = String(t % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+export const fmtTotal = (s: number) => {
+  const min = Math.round(s / 60)
+  return min >= 60 ? `${Math.floor(min / 60)} Std. ${min % 60} Min.` : `${min} Min.`
+}
+export const songCount = (n: number) => `${n} ${n === 1 ? 'Song' : 'Songs'}`
