@@ -28,6 +28,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
 - `web/src/lib/server.ts`: `isApp`, gespeicherte Server, Token und Adressen der Handy-App. `native.ts`: Brücke zu Android, wird nur in der App geladen
+- `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab. Port, `/music`, `/data` und `MUSIC_DIR` stehen auch in Hearths App Store, Änderungen dort nachziehen
 - `android/`: Capacitor-Projekt. `PlaybackService.java` hält die Wiedergabe im Hintergrund am Leben, den Ton macht die Oberfläche
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests

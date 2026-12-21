@@ -14,6 +14,12 @@ Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).
 
 ## Auf dem Server starten
 
+**Mit Hearth:** App Store öffnen, bei Sonocrate auf Install, Musikordner angeben. Fertig.
+
+**Als fertiges Image:** `ghcr.io/marioundmb/sonocrate:latest` für PC und ARM. Musik nach `/music`, Daten nach `/data` (der Ordner muss der Nutzer-ID 1000 gehören), Port 4600, dazu `MUSIC_DIR=/music`. Mitgelieferte Software anderer: [Übersicht](docs/DRITTSOFTWARE.md).
+
+**Selbst bauen:**
+
 ```bash
 git clone https://github.com/MarioundMB/Sonocrate.git
 cd Sonocrate
