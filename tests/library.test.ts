@@ -37,7 +37,7 @@ const tag = (file: string, meta: Record<string, string>) =>
 beforeAll(async () => {
   makeMusic(root, 4)
   mkdirSync(join(root, 'Sampler'))
-  tag(join(root, 'Sampler', '01.mp3'), { title: 'Eins', artist: 'Sigur Rós feat. Björk', album: 'Mixtape', track: '1' })
+  tag(join(root, 'Sampler', '01.mp3'), { copyright: 'CC BY 4.0, Beispiel', title: 'Eins', artist: 'Sigur Rós feat. Björk', album: 'Mixtape', track: '1' })
   tag(join(root, 'Sampler', '02.mp3'), { title: 'Zwei', artist: 'DJ Umlaut', album: 'Mixtape', track: '2' })
   tag(join(root, '07 - Ohne Tags.mp3'), {})
   writeFileSync(join(root, 'kaputt.flac'), 'das ist keine Musik')
@@ -101,6 +101,7 @@ describe('Scanner', () => {
     expect(r.artist[0].name).toBe('Sigur Rós')
     const { artist } = await rest(`getArtist?id=${r.artist[0].id}`)
     expect(artist.album[0]).toMatchObject({ name: 'Mixtape', artist: 'Verschiedene Künstler', songCount: 2 })
+    expect((await rest(`getAlbum?id=${artist.album[0].id}`)).album.copyright).toEqual(['CC BY 4.0, Beispiel'])
     const listed = (await rest('getArtists')).artists.index.flatMap((i: any) => i.artist.map((a: any) => a.name))
     expect(listed).toContain('Verschiedene Künstler')
     expect(listed).not.toContain('Sigur Rós')
@@ -207,6 +208,24 @@ describe('Übernahme aus Navidrome', () => {
     const own = lists.find((l: any) => l.name === 'Feierabend')
     expect((await rest(`getPlaylist?id=${own.id}`, guest)).playlist.entry.map((s: any) => s.title)).toEqual(['Blaue Stunde', 'Low Water', 'Halb so wild', 'Regen auf Glas'])
     expect((await post('/api/import', { username: 'demo', password: 'demo' }, guest)).json()).toMatchObject({ playlists: 0, skipped: 2, stars: 0 })
+  })
+})
+
+describe('Demo-Server', () => {
+  it('hat ein geschütztes Gastkonto und keine Anfragen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pk-demo-'))
+    const demo = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
+    const info = (await demo.inject('/api/info')).json()
+    expect(info).toMatchObject({ setup: true, demo: { username: 'demo' } })
+    const boss = cookieOf(await demo.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
+    const visitor = await demo.inject({ method: 'POST', url: '/api/login', payload: info.demo })
+    expect(visitor.json()).toMatchObject({ isAdmin: false, lidarr: false, demo: true, canImport: false })
+    const h = cookieOf(visitor)
+    expect((await demo.inject({ method: 'POST', url: '/api/password', headers: h, payload: { old: info.demo.password, password: 'neues-passwort' } })).statusCode).toBe(403)
+    expect((await demo.inject({ url: '/api/lidarr/search?term=test', headers: h })).statusCode).toBe(404)
+    expect((await demo.inject({ method: 'PUT', url: '/api/lidarr/config', headers: boss, payload: { url: 'http://x', apiKey: 'y' } })).statusCode).toBe(403)
+    await demo.close()
+    rmSync(dir, { recursive: true })
   })
 })
 

@@ -41,11 +41,11 @@ const DEFAULTS: Settings = {
   crossfade: 0, autoplay: true, normalize: false, loudness: 'normal', mono: false,
   eq: false, eqBands: [0, 0, 0, 0, 0, 0], privat: false, motion: 'voll',
 }
-const STORAGE = 'plattenkiste.settings'
+const STORAGE = 'sonocrate.settings'
 
 function restore(): Settings {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? '{}')
+    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? localStorage.getItem('plattenkiste.settings') ?? '{}')
     const bands = Array.isArray(raw.eqBands) && raw.eqBands.length === EQ_BANDS.length ? raw.eqBands : DEFAULTS.eqBands
     return { ...DEFAULTS, ...raw, eqBands: bands }
   } catch {

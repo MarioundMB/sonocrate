@@ -13,6 +13,8 @@ export interface Config {
     metadataProfileId?: number
   }
   autoApprove: boolean
+  /** Öffentlicher Vorführ-Server: ein Gastkonto für alle, keine Anfragen, regelmäßig zurückgesetzt. */
+  demo: null | { username: string; password: string }
   maxOpenRequests: number
   port: number
   dataDir: string
@@ -40,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : null,
     autoApprove: env.AUTO_APPROVE === 'true',
+    demo: env.DEMO === 'true' ? { username: env.DEMO_USER?.trim() || 'demo', password: env.DEMO_PASSWORD?.trim() || 'sonocrate-demo' } : null,
     maxOpenRequests: num(env.MAX_OPEN_REQUESTS) ?? 10,
     port: num(env.PORT) ?? 4600,
     dataDir: env.DATA_DIR || './data',

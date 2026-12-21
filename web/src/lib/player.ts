@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { coverUrl, nd, ndWrite, streamUrl, type Song } from './api'
+import { activeServer, isApp } from './server'
 import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio'
 import { settings } from './settings'
 import { toast, toastError } from './ui'
@@ -28,13 +29,14 @@ interface PlayerState {
   sleep: number | 'song' | null
 }
 
-const STORAGE = 'plattenkiste.player'
+// Songs gelten nur für ihren Server, deshalb merkt sich die App die Warteschlange je Server.
+const STORAGE = `sonocrate.player${isApp ? `:${activeServer()?.url}` : ''}`
 let nextKey = 1
 const wrap = (songs: Song[]): QueueItem[] => songs.map((song) => ({ key: nextKey++, song }))
 
 function restore(): Partial<PlayerState> {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? '{}')
+    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? localStorage.getItem('plattenkiste.player') ?? '{}')
     return { ...raw, queue: wrap(raw.queue ?? []) }
   } catch {
     return {}

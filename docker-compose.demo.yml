@@ -1,0 +1,29 @@
+# Öffentlicher Demo-Server: eigener Musikordner, eigene Daten, kein Lidarr, keine Anfragen.
+#   DEMO_MUSIC_PATH=/pfad/zur/demo-musik docker compose -f docker-compose.demo.yml up -d --build
+# Danach einmal öffnen und das Admin-Konto anlegen, erst dann freigeben.
+name: sonocrate-demo
+services:
+  sonocrate-demo:
+    build: .
+    image: sonocrate
+    container_name: sonocrate-demo
+    restart: unless-stopped
+    ports:
+      - "4601:4600"
+    environment:
+      DEMO: "true"
+      DEMO_USER: demo
+      # Steht öffentlich auf der Anmeldeseite. Nirgends sonst verwenden.
+      DEMO_PASSWORD: sonocrate-demo
+      MUSIC_DIR: /music
+      DATA_DIR: /data
+      # Der Demo-Server gehört hinter HTTPS (Reverse Proxy oder Cloudflare).
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+    volumes:
+      - ${DEMO_MUSIC_PATH:?DEMO_MUSIC_PATH fehlt}:/music:ro
+      - data:/data
+
+volumes:
+  data:
+    name: sonocrate-demo-data

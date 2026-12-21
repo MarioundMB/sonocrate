@@ -1,0 +1,16 @@
+{
+  "appId": "io.github.marioundmb.sonocrate",
+  "appName": "Sonocrate",
+  "webDir": "dist/app",
+  "backgroundColor": "#000000",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
+  }
+}

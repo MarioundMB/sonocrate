@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isApp } from './server'
 
 const cache = new Map<string, string>()
 
@@ -15,6 +16,7 @@ export function useCoverColor(url?: string): string {
       cache.set(url, c)
       if (live) setColor(c)
     }
+    if (isApp) img.crossOrigin = 'anonymous'
     img.src = url
     return () => { live = false }
   }, [url])

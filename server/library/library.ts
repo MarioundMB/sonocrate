@@ -175,6 +175,14 @@ export class Library implements Source {
     return id
   }
 
+  /** Räumt alles weg, was Besucher eines Demo-Servers hinterlassen haben. */
+  clearUserData(user: string) {
+    transaction(this.db, () => {
+      for (const [table, column] of [['playlists', 'owner'], ['stars', 'username'], ['plays', 'username']])
+        this.db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(user)
+    })
+  }
+
   // --- Verteiler ----------------------------------------------------------------
 
   async call(method: string, session: Session, p: Params): Promise<object> {
@@ -185,7 +193,8 @@ export class Library implements Source {
       case 'getAlbum': {
         const album = this.albums(user, 'WHERE a.id = ?', id)[0]
         if (!album) throw missing('Album')
-        return { album: { ...album, song: this.songs(user, 'AND s.albumId = ? ORDER BY coalesce(s.disc, 1), s.track IS NULL, s.track, s.path', id) } }
+        const rights = this.db.prepare('SELECT DISTINCT copyright FROM songs WHERE albumId = ? AND missing = 0 AND copyright IS NOT NULL LIMIT 5').all(id) as Row[]
+        return { album: { ...album, copyright: rights.map((r) => r.copyright), song: this.songs(user, 'AND s.albumId = ? ORDER BY coalesce(s.disc, 1), s.track IS NULL, s.track, s.path', id) } }
       }
       case 'getArtists': {
         const index = new Map<string, object[]>()

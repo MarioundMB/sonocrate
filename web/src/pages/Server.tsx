@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { KeyRound, RefreshCw, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { ErrorNote, Loading } from '../components/bits'
+import { LidarrCard } from '../components/LidarrCard'
 import { Toggle } from '../components/Sound'
 import { api, type LibraryStatus, type UserRow } from '../lib/api'
 import { queryClient, useLibraryStatus, useMe, useUsers } from '../lib/queries'
@@ -12,12 +13,14 @@ const size = (b: number) => (b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e
 const length = (s: number) => (s >= 172_800 ? `${nr(Math.round(s / 86_400))} Tage` : s >= 7200 ? `${nr(Math.round(s / 3600))} Std.` : `${Math.round(s / 60)} Min.`)
 
 export function ServerPage() {
-  const { data, isPending, error, refetch } = useLibraryStatus(true)
+  const own = useMe().data?.source === 'eigen'
+  const { data, isPending, error, refetch } = useLibraryStatus(own)
   return (
     <div className="page settings">
       <h1 className="page-title">Server</h1>
-      {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <LibraryCard status={data} />}
-      <UsersCard />
+      {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <LibraryCard status={data} />}
+      <LidarrCard />
+      {own && <UsersCard />}
     </div>
   )
 }
@@ -74,7 +77,7 @@ function UsersCard() {
           const self = u.username === me?.username
           return (
             <div className="set-row user-row" key={u.username}>
-              <span><b>{u.username}{self && ' (du)'}</b><small>{u.isAdmin ? 'Admin' : 'Anfragen brauchen Freigabe'}</small></span>
+              <span><b>{u.username}{self && ' (du)'}</b><small>{u.isAdmin ? 'Admin' : 'Hörer'}</small></span>
               <span className="row-actions">
                 <Toggle on={u.isAdmin} label={`${u.username} ist Admin`} onChange={(isAdmin) => act.mutate(() => api.post(url(u), { isAdmin }).then(() => { if (self) void queryClient.invalidateQueries({ queryKey: ['me'] }) }))} />
                 {!self && (

@@ -57,13 +57,13 @@ describe('Anmeldung', () => {
   })
   it('gibt weder Passwort noch Token an den Browser', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/login', payload: { username: 'demo', password: 'demo' } })
-    expect(res.json()).toEqual({ username: 'demo', isAdmin: true, lidarr: true, source: 'navidrome', canImport: false })
+    expect(res.json()).toEqual({ username: 'demo', isAdmin: true, lidarr: true, source: 'navidrome', canImport: false, demo: false })
     expect(res.cookies[0]).toMatchObject({ httpOnly: true, sameSite: 'Lax' })
     expect(Buffer.from(res.cookies[0]!.value, 'base64url').toString()).not.toContain('demo')
   })
   it('verlangt eine gültige Sitzung', async () => {
     for (const url of ['/api/me', '/api/rest/getPlaylists', '/api/rest/stream?id=so-1-1-1', '/api/requests'])
-      expect((await app.inject({ url, headers: { cookie: 'plattenkiste=kaputt' } })).statusCode).toBe(401)
+      expect((await app.inject({ url, headers: { cookie: 'sonocrate=kaputt' } })).statusCode).toBe(401)
   })
 })
 
@@ -162,5 +162,64 @@ describe('Lidarr-Anfragen', () => {
     const none = await make({ LIDARR_URL: '' })
     expect((await none.inject({ url: '/api/me', headers: await login('demo', none) })).json().lidarr).toBe(false)
     await none.close()
+  })
+})
+
+describe('Lidarr in der App einrichten', () => {
+  const put = (headers: object, payload: object, on = app) => on.inject({ method: 'PUT', url: '/api/lidarr/config', headers: headers as any, payload })
+  it('verbindet, übernimmt sofort und lässt sich wieder trennen', async () => {
+    const on = await make({ LIDARR_URL: '', LIDARR_API_KEY: '' })
+    const admin = await login('demo', on)
+    const guest = await login('gast', on)
+    const url = `http://127.0.0.1:${port(lidarr)}/`
+    const me = async (h: object) => (await on.inject({ url: '/api/me', headers: h as any })).json().lidarr
+    expect(await me(guest)).toBe(false)
+    expect((await put(guest, { url, apiKey: 'mock-key' }, on)).statusCode).toBe(403)
+    expect((await put(admin, { url, apiKey: 'falsch' }, on)).json().error).toContain('API-Key')
+    expect((await put(admin, { url: 'file:///etc/passwd', apiKey: 'x' }, on)).statusCode).toBe(400)
+    const test = await on.inject({ method: 'POST', url: '/api/lidarr/test', headers: admin, payload: { url, apiKey: 'mock-key' } })
+    expect(test.json()).toMatchObject({ version: '2.9.0', rootFolders: ['/music'], qualityProfiles: [{ id: 1, name: 'Lossless' }] })
+    expect((await put(admin, { url, apiKey: 'mock-key', autoApprove: true }, on)).statusCode).toBe(200)
+    expect(await me(guest)).toBe(true)
+    const config = await on.inject({ url: '/api/lidarr/config', headers: admin })
+    expect(config.json()).toMatchObject({ connected: true, fromEnv: false, autoApprove: true })
+    expect(config.body).not.toContain('mock-key')
+    expect((await ask(guest, album('Ebbe'), 'album', on)).json().decision).toBe('approved')
+    // Schlüssel behalten geht nur bei gleicher Adresse
+    expect((await put(admin, { url }, on)).statusCode).toBe(200)
+    expect((await put(admin, { url: 'http://127.0.0.1:1' }, on)).json().error).toBe('Der API-Key fehlt')
+    await on.inject({ method: 'DELETE', url: '/api/lidarr/config', headers: admin })
+    expect(await me(guest)).toBe(false)
+    expect((await on.inject({ url: '/api/requests', headers: guest })).statusCode).toBe(404)
+    await on.close()
+  })
+  it('trennt auch ein Lidarr aus der .env', async () => {
+    const admin = await login('demo')
+    await app.inject({ method: 'DELETE', url: '/api/lidarr/config', headers: admin })
+    expect((await app.inject({ url: '/api/me', headers: admin })).json().lidarr).toBe(false)
+  })
+})
+
+describe('Anmeldung der Handy-App', () => {
+  const origin = 'http://localhost'
+  it('gibt getrennte Token für Daten und Medien', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/login', payload: { username: 'demo', password: 'demo' }, headers: { 'x-sonocrate-app': '1', origin } })
+    expect(res.cookies).toEqual([])
+    expect(res.headers['access-control-allow-origin']).toBe(origin)
+    const { token, mediaToken } = res.json()
+    const as = (t: string) => ({ authorization: `Bearer ${t}` })
+    expect((await app.inject({ url: '/api/me', headers: as(token) })).statusCode).toBe(200)
+    expect((await app.inject({ url: '/api/me', headers: as(mediaToken) })).statusCode).toBe(401)
+    const song = (t: string) => app.inject({ url: `/api/rest/stream?id=so-1-1-1&auth=${t}` })
+    expect((await song(mediaToken)).statusCode).toBe(200)
+    expect((await song(token)).statusCode).toBe(401)
+    expect((await app.inject({ url: '/api/me', headers: { cookie: `sonocrate=${token}` } })).statusCode).toBe(401)
+  })
+  it('lässt nur die App von außen zu und nie mit Cookies', async () => {
+    const pre = (from: string) => app.inject({ method: 'OPTIONS', url: '/api/me', headers: { origin: from, 'access-control-request-method': 'GET' } })
+    const ok = await pre(origin)
+    expect(ok.statusCode).toBe(204)
+    expect(ok.headers['access-control-allow-credentials']).toBeUndefined()
+    expect((await pre('https://boese.example')).headers['access-control-allow-origin']).toBeUndefined()
   })
 })

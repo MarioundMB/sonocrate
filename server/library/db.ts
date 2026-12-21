@@ -80,6 +80,9 @@ export function openDb(dataDir: string): DatabaseSync {
       PRIMARY KEY (playlistId, pos)
     );
   `)
+  // Neue Spalten: Danach liest der nächste Scan alle Dateien noch einmal.
+  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  if (version < 1) db.exec('ALTER TABLE songs ADD COLUMN copyright TEXT; UPDATE songs SET mtime = 0; PRAGMA user_version = 1')
   return db
 }
 

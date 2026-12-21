@@ -1,5 +1,6 @@
 import type { Config } from './config.ts'
 
+export type LidarrConfig = NonNullable<Config['lidarr']>
 export type Kind = 'album' | 'artist'
 
 export interface LookupItem {
@@ -48,7 +49,18 @@ const artistItem = (a: any): LookupItem => ({
 })
 
 export class Lidarr {
-  constructor(private cfg: NonNullable<Config['lidarr']>) {}
+  constructor(private cfg: LidarrConfig) {}
+
+  /** Prüft Adresse und Schlüssel und liefert, was man einstellen kann. */
+  async options() {
+    const status = await this.req<{ version?: string; appName?: string }>('GET', '/system/status')
+    if (status?.appName && status.appName !== 'Lidarr') throw new LidarrError(`Dort läuft ${status.appName}, nicht Lidarr`)
+    const [roots, quality, metadata] = await Promise.all([
+      this.req<any[]>('GET', '/rootfolder'), this.req<any[]>('GET', '/qualityprofile'), this.req<any[]>('GET', '/metadataprofile'),
+    ])
+    const pick = (list: any[]) => list.map((p) => ({ id: p.id as number, name: p.name as string }))
+    return { version: status?.version ?? '', rootFolders: roots.map((f) => f.path as string), qualityProfiles: pick(quality), metadataProfiles: pick(metadata) }
+  }
 
   private async req<T = any>(method: string, path: string, body?: unknown): Promise<T> {
     let res: Response
@@ -57,6 +69,8 @@ export class Lidarr {
         method,
         headers: { 'X-Api-Key': this.cfg.apiKey, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
+        // Eine Umleitung würde den Schlüssel an eine fremde Adresse schicken.
+        redirect: 'error',
         // Die Metadatensuche von Lidarr kann sehr langsam sein.
         signal: AbortSignal.timeout(60_000),
       })

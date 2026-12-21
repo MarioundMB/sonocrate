@@ -7,6 +7,7 @@ import { SidePanel } from './components/Panel'
 import { MiniPlayer, PlayerBar } from './components/PlayerBar'
 import { ErrorNote, Logo, Toasts } from './components/bits'
 import { session } from './lib/api'
+import { activeServer, disconnect, isApp } from './lib/server'
 import { useMotionFlag } from './lib/motion'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
@@ -16,6 +17,7 @@ import { AlbumPage, GenrePage, LikedPage, PlaylistPage } from './pages/Collectio
 import { ArtistPage } from './pages/Artist'
 import { HomePage } from './pages/Home'
 import { LibraryPage } from './pages/Library'
+import { ConnectPage } from './pages/Connect'
 import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
@@ -24,14 +26,17 @@ import { SettingsPage } from './pages/Settings'
 
 session.onExpired = endSession
 
-export function App() {
+/** In der Handy-App kommt vor allem anderen die Wahl des Servers. */
+export const App = () => (isApp && !activeServer() ? <ConnectPage /> : <Main />)
+
+function Main() {
   const me = useMe()
   useMotionFlag()
   if (me.isPending) return <div className="splash"><Logo size={56} intro /></div>
   return (
     <>
-      {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} /></div>
-        : me.data ? <Shell lidarr={me.data.lidarr} server={me.data.isAdmin && me.data.source === 'eigen'} /> : <LoginPage />}
+      {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>Anderer Server</button>}</div>
+        : me.data ? <Shell lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
       <Toasts />
     </>
   )

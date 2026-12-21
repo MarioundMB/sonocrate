@@ -1,3 +1,5 @@
+import { apiHeaders, apiUrl, mediaUrl } from './server'
+
 export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
   track?: number; discNumber?: number; duration: number; coverArt?: string; starred?: string
@@ -9,14 +11,26 @@ export interface Song {
 export interface Album {
   id: string; name: string; artist: string; artistId?: string; year?: number; coverArt?: string
   songCount: number; duration: number; starred?: string; song?: Song[]
+  /** Lizenz- und Rechteangaben aus den Dateien */
+  copyright?: string[]
 }
 export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[] }
 export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
   coverArt?: string; entry?: Song[]
 }
-export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean }
-export interface ServerInfo { source: Me['source']; setup: boolean }
+export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean; demo: boolean }
+/** Die Token bekommt nur die Handy-App. */
+export type LoginResult = Me & { token?: string; mediaToken?: string }
+export interface ServerInfo { app: string; source: Me['source']; setup: boolean; demo: { username: string; password: string } | null }
+export interface LidarrConfig {
+  connected: boolean; url: string; fromEnv: boolean; autoApprove: boolean; demo: boolean
+  rootFolder: string; qualityProfileId: number | null; metadataProfileId: number | null
+}
+export interface LidarrOptions {
+  version: string; rootFolders: string[]
+  qualityProfiles: { id: number; name: string }[]; metadataProfiles: { id: number; name: string }[]
+}
 export interface LibraryStatus {
   scanning: boolean; done: number; total: number; lastScan: number | null; error: string | null
   broken: { path: string; reason: string }[]
@@ -45,9 +59,9 @@ export const session = { onExpired: () => {} }
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(url, {
+    res = await fetch(apiUrl(url), {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: body === undefined ? apiHeaders() : { ...apiHeaders(), 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
@@ -64,6 +78,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 export const api = {
   get: <T>(url: string) => request<T>('GET', url),
   post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body),
+  put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
 }
 
@@ -78,11 +93,11 @@ export const ndWrite = <T = unknown>(method: string, params: Record<string, stri
   api.post<T>(`/api/rest/${method}`, params)
 
 export const coverUrl = (id: string | undefined, size: 96 | 320 | 640) =>
-  id ? `/api/rest/getCoverArt?${qs({ id, size })}` : undefined
+  id ? mediaUrl(`/api/rest/getCoverArt?${qs({ id, size })}`) : undefined
 export const streamUrl = (id: string, bitRate: number, timeOffset = 0) =>
-  `/api/rest/stream?${qs(
+  mediaUrl(`/api/rest/stream?${qs(
     bitRate ? { id, format: 'mp3', maxBitRate: bitRate, timeOffset: timeOffset || undefined } : { id, format: 'raw' },
-  )}`
+  )}`)
 
 export const fmtTime = (s: number) => {
   const t = Math.max(0, Math.floor(s || 0))

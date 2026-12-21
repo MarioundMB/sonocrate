@@ -69,7 +69,7 @@ export function SettingsPage() {
       </section>
 
       {me?.canImport && <ImportCard />}
-      {me?.source === 'eigen' && <PasswordCard />}
+      {me?.source === 'eigen' && !(me.demo && !me.isAdmin) && <PasswordCard />}
     </div>
   )
 }

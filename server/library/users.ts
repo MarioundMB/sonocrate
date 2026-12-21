@@ -13,7 +13,7 @@ export class UserError extends Error {}
 export class Users {
   constructor(private db: DatabaseSync) {}
 
-  count = () => (this.db.prepare('SELECT count(*) AS n FROM users').get() as { n: number }).n
+  needsAdmin = () => !this.db.prepare('SELECT 1 FROM users WHERE isAdmin = 1').get()
   list = () =>
     (this.db.prepare('SELECT username, isAdmin, created FROM users ORDER BY username').all() as Row[])
       .map((u) => ({ username: u.username as string, isAdmin: !!u.isAdmin, created: u.created as number }))
@@ -32,7 +32,7 @@ export class Users {
     if (!/^[\p{L}\p{N}._@ -]{1,40}$/u.test(name)) throw new UserError('Der Name darf Buchstaben, Zahlen, Leerzeichen und . _ @ - enthalten')
     const s = await this.secret(password)
     transaction(this.db, () => {
-      if (first && this.count() > 0) throw new UserError('Die Einrichtung ist schon abgeschlossen')
+      if (first && !this.needsAdmin()) throw new UserError('Die Einrichtung ist schon abgeschlossen')
       if (this.row(name)) throw new UserError('Diesen Namen gibt es schon')
       this.db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)').run(name, isAdmin ? 1 : 0, s.salt, s.hash, s.tokenKey, Date.now())
     })

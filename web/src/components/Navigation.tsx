@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
+import { disconnect, isApp } from '../lib/server'
 import { endSession } from '../lib/session'
 import { Cover, Logo, useOpen } from './bits'
 
@@ -45,7 +46,7 @@ export function TopBar() {
   const pending = usePending()
   return (
     <header className="topbar">
-      <Link to="/" className="brand"><Logo /><span>Plattenkiste</span></Link>
+      <Link to="/" className="brand"><Logo /><span>Sonocrate</span></Link>
       <div className="topbar-mid">
         <button className="icon-btn" aria-label="Zurück" onClick={() => navigate(-1)}><ChevronLeft /></button>
         <button className="icon-btn" aria-label="Vor" onClick={() => navigate(1)}><ChevronRight /></button>
@@ -81,7 +82,8 @@ export function AccountMenu() {
         <div className="menu account-menu">
           <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
           <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
-          {me.isAdmin && me.source === 'eigen' && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />Server und Nutzer</Link>}
+          {me.isAdmin && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />{me.source === 'eigen' ? 'Server und Nutzer' : 'Server'}</Link>}
+          {isApp && <button onClick={disconnect}><ArrowLeftRight size={18} />Server wechseln</button>}
           <button onClick={async () => {
             await api.post('/api/logout').catch(() => {})
             endSession()

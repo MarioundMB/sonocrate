@@ -57,6 +57,7 @@ export function AlbumPage() {
       </Hero>
       <Actions songs={songs} source={source}><StarButton kind="album" id={id} starred={album.starred} size={28} /></Actions>
       <TrackList songs={songs} source={source} album />
+      {!!album.copyright?.length && <div className="rights">{album.copyright.map((c) => <p key={c}>{c}</p>)}</div>}
       {more.length > 0 && <Shelf title={`Mehr von ${album.artist}`}>{more.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}
     </div>
   )

@@ -1,4 +1,4 @@
-# Plattenkiste
+# Sonocrate
 
 Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
@@ -8,6 +8,8 @@ Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht wei
 - `npm run dev:mock`: Mocks, Server und Vite zusammen. Login `demo`/`demo` (Admin) oder `gast`/`gast`. Standard beim Entwickeln.
 - `npm run dev`: dasselbe gegen die echten Dienste aus `.env`
 - `npm test`, `npm run typecheck`, `npm run build`
+
+- `npm run build:app`: Oberfläche für die Handy-App bauen und nach `android/` kopieren. Braucht Node 24. Die APK baut GitHub Actions
 
 Vor jedem Commit müssen alle drei letzten durchlaufen.
 
@@ -25,12 +27,17 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
+- `web/src/lib/server.ts`: `isApp`, gespeicherte Server, Token und Adressen der Handy-App. `native.ts`: Brücke zu Android, wird nur in der App geladen
+- `android/`: Capacitor-Projekt. `PlaybackService.java` hält die Wiedergabe im Hintergrund am Leben, den Ton macht die Oberfläche
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests
 
 ## Regeln
 
 - **Keine Zugangsdaten im Browser.** Lidarr-Key, Subsonic-Token und Salt bleiben auf dem Server. Der Browser spricht nur mit `/api`.
+- **Adressen nie selbst bauen.** Alles läuft über `api`, `coverUrl` und `streamUrl`, sonst findet die Handy-App den Server nicht.
+- **Zwei Token in der App:** `app` steht nur im Authorization-Kopf, `media` steckt in Bild- und Audioadressen und darf nichts außer Cover und Songs öffnen. Cookies gelten nie von fremden Adressen aus.
+- **Lidarr** kommt aus der `.env` oder aus `settings` in der Datenbank (dort verschlüsselt). Der Schlüssel geht nie an den Browser zurück. Ohne Lidarr oder mit `DEMO=true` darf nirgends etwas von Anfragen auftauchen.
 - **Neue Subsonic-Aufrufe freigeben:** in `source.ts` unter `READ` oder `WRITE` eintragen und in `library.ts` umsetzen. Alles Schreibende läuft per POST, sonst kann ein fremder Link es auslösen.
 - **Rechte auf dem Server prüfen** (`requireUser`, `requireAdmin`). Einen Knopf auszublenden reicht nicht.
 - Von Lidarr-Anfragen kommt nur `kind` und die MusicBrainz-ID aus dem Browser. Alles Weitere holt der Server frisch bei Lidarr.

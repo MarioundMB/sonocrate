@@ -1,0 +1,28 @@
+name: Android-App
+
+# Baut eine installierbare Testversion. Sie liegt danach beim Lauf unter „Artifacts“.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['android/**', 'capacitor.config.json', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build:app
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+      - run: mv android/app/build/outputs/apk/debug/app-debug.apk Sonocrate.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Sonocrate-Android, path: Sonocrate.apk, if-no-files-found: error }

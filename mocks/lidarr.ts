@@ -77,6 +77,7 @@ export function startLidarr(port: number): Promise<Server> {
       case 'GET /album/lookup':
         return send(catalogAlbums.filter((a) => (mbid ? a.foreignAlbumId === mbid : `${a.title} ${a.artist.artistName}`.toLowerCase().includes(term)))
           .map((a) => ({ ...a, ...libAlbums.find((l) => l.foreignAlbumId === a.foreignAlbumId) })))
+      case 'GET /system/status': return send({ appName: 'Lidarr', version: '2.9.0' })
       case 'GET /rootfolder': return send([{ id: 1, path: '/music' }])
       case 'GET /qualityprofile': return send([{ id: 1, name: 'Lossless' }])
       case 'GET /metadataprofile': return send([{ id: 1, name: 'Standard' }])

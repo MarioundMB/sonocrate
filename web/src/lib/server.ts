@@ -1,0 +1,92 @@
+/** Mit welchem Server die Oberfläche spricht. Im Browser immer der eigene, in der Handy-App frei wählbar. */
+export const isApp = import.meta.env.VITE_APP === '1'
+
+export interface SavedServer { url: string; username?: string; token?: string; mediaToken?: string }
+interface Saved { active: string | null; servers: SavedServer[] }
+const STORAGE = 'sonocrate.servers'
+
+function load(): Saved {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? 'null')
+    if (Array.isArray(raw?.servers)) return raw
+  } catch { /* unlesbar, dann von vorn */ }
+  return { active: null, servers: [] }
+}
+const saved: Saved = isApp ? load() : { active: null, servers: [] }
+const save = () => { try { localStorage.setItem(STORAGE, JSON.stringify(saved)) } catch { /* Speicher gesperrt */ } }
+
+export const servers = () => saved.servers
+export const activeServer = () => saved.servers.find((s) => s.url === saved.active)
+export const hostOf = (url: string) => url.replace(/^https?:\/\//, '')
+
+/** Neu laden statt umbauen: So bleibt vom vorigen Server garantiert nichts im Speicher. */
+const restart = () => location.replace('/')
+
+export function connect(url: string) {
+  if (!saved.servers.some((s) => s.url === url)) saved.servers.push({ url })
+  saved.active = url
+  save()
+  restart()
+}
+export function disconnect() {
+  saved.active = null
+  save()
+  restart()
+}
+export function forget(url: string) {
+  saved.servers = saved.servers.filter((s) => s.url !== url)
+  save()
+  try { localStorage.removeItem(`sonocrate.player:${url}`) } catch { /* Speicher gesperrt */ }
+}
+export function rememberLogin(login: { username: string; token?: string; mediaToken?: string } | null) {
+  const s = activeServer()
+  if (!s) return
+  s.token = login?.token
+  s.mediaToken = login?.mediaToken
+  if (login) s.username = login.username
+  save()
+}
+
+/** Macht aus `/api/…` eine Adresse beim gewählten Server. */
+export const apiUrl = (path: string) => (isApp ? (activeServer()?.url ?? '') + path : path)
+export const mediaUrl = (path: string) => {
+  const token = isApp && activeServer()?.mediaToken
+  return token ? `${apiUrl(path)}&auth=${encodeURIComponent(token)}` : apiUrl(path)
+}
+export const apiHeaders = (): Record<string, string> => {
+  if (!isApp) return {}
+  const token = activeServer()?.token
+  return { 'X-Sonocrate-App': '1', ...(token && { Authorization: `Bearer ${token}` }) }
+}
+
+const isLocal = (host: string) =>
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host) || /\.(local|lan|home|internal|box)$/.test(host) || !host.includes('.')
+
+/**
+ * Findet den Server zu dem, was jemand eintippt. Ohne http:// davor gilt zuerst HTTPS.
+ * Unverschlüsselt probiert die App von sich aus nur im Heimnetz.
+ */
+export async function findServer(input: string): Promise<string> {
+  const text = input.trim().replace(/\/+$/, '')
+  if (!text) throw new Error('Gib die Adresse deines Servers ein')
+  const candidates: string[] = []
+  if (/^https?:\/\//i.test(text)) candidates.push(text)
+  else {
+    candidates.push(`https://${text}`)
+    const host = text.split(/[:/]/)[0]!.toLowerCase()
+    if (isLocal(host)) {
+      candidates.push(`http://${text}`)
+      if (text === text.split(/[:/]/)[0]) candidates.push(`http://${text}:4600`)
+    }
+  }
+  const probe = async (url: string) => {
+    const base = new URL(url)
+    const res = await fetch(`${base.origin}/api/info`, { signal: AbortSignal.timeout(6000) })
+    if ((await res.json())?.app !== 'sonocrate') throw new Error('anderer Dienst')
+    return base.origin
+  }
+  const results = await Promise.allSettled(candidates.map(probe))
+  const hit = results.find((r) => r.status === 'fulfilled')
+  if (hit) return hit.value
+  throw new Error('Unter dieser Adresse antwortet kein Sonocrate-Server')
+}

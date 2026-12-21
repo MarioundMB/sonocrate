@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sonocrate</string>
+    <string name="title_activity_main">Sonocrate</string>
+    <string name="package_name">io.github.marioundmb.sonocrate</string>
+    <string name="custom_url_scheme">io.github.marioundmb.sonocrate</string>
+</resources>

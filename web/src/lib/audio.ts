@@ -1,4 +1,5 @@
 import type { Song } from './api'
+import { isApp } from './server'
 import { EQ_BANDS, settings, useSettings, type Loudness } from './settings'
 
 /**
@@ -25,6 +26,8 @@ export interface Deck {
 const makeDeck = (): Deck => {
   const el = new Audio()
   el.preload = 'auto'
+  // In der App liegt der Server unter einer fremden Adresse. Ohne das bliebe die Klangkette stumm.
+  if (isApp) el.crossOrigin = 'anonymous'
   return { el, key: 0, offset: 0, bitRate: 0 }
 }
 export const decks: [Deck, Deck] = [makeDeck(), makeDeck()]

@@ -1,8 +1,8 @@
 services:
-  plattenkiste:
+  sonocrate:
     build: .
-    image: plattenkiste
-    container_name: plattenkiste
+    image: sonocrate
+    container_name: sonocrate
     restart: unless-stopped
     ports:
       - "4600:4600"
@@ -15,7 +15,9 @@ services:
     volumes:
       # Nur lesend. Den Pfad setzt MUSIC_PATH in der .env
       - ${MUSIC_PATH:?MUSIC_PATH fehlt in der .env}:/music:ro
-      - plattenkiste-data:/data
+      - data:/data
 
 volumes:
-  plattenkiste-data:
+  data:
+    # Fester Name, damit deine Daten auch bei anderem Ordnernamen bleiben.
+    name: sonocrate-data

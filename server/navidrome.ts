@@ -28,7 +28,7 @@ export class Navidrome implements Source {
     q.set('t', session.token)
     q.set('s', session.salt)
     q.set('v', '1.16.1')
-    q.set('c', 'Plattenkiste')
+    q.set('c', 'Sonocrate')
     q.set('f', 'json')
     return `${this.base}/rest/${method}?${q}`
   }

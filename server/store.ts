@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Kind, LookupItem } from './lidarr.ts'
@@ -24,7 +24,12 @@ export class Store {
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true })
-    this.db = new DatabaseSync(join(dataDir, 'plattenkiste.db'))
+    // Bis Dezember 2026 hieß das Projekt Plattenkiste.
+    for (const end of ['', '-wal', '-shm']) {
+      const [old, now] = [join(dataDir, `plattenkiste.db${end}`), join(dataDir, `sonocrate.db${end}`)]
+      if (existsSync(old) && !existsSync(now)) renameSync(old, now)
+    }
+    this.db = new DatabaseSync(join(dataDir, 'sonocrate.db'))
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS requests (
@@ -40,6 +45,7 @@ export class Store {
         error TEXT,
         createdAt INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
   }
 
@@ -73,6 +79,13 @@ export class Store {
   }
   remove(id: number): void {
     this.db.prepare('DELETE FROM requests WHERE id = ?').run(id)
+  }
+  setting(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
+    return row?.value ?? null
+  }
+  setSetting(key: string, value: string): void {
+    this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(key, value)
   }
   close(): void {
     this.db.close()

@@ -1,6 +1,6 @@
-# Plattenkiste
+# Sonocrate
 
-Eigener Musikserver mit Web-App für PC, Handy und Tablet. Plattenkiste liest deinen Musikordner ein, streamt ihn und schickt Anfragen für fehlende Alben an **Lidarr**.
+Eigener Musikserver mit Web-App für PC, Handy und Tablet. Sonocrate liest deinen Musikordner ein, streamt ihn und schickt auf Wunsch Anfragen für fehlende Alben an **Lidarr**.
 
 - Aufbau wie bei Spotify: Bibliothek links, Inhalt in der Mitte, Player unten. Auf dem Handy mit Leiste unten, Mini-Player und Vollbild-Player
 - Start, Suche, Alben, Künstler, Playlists, Lieblingssongs, Genres, Warteschlange, mitlaufende Songtexte
@@ -15,9 +15,9 @@ Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).
 ## Auf dem Server starten
 
 ```bash
-git clone https://github.com/MarioundMB/Plattenkiste.git
-cd Plattenkiste
-cp .env.example .env      # MUSIC_PATH und LIDARR_API_KEY eintragen
+git clone https://github.com/MarioundMB/Sonocrate.git
+cd Sonocrate
+cp .env.example .env      # MUSIC_PATH eintragen
 docker compose up -d --build
 ```
 
@@ -27,11 +27,32 @@ Der Musikordner muss für alle lesbar sein (`chmod -R a+rX /pfad/zur/musik`), de
 
 `localhost` in der `.env` meint den Container selbst. Nimm die IP des Servers, oder den Containernamen, wenn alle im selben Docker-Netz sind.
 
-**Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Lidarr muss dafür nicht öffentlich erreichbar sein, nur die Plattenkiste.
+**Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Lidarr muss dafür nicht öffentlich erreichbar sein, nur Sonocrate.
+
+**Lidarr verbinden:** In der App als Admin oben rechts auf dein Konto, dann „Server und Nutzer“. Adresse und API-Key eintragen, prüfen, speichern. Ohne Lidarr sind Anfragen überall ausgeblendet. Alternativ geht es weiter über die `.env`; was in der App steht, geht vor.
+
+**Umstieg von „Plattenkiste“:** Vorher den alten Container stoppen (`docker compose down`, ohne `-v`), dann die Daten einmal kopieren. Den genauen Namen des alten Volumes zeigt `docker volume ls`.
+
+```bash
+docker volume create sonocrate-data
+docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu alpine cp -a /alt/. /neu/
+```
 
 **Hardware:** Fast egal. Musik umzuwandeln braucht keine Grafikkarte. Ein einzelner Kern mit 2,3 GHz schafft etwa das Hundertfache der Echtzeit, dazu rund 50 MB RAM je Umwandlung. 10.000 Dateien waren im Test in 5 Sekunden eingelesen, von einer Festplatte dauert es länger.
 
 **Lieber mit Navidrome:** `MUSIC_DIR` weglassen und nur `NAVIDROME_URL` setzen. Dann spielt die App dessen Bibliothek.
+
+## Android-App
+
+Beim ersten Start fragt die App nach der Adresse deines Servers. Fest eingebaut ist keiner, mehrere lassen sich speichern.
+
+GitHub baut die Installationsdatei: unter **Actions > Android-App** den letzten Lauf öffnen und `Sonocrate-Android` herunterladen. Das ist eine Testversion, noch nichts für den Play Store. Selbst bauen: `npm run build:app` (Node 24), dann den Ordner `android` in Android Studio öffnen.
+
+## Demo-Server
+
+`docker-compose.demo.yml` startet einen zweiten, getrennten Server: eigener Musikordner, eigene Daten, kein Lidarr. Auf der Anmeldeseite steht „Demo ausprobieren“. Das Gastkonto kann sein Passwort nicht ändern, und seine Playlists und Favoriten verschwinden jede Stunde.
+
+Leg dort nur Musik hinein, die du öffentlich streamen darfst, zum Beispiel unter CC0 oder CC BY. Musik von NCS gehört nicht dazu. Bei CC BY musst du Künstler und Lizenz nennen: Trag beides in den Copyright-Tag der Dateien ein, dann steht es unter dem Album.
 
 ## Entwickeln
 

@@ -94,12 +94,13 @@ async function readSong(root: string, f: Found): Promise<Row> {
     bitRate: format.bitrate ? Math.round(format.bitrate / 1000) : null,
     gain: c.replayGainTrackGain?.dB ?? null, peak: c.replayGainTrackPeak?.ratio ?? null,
     hasCover: c.picture?.length ? 1 : 0, lyrics: lyricsText(c),
+    copyright: [c.copyright, c.license].filter(Boolean).join(' ').trim().slice(0, 500) || null,
   }
 }
 
 const COLUMNS = [
   'path', 'mtime', 'size', 'title', 'artist', 'mainArtist', 'tagAlbum', 'tagAlbumArtist', 'track', 'disc', 'year', 'genre',
-  'duration', 'suffix', 'bitRate', 'gain', 'peak', 'hasCover', 'lyrics',
+  'duration', 'suffix', 'bitRate', 'gain', 'peak', 'hasCover', 'lyrics', 'copyright',
 ]
 
 export class Scanner {

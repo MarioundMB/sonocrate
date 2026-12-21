@@ -4,12 +4,12 @@ import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
-import { isMbid, Lidarr, LidarrError, type LidarrState } from './lidarr.ts'
+import { isMbid, Lidarr, LidarrError, type LidarrConfig, type LidarrState } from './lidarr.ts'
 import { importNavidrome } from './library/import.ts'
 import { Library } from './library/library.ts'
 import { UserError } from './library/users.ts'
 import { Navidrome } from './navidrome.ts'
-import { COOKIE, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
+import { COOKIE, decrypt, encrypt, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
 import { MEDIA, READ, SourceError, WRITE, type Params, type Source, type User } from './source.ts'
 import { Store, type RequestRow } from './store.ts'
 
@@ -38,12 +38,54 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const library = cfg.musicDir ? new Library(cfg.musicDir, cfg.dataDir) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
-  const lidarr = cfg.lidarr ? new Lidarr(cfg.lidarr) : null
+  let demoTimer: ReturnType<typeof setInterval> | undefined
+  if (cfg.demo) {
+    if (!library) throw new Error('DEMO braucht MUSIC_DIR')
+    const { username, password } = cfg.demo
+    const known = library.users.list().find((u) => u.username.toLowerCase() === username.toLowerCase())
+    if (known?.isAdmin) throw new Error('DEMO_USER darf kein Admin sein')
+    if (!known) await library.users.create(username, password, false)
+    else await library.users.setPassword(username, password)
+    demoTimer = setInterval(() => library.clearUserData(username), 60 * 60_000)
+  }
+
+  // Was in der App eingetragen ist, geht vor der .env. `off` heißt: dort bewusst getrennt.
+  interface SavedLidarr extends LidarrConfig { autoApprove?: boolean; off?: boolean }
+  const savedLidarr = (): SavedLidarr | null => JSON.parse(decrypt(store.setting('lidarr'), key) ?? 'null')
+  const lidarrConfig = (): SavedLidarr | null => {
+    if (cfg.demo) return null
+    const saved = savedLidarr()
+    return saved?.off ? null : (saved ?? cfg.lidarr)
+  }
+  let lidarr: Lidarr | null = null
+  let autoApprove = cfg.autoApprove
+  const connectLidarr = () => {
+    const c = lidarrConfig()
+    lidarr = c && new Lidarr(c)
+    autoApprove = savedLidarr()?.autoApprove ?? cfg.autoApprove
+  }
+  connectLidarr()
 
   await app.register(cookie)
   app.addHook('onClose', async () => {
+    clearInterval(demoTimer)
     store.close()
     await library?.close()
+  })
+
+  // Die Handy-App läuft unter ihrer eigenen Adresse und meldet sich mit einem Token statt mit Cookies.
+  // Deshalb reichen diese festen Adressen, und Cookies bleiben ausgeschlossen.
+  const APP_ORIGINS = new Set(['http://localhost', 'https://localhost', 'capacitor://localhost'])
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/')) return
+    // Immer, sonst liefert der Zwischenspeicher der App ein Cover ohne Freigabe aus.
+    reply.header('Vary', 'Origin')
+    const origin = req.headers.origin
+    if (!origin || !APP_ORIGINS.has(origin)) return
+    reply.headers({ 'Access-Control-Allow-Origin': origin, 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges' })
+    if (req.method === 'OPTIONS') return reply.code(204).headers({
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-Sonocrate-App', 'Access-Control-Max-Age': '86400',
+    }).send()
   })
 
   app.addHook('onSend', async (_req, reply) => {
@@ -73,8 +115,16 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const LOCK_MS = 5 * 60_000
 
   const requireSession = (req: FastifyRequest): Session => {
-    const session = open(req.cookies[COOKIE], key)
-    if (!session) throw new HttpError(401, 'Nicht angemeldet')
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]
+    const session = open(bearer ?? req.cookies[COOKIE], key)
+    if (!session || session.scope !== (bearer ? 'app' : undefined)) throw new HttpError(401, 'Nicht angemeldet')
+    return session
+  }
+  /** Bilder und Audio können in der App keinen Kopf mitschicken. Dafür gibt es ein eigenes Token in der Adresse. */
+  const mediaSession = (req: FastifyRequest, params: Params): Session => {
+    if (typeof params.auth !== 'string') return requireSession(req)
+    const session = open(params.auth, key)
+    if (session?.scope !== 'media') throw new HttpError(401, 'Nicht angemeldet')
     return session
   }
 
@@ -96,8 +146,10 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return user
   }
 
-  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome })
-  const signIn = (reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
+  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo })
+  const signIn = (req: FastifyRequest, reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
+    if (req.headers['x-sonocrate-app'])
+      return { ...describe(user), token: seal({ ...session, scope: 'app' }, key), mediaToken: seal({ ...session, scope: 'media' }, key) }
     reply.setCookie(COOKIE, seal(session, key), {
       path: '/', httpOnly: true, sameSite: 'lax', secure: cfg.cookieSecure, maxAge: MAX_AGE_S,
     })
@@ -105,13 +157,16 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   }
 
   /** Ohne Anmeldung lesbar, deshalb nur das Nötigste. */
-  app.get('/api/info', async () => ({ app: 'plattenkiste', source: source.kind, setup: !!library && library.users.count() === 0 }))
+  app.get('/api/info', async () => ({
+    app: 'sonocrate', version: 1, source: source.kind, setup: !!library && library.users.needsAdmin(),
+    demo: cfg.demo,
+  }))
 
   app.post<{ Body: Credentials }>('/api/setup', async (req, reply) => {
-    if (!library || library.users.count() > 0) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
+    if (!library || !library.users.needsAdmin()) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
     const { username, password } = credentials(req.body)
     await library.users.create(username, password, true, true)
-    return signIn(reply, await library.login(username, password))
+    return signIn(req, reply, await library.login(username, password))
   })
 
   app.post<{ Body: Credentials }>('/api/login', async (req, reply) => {
@@ -134,7 +189,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
       throw err
     }
     failures.delete(req.ip)
-    return signIn(reply, result)
+    return signIn(req, reply, result)
   })
 
   app.post('/api/logout', async (_req, reply) => {
@@ -150,7 +205,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const media = async (req: FastifyRequest, reply: FastifyReply, method: string, params: Params) => {
     const abort = new AbortController()
     reply.raw.on('close', () => abort.abort())
-    const { status, headers, body } = await source.media(method, requireSession(req), params, { range: req.headers.range, signal: abort.signal })
+    const { status, headers, body } = await source.media(method, mediaSession(req, params), { ...params, auth: undefined }, { range: req.headers.range, signal: abort.signal })
     reply.code(status).headers(headers)
     if (method === 'getCoverArt' && status === 200) reply.header('Cache-Control', 'private, max-age=604800')
     return reply.send(body ?? undefined)
@@ -214,13 +269,14 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   /** Eigenes Passwort. Andere Geräte werden abgemeldet, dieses bleibt angemeldet. */
   app.post<{ Body: { old?: unknown; password?: unknown } }>('/api/password', async (req, reply) => {
     const { username } = await requireUser(req)
+    if (cfg.demo?.username === username) throw new HttpError(403, 'Das Demo-Konto lässt sich nicht ändern')
     const { old, password } = req.body ?? {}
     if (typeof old !== 'string' || typeof password !== 'string') throw new HttpError(400, 'Altes und neues Passwort angeben')
     const { users } = needLibrary()
     await users.verify(username, old).catch(() => { throw new HttpError(400, 'Das alte Passwort stimmt nicht') })
     await users.setPassword(username, password)
     roles.clear()
-    return signIn(reply, await users.login(username, password))
+    return signIn(req, reply, await users.login(username, password))
   })
 
   /** Die Adresse kommt nur aus der Konfiguration, damit niemand den Server auf fremde Ziele ansetzt. */
@@ -242,6 +298,51 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     if (!lidarr) throw new HttpError(404, 'Lidarr ist nicht eingerichtet')
     return lidarr
   }
+
+  app.get('/api/lidarr/config', async (req) => {
+    await requireAdmin(req)
+    const c = lidarrConfig()
+    // Den Schlüssel bekommt der Browser nie zurück.
+    return {
+      connected: !!c, url: c?.url ?? '', fromEnv: !!c && !savedLidarr(), autoApprove, demo: !!cfg.demo,
+      rootFolder: c?.rootFolder ?? '', qualityProfileId: c?.qualityProfileId ?? null, metadataProfileId: c?.metadataProfileId ?? null,
+    }
+  })
+
+  interface LidarrBody { url?: unknown; apiKey?: unknown; rootFolder?: unknown; qualityProfileId?: unknown; metadataProfileId?: unknown; autoApprove?: unknown }
+  const lidarrBody = (b: LidarrBody | undefined): LidarrConfig => {
+    if (cfg.demo) throw new HttpError(403, 'Im Demo-Modus gibt es keine Anfragen')
+    const url = typeof b?.url === 'string' ? b.url.trim().replace(/\/+$/, '') : ''
+    if (!/^https?:\/\/[^\s/]/i.test(url)) throw new HttpError(400, 'Die Adresse muss mit http:// oder https:// anfangen')
+    const old = lidarrConfig()
+    // Leer gelassen heißt: Schlüssel behalten. Aber nur, solange er an dieselbe Adresse geht.
+    const apiKey = typeof b?.apiKey === 'string' && b.apiKey.trim() ? b.apiKey.trim() : old?.url === url ? old.apiKey : ''
+    if (!apiKey) throw new HttpError(400, 'Der API-Key fehlt')
+    const id = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : undefined)
+    return {
+      url, apiKey, rootFolder: typeof b?.rootFolder === 'string' && b.rootFolder ? b.rootFolder : undefined,
+      qualityProfileId: id(b?.qualityProfileId), metadataProfileId: id(b?.metadataProfileId),
+    }
+  }
+  app.post<{ Body: LidarrBody }>('/api/lidarr/test', async (req) => {
+    await requireAdmin(req)
+    return new Lidarr(lidarrBody(req.body)).options()
+  })
+  app.put<{ Body: LidarrBody }>('/api/lidarr/config', async (req) => {
+    await requireAdmin(req)
+    const next = lidarrBody(req.body)
+    await new Lidarr(next).options()
+    store.setSetting('lidarr', encrypt(JSON.stringify({ ...next, autoApprove: req.body.autoApprove === true }), key))
+    connectLidarr()
+    return { ok: true }
+  })
+  /** Trennt Lidarr. Danach sind Anfragen für alle verschwunden, in Lidarr selbst ändert sich nichts. */
+  app.delete('/api/lidarr/config', async (req) => {
+    await requireAdmin(req)
+    store.setSetting('lidarr', encrypt(JSON.stringify({ off: true }), key))
+    connectLidarr()
+    return { ok: true }
+  })
 
   const forward = async (row: RequestRow) => {
     try {
@@ -298,7 +399,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     if (store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     const row = store.add(item, user.username)
     reply.code(201)
-    return present(user.isAdmin || cfg.autoApprove ? await forward(row) : row)
+    return present(user.isAdmin || autoApprove ? await forward(row) : row)
   })
 
   const findRow = (id: string) => {
