@@ -141,6 +141,8 @@ export type Row = Record<string, any>
 /** Für Vergleich und Suche: ohne Akzente, klein, einfache Leerzeichen. „Sigur Rós“ findet man auch als „sigur ros“. */
 export const norm = (s: string) =>
   s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ß', 'ss').replace(/\s+/g, ' ').trim()
+/** Wie `norm`, dazu gerade Striche und Apostrophe. MusicBrainz schreibt „Don’t“ und „One‐X“, Spotify „Don't“ und „One-X“. Nicht für IDs. */
+export const loose = (s: string) => norm(s.replace(/[\u2018\u2019\u02bc\u2032`´]/g, "'").replace(/[\u201c-\u201f]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-'))
 /** Sortierung ohne führende Artikel. */
 export const sortKey = (s: string) => norm(s).replace(/^(the|a|an|der|die|das) (?=.)/, '')
 export const makeId = (prefix: string, ...parts: string[]) =>

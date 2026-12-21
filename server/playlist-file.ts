@@ -7,13 +7,30 @@ export class PlaylistFileError extends Error {}
 const MAX_SONGS = 2000
 const MAX_LISTS = 100
 const HEADS: Record<keyof ListedSong | 'ms' | 'playlist', string[]> = {
-  title: ['track name', 'title', 'song', 'song name', 'track title', 'track', 'name', 'titel', 'songtitel'],
-  artist: ['artist name(s)', 'artist name', 'artist', 'artists', 'track artist', 'interpret', 'künstler', 'kuenstler', 'künstler:in'],
-  album: ['album name', 'album', 'album title'],
-  albumArtist: ['album artist name(s)', 'album artist', 'albumartist', 'albuminterpret', 'album-künstler'],
-  ms: ['track duration (ms)', 'duration (ms)', 'duration_ms', 'duration ms', 'milliseconds'],
+  title: ['track name', 'title', 'song', 'song name', 'track title', 'track', 'name', 'titel', 'songtitel', 'titelname', 'songname'],
+  artist: ['artist name(s)', 'artist name', 'artist', 'artists', 'track artist', 'interpret', 'interpreten', 'künstler', 'kuenstler', 'künstler:in', 'künstlername(n)', 'künstlername'],
+  album: ['album name', 'album', 'album title', 'albumtitel'],
+  albumArtist: ['album artist name(s)', 'album artist', 'albumartist', 'albuminterpret', 'album-künstler', 'album-künstlername(n)'],
+  ms: ['track duration (ms)', 'duration (ms)', 'duration_ms', 'track-dauer (ms)', 'dauer (ms)', 'milliseconds'],
   seconds: ['duration', 'length', 'time', 'total time', 'dauer', 'zeit', 'gesamtzeit', 'länge'],
   playlist: ['playlist name', 'playlist', 'playlistname', 'playlist title'],
+}
+
+/** Nur Buchstaben: „Track-Name“, „Track Name“ und „track_name“ sind dieselbe Spalte. */
+const headKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}]+/gu, '')
+
+/**
+ * Exporte aus Spotify gibt es in vielen Sprachen. Die Kennungen darin sind aber immer gleich,
+ * und der Name steht jeweils in der Spalte dahinter.
+ */
+function spotifyColumns(names: string[], rows: string[][]): Record<string, number> | null {
+  const row = rows.find((r) => r.some((c) => /^spotify:track:/.test(c.trim())))
+  if (!row) return null
+  const after = (kind: string, nth = 0) => {
+    const hits = row.flatMap((c, i) => (new RegExp(`^spotify:${kind}:`).test(c.trim()) ? [i] : []))
+    return hits[nth] === undefined ? -1 : hits[nth]! + 1
+  }
+  return { title: after('track'), artist: after('artist'), album: after('album'), albumArtist: after('artist', 1), ms: names.findIndex((n) => /\(ms\)|_ms$/.test(n)), seconds: -1, playlist: -1 }
 }
 
 /** CSV mit Anführungszeichen, Umbrüchen in Feldern und beliebigem Trennzeichen */
@@ -58,13 +75,15 @@ export function parsePlaylists(raw: string, fallback: string): ListedPlaylist[] 
     if (list.length < MAX_SONGS && (lists.has(name) || lists.size < MAX_LISTS)) lists.set(name, [...list, clean])
   }
   const sep = ['\t', ';', ','].find((s) => {
-    const heads = parseTable(first, s)[0]!.map((h) => h.trim().toLowerCase())
-    return HEADS.title.some((h) => heads.includes(h)) && heads.length > 1
+    const heads = parseTable(first, s)[0]!.map(headKey)
+    return heads.length > 1 && (HEADS.title.some((h) => heads.includes(headKey(h))) || (heads.length > 3 && /(^|\n)"?spotify:track:/.test(text)))
   })
   if (sep) {
     const [head = [], ...rows] = parseTable(text, sep)
     const names = head.map((h) => h.trim().toLowerCase())
-    const at = Object.fromEntries(Object.entries(HEADS).map(([k, all]) => [k, all.map((h) => names.indexOf(h)).find((i) => i >= 0) ?? -1])) as Record<keyof typeof HEADS, number>
+    const keys = head.map(headKey)
+    const byName = Object.fromEntries(Object.entries(HEADS).map(([k, all]) => [k, all.map((h) => keys.indexOf(headKey(h))).find((i) => i >= 0) ?? -1])) as Record<keyof typeof HEADS, number>
+    const at = byName.title >= 0 && byName.artist >= 0 ? byName : { ...byName, ...spotifyColumns(names, rows) }
     if (at.artist < 0) throw new PlaylistFileError('In der Datei fehlt die Spalte mit den Künstlern')
     for (const r of rows) {
       const get = (k: keyof typeof HEADS) => (at[k] >= 0 ? r[at[k]]?.trim() || undefined : undefined)
@@ -75,6 +94,9 @@ export function parsePlaylists(raw: string, fallback: string): ListedPlaylist[] 
     }
   } else if (/video[ -]?id/i.test(first)) {
     throw new PlaylistFileError('Diese Datei enthält nur Video-Nummern, keine Titel. Exportiere die Playlist über TuneMyMusic als CSV.')
+  } else if (['\t', ';', ','].some((s) => parseTable(first, s)[0]!.length > 3)) {
+    // Sonst würde aus jeder Zeile mit einem Bindestrich ein erfundener Song.
+    throw new PlaylistFileError('Ich verstehe die Spalten dieser Tabelle nicht. In der ersten Zeile müssen Titel und Künstler stehen.')
   } else {
     let seconds: number | undefined
     let info = false

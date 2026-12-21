@@ -1,4 +1,4 @@
-import { norm } from './library/db.ts'
+import { loose } from './library/db.ts'
 import type { CoverOption, OnlineSources } from './library/online.ts'
 import { DiscoverError, type MusicBrainz } from './musicbrainz.ts'
 
@@ -17,12 +17,12 @@ async function image(url: string): Promise<Uint8Array | null> {
   const data = new Uint8Array(await res.arrayBuffer())
   return data.length <= MAX_IMAGE ? data : null
 }
-const same = (a: string, b: string) => norm(a) === norm(b)
+const same = (a: string, b: string) => loose(a) === loose(b)
 const nothing = (err: unknown) => {
   if (err instanceof DiscoverError && err.status === 404) return null
   throw err
 }
-const plainTitle = (s: string) => norm(s.replace(/\s*[([][^)\]]*[)\]]|\s+-\s+.*(remaster|version|edit|mix).*$/gi, '')) || norm(s)
+const plainTitle = (s: string) => loose(s.replace(/\s*[([][^)\]]*[)\]]|\s+-\s+.*(remaster|version|edit|mix).*$/gi, '')) || loose(s)
 
 /** Alles, was die eigene Bibliothek aus dem Internet ergänzen kann. */
 export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: string }, lidarrImage: (mbid: string) => Promise<string | undefined>): OnlineSources {
@@ -89,7 +89,7 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
       if (exact) return text(await exact.json())
       const list = await ask(`${urls.lrclib}/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`, 8000)
       const hits = ((await list?.json()) as any[] ?? []).filter((r) =>
-        Math.abs(r.duration - seconds) <= 3 && plainTitle(r.trackName ?? r.name ?? '') === plainTitle(title) && norm(r.artistName ?? '').includes(norm(artist).split(/ feat|, | & /)[0]!))
+        Math.abs(r.duration - seconds) <= 3 && plainTitle(r.trackName ?? r.name ?? '') === plainTitle(title) && loose(r.artistName ?? '').includes(loose(artist).split(/ feat|, | & /)[0]!))
       return text(hits.find((r) => r.syncedLyrics) ?? hits[0])
     },
   }

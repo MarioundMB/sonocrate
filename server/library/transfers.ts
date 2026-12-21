@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { SourceError } from '../source.ts'
 import type { ListedPlaylist } from '../playlist-file.ts'
-import { norm, transaction, type Row } from './db.ts'
+import { loose, norm, transaction, type Row } from './db.ts'
 import type { Library } from './library.ts'
 
 export interface FoundAlbum { id: string; title: string; artist: string }
@@ -17,7 +17,7 @@ export interface Transfer {
 
 /** Ohne „(Remastered 2011)“, „- Radio Edit“ und „feat. X“ */
 export const plainTitle = (s: string) =>
-  norm(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+[^-]*(remaster|version|edit|mix|live|mono|stereo)[^-]*$/i, '').replace(/\s+(feat|ft)\.?\s.*$/i, '')) || norm(s)
+  loose(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+[^-]*(remaster|version|edit|mix|live|mono|stereo)[^-]*$/i, '').replace(/\s+(feat|ft)\.?\s.*$/i, '')) || loose(s)
 /** „A, B“ kann zwei Künstler meinen oder einer sein wie „Tyler, The Creator“. Deshalb gelten beide Lesarten. */
 export const artistNames = (s = '') => [...new Set([s, ...s.split(/;|\s+(?:feat|ft)\.?\s+/i), ...s.split(/[;,&]|\s+(?:feat|ft)\.?\s+/i)].map((x) => x.trim()).filter(Boolean))]
 
@@ -127,8 +127,8 @@ export class Transfers {
 }
 
 function match(index: Map<string, Row[]>, s: { title: string; artist: string; album?: string; seconds?: number }, all: (name: string) => string[]): string | null {
-  const names = new Set(artistNames(s.artist).flatMap(all).map(norm))
-  const hits = (index.get(plainTitle(s.title)) ?? []).filter((x) => [x.mainArtist, ...artistNames(x.artist)].some((n) => names.has(norm(n))))
+  const names = new Set(artistNames(s.artist).flatMap(all).map(loose))
+  const hits = (index.get(plainTitle(s.title)) ?? []).filter((x) => [x.mainArtist, ...artistNames(x.artist)].some((n) => names.has(loose(n))))
   // Gleicher Titel, aber deutlich andere Länge ist meist eine andere Aufnahme.
   const near = s.seconds ? hits.filter((x) => Math.abs(x.duration - s.seconds!) <= 12) : hits
   const score = (x: Row) => (norm(x.title) === norm(s.title) ? 2 : 0) + (s.album && norm(x.album ?? '') === norm(s.album) ? 1 : 0)

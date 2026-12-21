@@ -6,7 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
 import { isMbid, Lidarr, LidarrError, type Kind, type LidarrConfig, type LidarrState } from './lidarr.ts'
 import { importNavidrome } from './library/import.ts'
-import { norm } from './library/db.ts'
+import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
@@ -576,7 +576,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const id = library?.names.idOf(library.names.resolve(name))
     const known = id && library!.artistMbid(id)
     if (known) return known
-    const found = await musicbrainz.find(library?.names.all(name) ?? name, (a, b) => norm(a) === norm(b))
+    const found = await musicbrainz.find(library?.names.all(name) ?? name, (a, b) => loose(a) === loose(b))
     if (id) library!.names.remember(id, found)
     return found
   }

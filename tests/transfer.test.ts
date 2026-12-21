@@ -10,6 +10,7 @@ import { calls, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
 import { startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
+import { plainTitle } from '../server/library/transfers.ts'
 import { parsePlaylists } from '../server/playlist-file.ts'
 
 describe('Playlist-Dateien', () => {
@@ -17,6 +18,22 @@ describe('Playlist-Dateien', () => {
   it('liest Exportify mit Kommas, Anführungszeichen und Millisekunden', () => {
     expect(one('\uFEFF"Track URI","Track Name","Artist URI(s)","Artist Name(s)","Album Name","Album Artist Name(s)","Track Duration (ms)"\r\n"x","Say ""Hi"", Bob","y","Tyler, The Creator","IGOR","Tyler, The Creator","201000"\r\n'))
       .toEqual([{ title: 'Say "Hi", Bob', artist: 'Tyler, The Creator', album: 'IGOR', albumArtist: 'Tyler, The Creator', seconds: 201 }])
+  })
+  // Dieselben Spalten wie bei Exportify, die Überschriften je nach Sprache
+  const spotify = (head: string) => `${head}\n"spotify:track:1","Nacht - Acoustic","spotify:artist:a, spotify:artist:b","Karla, Bert","spotify:album:x","Nacht (Acoustic)","spotify:artist:a","Karla","2025-12-08","https://bild","1","1","195839","","false"\n"spotify:track:2","","spotify:artist:v","","spotify:album:y","","spotify:artist:v","Verschiedene Interpreten","0000","","1","12","0","","false"\n`
+  const SONG = { title: 'Nacht - Acoustic', artist: 'Karla, Bert', album: 'Nacht (Acoustic)', albumArtist: 'Karla', seconds: 195.839 }
+  it('liest den deutschen Export aus Spotify', () => {
+    expect(one(spotify('"Track-URI","Track-Name","Künstler-URI(s)","Künstlername(n)","Album-URI","Album-Name","Album-Künstler-URI(s)","Album-Künstlername(n)","Veröffentlichungsdatum des Albums","Album-Bild-URL","Disc-Nummer","Track-Nummer","Track-Dauer (ms)","Track-Vorschau-URL","Explizit"'))).toEqual([SONG])
+  })
+  it('liest Spotify-Exporte auch in Sprachen, die es nicht kennt', () => {
+    expect(one(spotify('"A1","A2","A3","A4","A5","A6","A7","A8","A9","A10","A11","A12","Długość (ms)","A14","A15"'))).toEqual([SONG])
+  })
+  it('erfindet keine Songs aus Tabellen, die es nicht versteht', () => {
+    expect(() => one('Foo,Bar,Baz,Qux\nx,Nacht - Acoustic,y,z')).toThrow('Spalten')
+  })
+  it('nimmt Apostrophe und Striche, wie sie kommen', () => {
+    expect(plainTitle('Don’t Stay')).toBe(plainTitle("Don't Stay"))
+    expect(plainTitle('One‐X')).toBe(plainTitle('One-X'))
   })
   it('trennt mehrere Playlists aus einer TuneMyMusic-Datei', () => {
     expect(parsePlaylists('Track name,Artist name,Album,Playlist name,Type,ISRC\nA,X,,Sommer,Playlist,\nB,Y,Z,Winter,Playlist,\nC,X,,Sommer,Playlist,', 'x').map((l) => [l.name, l.songs.length])).toEqual([['Sommer', 2], ['Winter', 1]])

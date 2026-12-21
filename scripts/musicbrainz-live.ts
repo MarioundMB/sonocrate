@@ -71,4 +71,14 @@ for (const [title, artist, album, expected] of [
   console.log(`${artist} – ${title}: ${hit?.artist} / ${hit?.title}${expected && hit?.title !== expected ? `  (erwartet: ${expected})` : ''}`)
   assert.ok(hit)
 }
+// Schreibweisen von Spotify, die bei MusicBrainz anders aussehen. Kleine Künstler darf es dort nicht geben.
+for (const [title, artist, album, albumArtist] of [
+  ["Don't Stay", 'Linkin Park', 'Meteora (Bonus Edition)', ''], ['Animal I Have Become', 'Three Days Grace', 'One-X', ''], ['Change My Life', 'Ashes Remain', "What I've Become", ''],
+  ['Fighting Myself', 'Linkin Park', 'Meteora 20th Anniversary Edition', ''], ['The Diary Of Jane', 'Breaking Benjamin', 'Shallow Bay: The Best Of Breaking Benjamin (Explicit)', ''],
+  ['The Kill', 'Thirty Seconds To Mars', 'A Beautiful Lie', ''], ['Junge', 'Die Ärzte', 'Jazz ist anders', ''], ['FEEL NOTHING', 'The Plot In You', 'DISPOSE', ''], ['Falling Apart', 'Papa Roach', 'F.E.A.R. (Deluxe Edition)', ''],
+  ['Break The Silence', 'Nevertel, Sleep Theory', 'Start Again', 'Nevertel'], ['DArkSide', 'Bring Me The Horizon', 'POST HUMAN: NeX GEn', ''], ['Smoke', 'Punched Orange', 'ALL THE SMOKE INSIDE', ''], ['Same Sky', 'DEADLUVE', 'Same Sky', ''],
+] as const) {
+  const hit = await patient(() => mb.albumOf({ title, artists: artistNames(artist), album, albumArtists: artistNames(albumArtist || artist) }, loose))
+  console.log(`Spotify: ${artist} – ${title} [${album}] → ${hit ? `${hit.artist} / ${hit.title}` : 'nicht gefunden'}`)
+}
 store.close()
