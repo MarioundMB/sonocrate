@@ -189,8 +189,16 @@ export class Lidarr {
     return new Set(albums.filter((a) => a.monitored).map((a) => a.foreignAlbumId as string))
   }
 
-  /** Aktueller Stand für mehrere Anfragen mit möglichst wenigen Aufrufen. */
-  async states(items: { kind: Kind; foreignId: string }[]): Promise<Map<string, LidarrState>> {
+  /**
+   * Startet die Suche nach Alben. Beim Hinzufügen reicht `searchForNewAlbum` nicht: Ist der Künstler neu,
+   * übergeht Lidarr den Wunsch und sucht erst viel später oder gar nicht.
+   */
+  async searchAlbums(albumIds: number[]): Promise<void> {
+    await this.req('POST', '/command', { name: 'AlbumSearch', albumIds })
+  }
+
+  /** Aktueller Stand für mehrere Anfragen mit möglichst wenigen Aufrufen. `onIdle` meldet Alben, nach denen Lidarr noch nie gesucht hat. */
+  async states(items: { kind: Kind; foreignId: string }[], onIdle?: (foreignId: string, albumId: number) => void): Promise<Map<string, LidarrState>> {
     const queue = await this.req<{ records: any[] }>('GET', '/queue?page=1&pageSize=500')
     const result = new Map<string, LidarrState>()
     await Promise.all(
@@ -201,6 +209,8 @@ export class Lidarr {
         const queued = queue.records.some((r) => (kind === 'album' ? r.albumId : r.artistId) === hit.id)
         const percent = hit.statistics?.percentOfTracks ?? 0
         const files = hit.statistics?.trackFileCount ?? 0
+        // Ohne Titelliste holt Lidarr die Angaben gerade noch, dann ist es für eine Suche zu früh.
+        if (kind === 'album' && hit.monitored && !queued && !files && !hit.lastSearchTime && hit.statistics?.totalTrackCount !== 0) onIdle?.(foreignId, hit.id)
         result.set(
           foreignId,
           queued ? 'downloading' : files > 0 && percent >= 100 ? 'available' : files > 0 ? 'partial' : 'searching',

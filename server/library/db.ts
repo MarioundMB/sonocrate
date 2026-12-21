@@ -98,6 +98,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
       mbAlbum TEXT, foundTitle TEXT, foundArtist TEXT,
       PRIMARY KEY (playlistId, ord)
     );
+    -- Übertragungen, deren fehlende Alben von allein angefragt werden
+    CREATE TABLE IF NOT EXISTS transfer_auto (playlistId TEXT PRIMARY KEY REFERENCES playlists ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS playlist_songs (
       playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE,
       pos INTEGER NOT NULL,

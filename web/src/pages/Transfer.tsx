@@ -3,6 +3,7 @@ import { Check, Download, FileUp, ListMusic } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ErrorNote, Loading } from '../components/bits'
+import { Toggle } from '../components/Sound'
 import { api, songCount } from '../lib/api'
 import { queryClient, useMe, useTransfer, useTransfers } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
@@ -23,11 +24,13 @@ export function TransferPage() {
   const navigate = useNavigate()
   const picker = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
+  const [auto, setAuto] = useState(false)
+  const me = useMe().data
   const old = useTransfers().data ?? []
   const send = useMutation({
     mutationFn: async (parts: { name: string; text: string }[]) => {
       const ids: string[] = []
-      for (const p of parts) ids.push(...(await api.post<{ ids: string[] }>('/api/transfers', p)).ids)
+      for (const p of parts) ids.push(...(await api.post<{ ids: string[] }>('/api/transfers', { ...p, auto })).ids)
       return ids
     },
     onSuccess: (ids) => {
@@ -56,6 +59,7 @@ export function TransferPage() {
           e.target.value = ''
           if (files.length) send.mutate(await Promise.all(files.map(async (f) => ({ name: f.name.replace(/\.\w+$/, '').replaceAll('_', ' '), text: await readText(f) }))))
         }} />
+        {me?.lidarr && <AutoRow on={auto} admin={me.isAdmin} onChange={setAuto} />}
         <button className="pill accent" disabled={send.isPending} onClick={() => picker.current?.click()}><FileUp size={18} />{send.isPending ? 'Lese…' : 'Dateien auswählen'}</button>
         <details className="set-details"><summary>Oder Liste einfügen</summary>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={'Künstler - Titel\nKünstler - Titel'} aria-label="Songliste" />
@@ -77,6 +81,11 @@ export function TransferPage() {
   )
 }
 
+const AutoRow = ({ on, admin, onChange }: { on: boolean; admin: boolean; onChange: (on: boolean) => void }) => (
+  <div className="set-row"><span><b>Fehlende Alben gleich suchen</b><small>{admin ? 'Sonocrate fragt sie von selbst an, und Lidarr sucht sofort danach.' : 'Sonocrate fragt sie von selbst an. Ein Admin gibt sie frei.'} Es kommt immer das ganze Album, das kann viel Speicherplatz brauchen.</small></span>
+    <Toggle on={on} label="Fehlende Alben gleich suchen" onChange={onChange} /></div>
+)
+
 export function TransferDetailPage() {
   const { id = '' } = useParams()
   const me = useMe().data
@@ -85,6 +94,10 @@ export function TransferDetailPage() {
   const ask = useMutation({
     mutationFn: (albums: string[]) => api.post<{ count: number }>(`/api/transfers/${id}/request`, { albums }), onError: toastError,
     onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: ['transfers', id] }), queryClient.invalidateQueries({ queryKey: ['requests'] })]),
+  })
+  const auto = useMutation({
+    mutationFn: (on: boolean) => api.put(`/api/transfers/${id}/auto`, { on }), onError: toastError,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['transfers', id] }),
   })
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="list" />
@@ -100,6 +113,7 @@ export function TransferDetailPage() {
         <div className="scan" role="progressbar" aria-label="Vorhandene Songs" aria-valuemin={0} aria-valuemax={t.total} aria-valuenow={t.found}><i style={{ transform: `scaleX(${t.found / t.total})` }} /><span>{missing ? `${songCount(missing)} ${missing === 1 ? 'fehlt' : 'fehlen'} noch` : 'Alles da'}</span></div>
         {missing > 0 && <p className="muted">Fehlende Songs rutschen von selbst an ihren Platz, sobald sie auf dem Server liegen.</p>}
         {me?.lidarr && t.searching > 0 && <p className="muted" role="status">Suche die Alben heraus, noch {songCount(t.searching)}. Das dauert etwa eine Sekunde je Song und läuft auch weiter, wenn du die Seite schließt.</p>}
+        {me?.lidarr && missing > 0 && <AutoRow on={auto.isPending ? auto.variables : t.auto} admin={me.isAdmin} onChange={(on) => auto.mutate(on)} />}
       </section>
       {me?.lidarr && t.albums.length > 0 && (
         <section className="set-card">

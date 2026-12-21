@@ -87,13 +87,22 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
 
   // Ist eine Anfrage in Lidarr fertig, soll die Musik gleich auftauchen und nicht erst beim nächsten Einlesen.
   const finished = new Set<string>()
+  /** Alben, für die Sonocrate die Suche in Lidarr schon angestoßen hat */
+  const searched = new Set<string>()
   let firstLook = true
   const lookForFinished = async () => {
     const client = lidarr
     if (!client || !library) return
     const open = store.list().filter((r) => r.decision === 'approved' && !finished.has(r.foreignId) && Date.now() - r.createdAt < 14 * 86_400_000)
     if (!open.length) { firstLook = false; return }
-    const states = await client.states(open)
+    const idle: [string, number][] = []
+    const states = await client.states(open, (foreignId, albumId) => { if (!searched.has(foreignId)) idle.push([foreignId, albumId]) })
+    // In kleinen Portionen, damit die Suchquellen nicht wegen zu vieler Anfragen sperren.
+    const batch = idle.slice(-15)
+    if (batch.length) {
+      batch.forEach(([id]) => searched.add(id))
+      await client.searchAlbums(batch.map(([, id]) => id)).catch(() => batch.forEach(([id]) => searched.delete(id)))
+    }
     const done = open.filter((r) => states.get(r.foreignId) === 'available')
     done.forEach((r) => finished.add(r.foreignId))
     if (done.length && !firstLook) library.scanner.rescan()
@@ -103,6 +112,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const requestTimer = setInterval(() => {
     if (looking) return
     looking = true
+    autoAsk()
     void lookForFinished().catch(() => {}).finally(() => { looking = false })
   }, cfg.lidarrPollSeconds * 1000)
 
@@ -708,13 +718,15 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const t = needLibrary().transfers.get(user.username, id)
     return { ...t, asking: asking.get(id) ?? null, albums: t.albums.map((a) => ({ ...a, requested: store.byForeignId(a.id)?.decision ?? null })) }
   }
-  app.post<{ Body: { name?: unknown; text?: unknown } }>('/api/transfers', { bodyLimit: 20_000_000 }, async (req, reply) => {
+  app.post<{ Body: { name?: unknown; text?: unknown; auto?: unknown } }>('/api/transfers', { bodyLimit: 20_000_000 }, async (req, reply) => {
     const { username } = await requireUser(req)
-    const { name, text } = req.body ?? {}
+    const { name, text, auto } = req.body ?? {}
     if (typeof text !== 'string') throw new HttpError(400, 'Es fehlt eine Datei oder eine Liste')
     const lists = parsePlaylists(text, (typeof name === 'string' && name.trim()) || 'Übertragene Playlist')
     reply.code(201)
-    return { ids: needLibrary().transfers.create(username, lists) }
+    const ids = needLibrary().transfers.create(username, lists)
+    if (auto === true && lidarr) for (const id of ids) needLibrary().transfers.setAuto(username, id, true)
+    return { ids }
   })
   app.get('/api/transfers', async (req) => ({ items: needLibrary().transfers.list((await requireUser(req)).username) }))
   app.get<{ Params: { id: string } }>('/api/transfers/:id', async (req) => presentTransfer(await requireUser(req), req.params.id))
@@ -729,6 +741,21 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     if (asking.get(id)?.running) throw new HttpError(409, 'Die Anfragen laufen schon')
     if (!user.isAdmin) todo = todo.slice(0, Math.max(0, cfg.maxOpenRequests - store.countPending(user.username)))
     if (!todo.length) throw new HttpError(user.isAdmin ? 400 : 429, user.isAdmin ? 'Es ist nichts mehr anzufragen' : 'Du hast schon zu viele offene Anfragen')
+    askAlbums(user, id, todo)
+    return reply.code(202).send({ count: todo.length })
+  })
+  /** Fehlende Alben von allein anfragen, auch solche, die erst später gefunden werden */
+  app.put<{ Params: { id: string }; Body: { on?: unknown } }>('/api/transfers/:id/auto', async (req) => {
+    const user = await requireUser(req)
+    needLidarr()
+    if (typeof req.body?.on !== 'boolean') throw new HttpError(400, 'Ungültige Angabe')
+    needLibrary().transfers.setAuto(user.username, req.params.id, req.body.on)
+    refused.clear()
+    autoAsk()
+    return { ok: true }
+  })
+
+  const askAlbums = (user: User, id: string, todo: string[]) => {
     const state = { done: 0, total: todo.length, error: null as string | null, running: true }
     asking.set(id, state)
     void (async () => {
@@ -740,13 +767,26 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
           failures = 0
         } catch (err) {
           state.error = (err as Error).message
+          refused.set(album, Date.now())
           if (!(err instanceof HttpError) && ++failures >= 3) break
         }
         state.done++
       }
     })().catch(() => {}).finally(() => { state.running = false })
-    return reply.code(202).send({ count: todo.length })
-  })
+  }
+  /** Was von allein nicht ging, kommt erst nach ein paar Stunden wieder dran. */
+  const refused = new Map<string, number>()
+  function autoAsk() {
+    if (!lidarr || !library || closing) return
+    for (const { id, owner } of library.transfers.autos()) {
+      const user = library.users.list().find((u) => u.username === owner)
+      if (!user || asking.get(id)?.running) continue
+      const room = user.isAdmin ? Infinity : cfg.maxOpenRequests - store.countPending(owner)
+      const todo = library.transfers.get(owner, id).albums.map((a) => a.id)
+        .filter((a) => !store.byForeignId(a) && Date.now() - (refused.get(a) ?? 0) > 6 * 3_600_000).slice(0, Math.max(0, room))
+      if (todo.length) askAlbums(user, id, todo)
+    }
+  }
 
   const findRow = (id: string) => {
     const row = store.get(Number(id))

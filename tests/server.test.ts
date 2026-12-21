@@ -120,7 +120,7 @@ describe('Lidarr-Anfragen', () => {
       artist: { rootFolderPath: '/music', qualityProfileId: 1, metadataProfileId: 1, addOptions: { monitor: 'none' } },
     })
     const list = await app.inject({ url: '/api/requests', headers })
-    expect(list.json().items[0].status).toBe('downloading')
+    expect(list.json().items[0].status).toBe('searching')
   })
   it('hält Anfragen von Gästen zurück, bis ein Admin freigibt', async () => {
     const guest = await login('gast')

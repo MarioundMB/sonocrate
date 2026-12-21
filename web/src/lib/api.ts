@@ -75,7 +75,7 @@ export interface DiscoverAlbum extends DiscoverGroup {
   discs: { title?: string; tracks: { number: string; title: string; artist?: string; seconds?: number }[] }[]
 }
 export interface Transfer {
-  id: string; name: string; total: number; found: number; searching: number
+  id: string; name: string; total: number; found: number; searching: number; auto: boolean
   albums: { id: string; title: string; artist: string; songs: number; requested: string | null }[]
   unknown: { title: string; artist: string }[]
   asking: { done: number; total: number; error: string | null; running: boolean } | null

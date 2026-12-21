@@ -52,6 +52,11 @@ function finishLater(album: any) {
   }, 20_000).unref()
 }
 
+function search(album: any) {
+  album.lastSearchTime = new Date().toISOString()
+  finishLater(album)
+}
+
 export function startLidarr(port: number): Promise<Server> {
   const server = createServer(async (req, res) => {
     let raw = ''
@@ -92,15 +97,19 @@ export function startLidarr(port: number): Promise<Server> {
         return artist ? send(artist, 201) : send([{ errorMessage: 'Profil fehlt' }], 400)
       }
       case 'POST /album': {
+        const known = libArtists.some((a) => a.foreignArtistId === body.artist?.foreignArtistId)
         const artist = addArtist(body.artist)
         if (!artist) return send([{ errorMessage: 'Profil fehlt' }], 400)
         const album = { ...body, id: libAlbums.length + 1, artistId: artist.id, statistics: { trackFileCount: 0, percentOfTracks: 0 } }
         libAlbums.push(album)
-        finishLater(album)
+        // Wie das echte Lidarr: Bei einem neuen Künstler bleibt der Suchwunsch liegen.
+        if (known && body.addOptions?.searchForNewAlbum) search(album)
         return send(album, 201)
       }
       case 'PUT /album/monitor': return send([], 202)
-      case 'POST /command': return send({ id: 1 }, 201)
+      case 'POST /command':
+        if (body.name === 'AlbumSearch') libAlbums.filter((a) => body.albumIds.includes(a.id)).forEach(search)
+        return send({ id: 1 }, 201)
       default: return send({ message: `Mock kennt ${req.method} ${path} nicht` }, 404)
     }
   })

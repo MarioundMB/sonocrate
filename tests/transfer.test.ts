@@ -152,6 +152,32 @@ describe('Playlists übertragen', () => {
     expect(after.albums.map((a: any) => a.requested).sort()).toEqual([null, 'pending'].sort())
     expect((await call('POST', `/api/transfers/${id}/request`, guest, { albums })).statusCode).toBe(429)
   })
+  it('fragt mit Haken von allein an und stößt die Suche an, die Lidarr bei neuen Künstlern auslässt', async () => {
+    const other = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-auto-')), SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', LIDARR_POLL_SECONDS: '0.1', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}` }))
+    const ask = async (method: any, url: string, payload?: object, headers = h) => other.inject({ method, url, headers, payload })
+    const h: Record<string, string> = {}
+    const c = (await ask('POST', '/api/setup', { username: 'chef', password: 'geheim-genug' })).cookies[0]!
+    h.cookie = `${c.name}=${c.value}`
+    resetLidarr()
+    calls.length = 0
+    const text = 'Velvet Antenna - Signal Lost, Teil 1\nVelvet Antenna - Static Bloom, Teil 1'
+    const manual = (await ask('POST', '/api/transfers', { name: 'Ohne', text })).json().ids[0]
+    const read = async () => (await ask('GET', `/api/transfers/${manual}`)).json()
+    expect((await until(read, (x) => !x.searching)).auto).toBe(false)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(calls).toEqual([])
+    expect((await ask('PUT', `/api/transfers/${manual}/auto`, { on: 'ja' })).statusCode).toBe(400)
+    expect((await ask('PUT', `/api/transfers/${manual}/auto`, { on: true })).statusCode).toBe(200)
+    const t = await until(read, (x) => x.albums.every((a: any) => a.requested === 'approved'))
+    expect(t.auto).toBe(true)
+    // Der erste legt den Künstler neu an, nur nach ihm muss Sonocrate selbst suchen lassen. Und zwar genau einmal.
+    const searches = () => calls.filter((x) => x.path === '/command').map((x) => x.body)
+    await until(async () => searches(), (x) => x.length > 0)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(searches()).toEqual([{ name: 'AlbumSearch', albumIds: [1] }])
+    expect(calls.filter((x) => x.path === '/album')).toHaveLength(2)
+    await other.close()
+  })
   it('meldet unlesbare Dateien verständlich', async () => {
     const res = await call('POST', '/api/transfers', admin, { text: 'quatsch' })
     expect(res.statusCode).toBe(400)

@@ -13,6 +13,8 @@ export interface Transfer {
   searching: number
   albums: TransferAlbum[]
   unknown: { title: string; artist: string }[]
+  /** Fehlende Alben von allein anfragen */
+  auto: boolean
 }
 
 /** So lange gilt „nicht gefunden“. Neue Songs stehen bei MusicBrainz oft erst nach Wochen. */
@@ -109,12 +111,18 @@ export class Transfers {
     const open = rows.filter((r) => !r.songId)
     const waits = (r: Row) => !r.searched || (!r.mbAlbum && r.searched < Date.now() - RETRY)
     return {
+      auto: !!this.db.prepare('SELECT 1 FROM transfer_auto WHERE playlistId = ?').get(id),
       id, name: list.name, total: rows.length, found: rows.length - open.length,
       searching: open.filter(waits).length,
       albums: [...albums.values()].sort((a, b) => b.songs - a.songs || a.artist.localeCompare(b.artist)),
       unknown: open.filter((r) => !waits(r) && !r.mbAlbum).map((r) => ({ title: r.title, artist: r.artist })),
     }
   }
+  setAuto(user: string, id: string, on: boolean) {
+    this.get(user, id) // wirft, wenn sie jemand anderem gehört
+    this.db.prepare(on ? 'INSERT OR IGNORE INTO transfer_auto VALUES (?)' : 'DELETE FROM transfer_auto WHERE playlistId = ?').run(id)
+  }
+  autos = () => this.db.prepare('SELECT t.playlistId AS id, p.owner FROM transfer_auto t JOIN playlists p ON p.id = t.playlistId').all() as { id: string; owner: string }[]
   list(user: string): { id: string; name: string; total: number; found: number }[] {
     return this.db.prepare(`SELECT p.id, p.name, count(*) AS total, count(t.songId) AS found FROM transfer_songs t JOIN playlists p ON p.id = t.playlistId
       WHERE p.owner = ? GROUP BY p.id ORDER BY p.changed DESC`).all(user) as any
