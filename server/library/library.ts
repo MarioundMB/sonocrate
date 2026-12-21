@@ -1,0 +1,305 @@
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import type { Session } from '../session.ts'
+import { SourceError, type Media, type Params, type Source } from '../source.ts'
+import { norm, openDb, transaction, type Row, type Value } from './db.ts'
+import { parseLyrics } from './lyrics.ts'
+import { Covers, original, transcode } from './media.ts'
+import { AUDIO, Scanner } from './scanner.ts'
+import { Users } from './users.ts'
+
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ''
+const many = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v])
+const int = (v: string | string[] | undefined, fallback: number, max = 500) => {
+  const n = Number(one(v))
+  return one(v) !== '' && Number.isFinite(n) ? Math.max(0, Math.min(Math.floor(n), max)) : fallback
+}
+const iso = (ms: number) => new Date(ms).toISOString()
+const missing = (what: string) => new SourceError(`${what} nicht gefunden`, 70)
+
+/** Die eigene Bibliothek. Antwortet in derselben Form wie die Subsonic-API. */
+export class Library implements Source {
+  readonly kind = 'eigen'
+  readonly db: DatabaseSync
+  readonly users: Users
+  readonly scanner: Scanner
+  private covers: Covers
+  private timer?: ReturnType<typeof setInterval>
+
+  constructor(private root: string, dataDir: string) {
+    this.db = openDb(dataDir)
+    this.users = new Users(this.db)
+    this.scanner = new Scanner(this.db, root)
+    this.covers = new Covers(this.db, root, join(dataDir, 'cover'))
+  }
+
+  /** Scannt sofort und danach regelmäßig. Unveränderte Dateien werden dabei nur angeschaut, nicht gelesen. */
+  watch(minutes: number) {
+    void this.scanner.scan()
+    if (minutes > 0) this.timer = setInterval(() => void this.scanner.scan(), minutes * 60_000)
+  }
+  async close() {
+    clearInterval(this.timer)
+    await this.scanner.stop()
+    this.db.close()
+  }
+
+  login = (username: string, password: string) => this.users.login(username, password)
+  whoami = async (session: Session) => this.users.check(session)
+
+  stats() {
+    const s = this.db.prepare('SELECT count(*) AS songs, coalesce(sum(duration), 0) AS duration, coalesce(sum(size), 0) AS size FROM songs WHERE missing = 0').get() as Row
+    const n = (table: string) => (this.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as Row).n as number
+    const lost = (this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 1').get() as Row).n as number
+    return { ...s, albums: n('albums'), artists: n('artists'), missing: lost }
+  }
+
+  // --- Abfragen ---------------------------------------------------------------
+
+  private songs(user: string, tail: string, ...args: Value[]) {
+    return (this.db.prepare(`
+      SELECT s.*, st.at AS starred, p.count AS playCount, p.last AS last FROM songs s
+      LEFT JOIN stars st ON st.username = ? AND st.kind = 'song' AND st.itemId = s.id
+      LEFT JOIN plays p ON p.username = ? AND p.songId = s.id
+      WHERE s.missing = 0 ${tail}`).all(user, user, ...args) as Row[]).map((s) => ({
+      id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: s.artist, artistId: s.artistId,
+      track: s.track ?? undefined, discNumber: s.disc ?? undefined, year: s.year ?? undefined, genre: s.genre ?? undefined,
+      coverArt: s.albumId, duration: Math.round(s.duration), suffix: s.suffix, contentType: AUDIO[s.suffix], bitRate: s.bitRate ?? undefined,
+      created: iso(s.created), playCount: s.playCount ?? 0, starred: s.starred ? iso(s.starred) : undefined,
+      replayGain: s.gain === null ? undefined : { trackGain: s.gain, trackPeak: s.peak ?? undefined },
+    }))
+  }
+  private albums(user: string, tail: string, ...args: Value[]) {
+    return (this.db.prepare(`
+      SELECT a.*, st.at AS starred FROM albums a
+      LEFT JOIN stars st ON st.username = ? AND st.kind = 'album' AND st.itemId = a.id ${tail}`).all(user, ...args) as Row[]).map((a) => ({
+      id: a.id, name: a.name, artist: a.artist, artistId: a.artistId, year: a.year ?? undefined, genre: a.genre ?? undefined,
+      coverArt: a.id, songCount: a.songCount, duration: Math.round(a.duration), created: iso(a.created),
+      starred: a.starred ? iso(a.starred) : undefined,
+    }))
+  }
+  private artists(user: string, tail: string, ...args: Value[]) {
+    return (this.db.prepare(`
+      SELECT a.*, st.at AS starred FROM artists a
+      LEFT JOIN stars st ON st.username = ? AND st.kind = 'artist' AND st.itemId = a.id ${tail}`).all(user, ...args) as Row[]).map((a) => ({
+      id: a.id, name: a.name, sort: a.sort as string, coverArt: a.coverArt ?? undefined, albumCount: a.albumCount,
+      starred: a.starred ? iso(a.starred) : undefined,
+    }))
+  }
+
+  private albumList(user: string, p: Params) {
+    const page = [int(p.size, 10), int(p.offset, 0, 1e7)]
+    const played = (order: string) =>
+      this.albums(user, `JOIN (SELECT s.albumId, max(p.last) AS last, sum(p.count) AS count FROM plays p JOIN songs s ON s.id = p.songId
+        WHERE p.username = ? GROUP BY s.albumId) x ON x.albumId = a.id ORDER BY ${order} DESC LIMIT ? OFFSET ?`, user, ...page)
+    switch (one(p.type)) {
+      case 'recent': return played('x.last')
+      case 'frequent': return played('x.count')
+      case 'random': return this.albums(user, 'ORDER BY random() LIMIT ?', page[0]!)
+      case 'alphabeticalByName': return this.albums(user, 'ORDER BY a.sort LIMIT ? OFFSET ?', ...page)
+      case 'byGenre': return this.albums(user, 'WHERE a.id IN (SELECT albumId FROM songs WHERE missing = 0 AND genre = ?) ORDER BY a.sort LIMIT ? OFFSET ?', one(p.genre), ...page)
+      default: return this.albums(user, 'ORDER BY a.created DESC, a.sort LIMIT ? OFFSET ?', ...page)
+    }
+  }
+
+  /** Jedes Wort muss vorkommen, Reihenfolge egal. Treffer am Anfang stehen oben. */
+  private search(user: string, p: Params) {
+    const words = norm(one(p.query)).split(' ').filter(Boolean).slice(0, 8)
+    if (!words.length) return { artist: [], album: [], song: [] }
+    const like = (w: string) => `%${w.replace(/[\\%_]/g, '\\$&')}%`
+    const where = (col: string) => words.map(() => `${col} LIKE ? ESCAPE '\\'`).join(' AND ')
+    const args = words.map(like)
+    const starts = `${like(words.join(' ')).slice(1)}`
+    return {
+      artist: this.artists(user, `WHERE ${where('a.search')} ORDER BY a.search LIKE ? ESCAPE '\\' DESC, a.sort LIMIT ?`, ...args, starts, int(p.artistCount, 20)),
+      album: this.albums(user, `WHERE ${where('a.search')} ORDER BY a.search LIKE ? ESCAPE '\\' DESC, a.sort LIMIT ?`, ...args, starts, int(p.albumCount, 20)),
+      song: this.songs(user, `AND ${where('s.search')} ORDER BY s.search LIKE ? ESCAPE '\\' DESC, playCount DESC, s.title LIMIT ?`, ...args, starts, int(p.songCount, 20)),
+    }
+  }
+
+  /** Ohne Internetdienst: gleiches Genre, ähnliche Jahre, ein paar vom selben Künstler. */
+  private similar(user: string, id: string, count: number) {
+    const seed = this.db.prepare('SELECT artistId, genre, year FROM songs WHERE missing = 0 AND (id = ? OR artistId = ? OR albumId = ?) ORDER BY id = ? DESC, genre IS NULL LIMIT 1')
+      .get(id, id, id, id) as Row | undefined
+    if (!seed) throw missing('Song')
+    return this.songs(user, `AND s.id <> ? AND (s.artistId = ? OR s.genre = ?)
+      ORDER BY abs(random() / 9223372036854775807.0) + (CASE WHEN s.artistId = ? THEN 0.35 ELSE 0 END)
+        + min(abs(coalesce(s.year, 0) - ?), 40) / 60.0 LIMIT ?`,
+      id, seed.artistId, seed.genre, seed.artistId, seed.year ?? 0, count)
+  }
+
+  // --- Playlists --------------------------------------------------------------
+
+  private playlists(user: string, tail = '', ...args: Value[]) {
+    return (this.db.prepare(`
+      SELECT p.*, count(s.id) AS songCount, coalesce(sum(s.duration), 0) AS duration,
+        (SELECT s2.albumId FROM playlist_songs x JOIN songs s2 ON s2.id = x.songId AND s2.missing = 0 WHERE x.playlistId = p.id ORDER BY x.pos LIMIT 1) AS coverArt
+      FROM playlists p LEFT JOIN playlist_songs ps ON ps.playlistId = p.id LEFT JOIN songs s ON s.id = ps.songId AND s.missing = 0
+      WHERE (p.owner = ? OR p.public = 1) ${tail} GROUP BY p.id ORDER BY p.name COLLATE NOCASE`).all(user, ...args) as Row[]).map((p) => ({
+      id: p.id, name: p.name, comment: p.comment, owner: p.owner, public: !!p.public, songCount: p.songCount,
+      duration: Math.round(p.duration), changed: iso(p.changed), coverArt: p.coverArt ?? undefined,
+    }))
+  }
+  private playlist(user: string, id: string) {
+    const list = this.playlists(user, 'AND p.id = ?', id)[0]
+    if (!list) throw missing('Playlist')
+    return list
+  }
+  private ownPlaylist(user: string, id: string) {
+    const list = this.playlist(user, id)
+    if (list.owner.toLowerCase() !== user.toLowerCase()) throw new SourceError('Das ist nicht deine Playlist', 50)
+    return list
+  }
+  private playlistSongIds = (id: string) =>
+    (this.db.prepare('SELECT songId FROM playlist_songs WHERE playlistId = ? ORDER BY pos').all(id) as Row[]).map((r) => r.songId as string)
+  private known = (ids: string[]) => {
+    const has = this.db.prepare('SELECT 1 FROM songs WHERE id = ?')
+    return ids.filter((id) => has.get(id))
+  }
+  private writeSongs(id: string, ids: string[]) {
+    this.db.prepare('DELETE FROM playlist_songs WHERE playlistId = ?').run(id)
+    const add = this.db.prepare('INSERT INTO playlist_songs VALUES (?, ?, ?)')
+    ids.forEach((songId, pos) => add.run(id, pos, songId))
+    this.db.prepare('UPDATE playlists SET changed = ? WHERE id = ?').run(Date.now(), id)
+  }
+  createPlaylist(owner: string, name: string, ids: string[], comment = ''): string {
+    const title = name.trim().slice(0, 200)
+    if (!title) throw new SourceError('Die Playlist braucht einen Namen', 10)
+    const id = `pl-${randomUUID()}`
+    transaction(this.db, () => {
+      this.db.prepare('INSERT INTO playlists VALUES (?, ?, ?, ?, 0, ?)').run(id, title, comment.slice(0, 1000), owner, Date.now())
+      this.writeSongs(id, this.known(ids))
+    })
+    return id
+  }
+
+  // --- Verteiler ----------------------------------------------------------------
+
+  async call(method: string, session: Session, p: Params): Promise<object> {
+    const { username: user } = this.users.check(session)
+    const id = one(p.id)
+    switch (method) {
+      case 'getAlbumList2': return { albumList2: { album: this.albumList(user, p) } }
+      case 'getAlbum': {
+        const album = this.albums(user, 'WHERE a.id = ?', id)[0]
+        if (!album) throw missing('Album')
+        return { album: { ...album, song: this.songs(user, 'AND s.albumId = ? ORDER BY coalesce(s.disc, 1), s.track IS NULL, s.track, s.path', id) } }
+      }
+      case 'getArtists': {
+        const index = new Map<string, object[]>()
+        for (const { sort, ...a } of this.artists(user, 'WHERE a.albumCount > 0 ORDER BY a.sort')) {
+          const letter = /^[a-z]/.test(sort) ? sort[0]!.toUpperCase() : '#'
+          index.set(letter, [...(index.get(letter) ?? []), a])
+        }
+        return { artists: { index: [...index].map(([name, artist]) => ({ name, artist })) } }
+      }
+      case 'getArtist': {
+        const artist = this.artists(user, 'WHERE a.id = ?', id)[0]
+        if (!artist) throw missing('Künstler')
+        // Wer nur auf Samplern vorkommt, zeigt eben diese.
+        const album = this.albums(user, `WHERE a.artistId = ? OR a.id IN (SELECT albumId FROM songs WHERE artistId = ? AND missing = 0) ORDER BY a.year DESC`, id, id)
+        return { artist: { ...artist, album } }
+      }
+      case 'getArtistInfo2': {
+        const genre = (this.db.prepare('SELECT genre FROM songs WHERE artistId = ? AND missing = 0 AND genre IS NOT NULL GROUP BY genre ORDER BY count(*) DESC LIMIT 1').get(id) as Row | undefined)?.genre
+        const similarArtist = genre
+          ? this.artists(user, 'WHERE a.id <> ? AND a.albumCount > 0 AND a.id IN (SELECT artistId FROM songs WHERE genre = ? AND missing = 0) ORDER BY random() LIMIT ?', id, genre, int(p.count, 8, 50)) : []
+        return { artistInfo2: { similarArtist } }
+      }
+      case 'getTopSongs':
+        return { topSongs: { song: this.songs(user, `AND s.artistId IN (SELECT id FROM artists WHERE name = ?)
+          ORDER BY (SELECT sum(count) FROM plays WHERE songId = s.id) DESC NULLS LAST, s.year DESC, s.track LIMIT ?`, one(p.artist), int(p.count, 10, 50)) } }
+      case 'getSimilarSongs2': return { similarSongs2: { song: this.similar(user, id, int(p.count, 30, 100)) } }
+      case 'getRandomSongs': return { randomSongs: { song: this.songs(user, 'ORDER BY random() LIMIT ?', int(p.size, 10)) } }
+      case 'getSongsByGenre': return { songsByGenre: { song: this.songs(user, 'AND s.genre = ? ORDER BY random() LIMIT ?', one(p.genre), int(p.count, 10)) } }
+      case 'getGenres':
+        return { genres: { genre: this.db.prepare('SELECT genre AS value, count(*) AS songCount, count(DISTINCT albumId) AS albumCount FROM songs WHERE missing = 0 AND genre IS NOT NULL GROUP BY genre').all() } }
+      case 'getSong': {
+        const song = this.songs(user, 'AND s.id = ?', id)[0]
+        if (!song) throw missing('Song')
+        return { song }
+      }
+      case 'getStarred2':
+        return { starred2: {
+          song: this.songs(user, 'AND st.at IS NOT NULL ORDER BY st.at DESC'),
+          album: this.albums(user, 'WHERE st.at IS NOT NULL ORDER BY st.at DESC'),
+          artist: this.artists(user, 'WHERE st.at IS NOT NULL ORDER BY st.at DESC'),
+        } }
+      case 'getPlaylists': return { playlists: { playlist: this.playlists(user) } }
+      case 'getPlaylist': {
+        const list = this.playlist(user, id)
+        const byId = new Map(this.songs(user, 'AND s.id IN (SELECT songId FROM playlist_songs WHERE playlistId = ?)', id).map((s) => [s.id as string, s]))
+        // `index` zählt auch gerade fehlende Songs mit, damit beim Entfernen der richtige trifft.
+        const entry = this.playlistSongIds(id).flatMap((songId, index) => (byId.has(songId) ? [{ ...byId.get(songId)!, index }] : []))
+        return { playlist: { ...list, entry } }
+      }
+      case 'search3': return { searchResult3: this.search(user, p) }
+      case 'getLyricsBySongId': return { lyricsList: { structuredLyrics: await this.lyrics(id) } }
+      case 'getScanStatus': return { scanStatus: { scanning: this.scanner.status.scanning, count: this.scanner.status.done } }
+
+      case 'star': case 'unstar': {
+        const items = [['song', many(p.id)], ['album', many(p.albumId)], ['artist', many(p.artistId)]] as const
+        transaction(this.db, () => {
+          for (const [kind, ids] of items) for (const itemId of ids) {
+            if (method === 'unstar') this.db.prepare('DELETE FROM stars WHERE username = ? AND kind = ? AND itemId = ?').run(user, kind, itemId)
+            else if (this.db.prepare(`SELECT 1 FROM ${kind}s WHERE id = ?`).get(itemId))
+              this.db.prepare('INSERT OR IGNORE INTO stars VALUES (?, ?, ?, ?)').run(user, kind, itemId, Date.now())
+          }
+        })
+        return {}
+      }
+      case 'scrobble':
+        if (one(p.submission) !== 'false') for (const songId of this.known(many(p.id)))
+          this.db.prepare(`INSERT INTO plays VALUES (?, ?, 1, ?) ON CONFLICT DO UPDATE SET count = count + 1, last = excluded.last`).run(user, songId, Date.now())
+        return {}
+      case 'createPlaylist': return { playlist: this.playlist(user, this.createPlaylist(user, one(p.name), many(p.songId))) }
+      case 'updatePlaylist': {
+        const list = this.ownPlaylist(user, one(p.playlistId))
+        const drop = new Set(many(p.songIndexToRemove).map(Number))
+        const add = this.known(many(p.songIdToAdd))
+        transaction(this.db, () => {
+          const name = one(p.name).trim().slice(0, 200)
+          if (name) this.db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(name, list.id)
+          if (p.comment !== undefined) this.db.prepare('UPDATE playlists SET comment = ? WHERE id = ?').run(one(p.comment).slice(0, 1000), list.id)
+          if (p.public !== undefined) this.db.prepare('UPDATE playlists SET public = ? WHERE id = ?').run(one(p.public) === 'true' ? 1 : 0, list.id)
+          if (drop.size || add.length) this.writeSongs(list.id, this.playlistSongIds(list.id).filter((_, i) => !drop.has(i)).concat(add))
+        })
+        return {}
+      }
+      case 'deletePlaylist':
+        this.db.prepare('DELETE FROM playlists WHERE id = ?').run(this.ownPlaylist(user, id).id)
+        return {}
+      default: throw new SourceError('Das kann die eigene Bibliothek noch nicht', 0)
+    }
+  }
+
+  private file(id: string): Row {
+    const song = this.db.prepare('SELECT path, suffix, lyrics FROM songs WHERE id = ? AND missing = 0').get(id) as Row | undefined
+    if (!song) throw missing('Song')
+    return { ...song, full: join(this.root, song.path) }
+  }
+
+  /** Eine .lrc- oder .txt-Datei neben dem Song geht vor dem Text im Tag. */
+  private async lyrics(id: string) {
+    const song = this.file(id)
+    const base = song.full.slice(0, -(song.suffix.length + 1))
+    for (const ext of ['.lrc', '.LRC', '.txt']) {
+      const text = await readFile(base + ext, 'utf8').catch(() => null)
+      const parsed = text && parseLyrics(text)
+      if (parsed) return [parsed]
+    }
+    const parsed = song.lyrics && parseLyrics(song.lyrics)
+    return parsed ? [parsed] : []
+  }
+
+  async media(method: string, session: Session, p: Params, opts: { range?: string; signal: AbortSignal }): Promise<Media> {
+    this.users.check(session)
+    if (method === 'getCoverArt') return this.covers.get(one(p.id), int(p.size, 640, 4000))
+    const song = this.file(one(p.id))
+    const kbit = int(p.maxBitRate, 0, 320)
+    if (one(p.format) === 'mp3' && kbit) return transcode(song.full, Math.max(64, kbit), int(p.timeOffset, 0, 86_400), opts.signal)
+    return original(song.full, song.suffix, opts.range)
+  }
+}

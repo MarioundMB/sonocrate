@@ -1,0 +1,108 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+
+export function openDb(dataDir: string): DatabaseSync {
+  mkdirSync(dataDir, { recursive: true })
+  const db = new DatabaseSync(join(dataDir, 'bibliothek.db'))
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA foreign_keys = ON;
+
+    -- Fehlende Dateien bleiben mit missing = 1 stehen. So überleben Playlists und Favoriten,
+    -- wenn eine Festplatte einmal nicht eingebunden ist.
+    CREATE TABLE IF NOT EXISTS songs (
+      id TEXT PRIMARY KEY,
+      path TEXT NOT NULL UNIQUE,
+      mtime INTEGER NOT NULL,
+      size INTEGER NOT NULL,
+      missing INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      artist TEXT NOT NULL,
+      mainArtist TEXT NOT NULL,
+      tagAlbum TEXT,
+      tagAlbumArtist TEXT,
+      track INTEGER, disc INTEGER, year INTEGER, genre TEXT,
+      duration REAL NOT NULL,
+      suffix TEXT NOT NULL,
+      bitRate INTEGER,
+      gain REAL, peak REAL,
+      hasCover INTEGER NOT NULL DEFAULT 0,
+      lyrics TEXT,
+      created INTEGER NOT NULL,
+      search TEXT NOT NULL,
+      albumId TEXT, artistId TEXT, album TEXT
+    );
+    CREATE INDEX IF NOT EXISTS songs_album ON songs (albumId);
+    CREATE INDEX IF NOT EXISTS songs_artist ON songs (artistId);
+
+    CREATE TABLE IF NOT EXISTS albums (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, artist TEXT NOT NULL, artistId TEXT NOT NULL,
+      year INTEGER, genre TEXT, created INTEGER NOT NULL, songCount INTEGER NOT NULL, duration REAL NOT NULL,
+      sort TEXT NOT NULL, search TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS albums_artist ON albums (artistId);
+    CREATE TABLE IF NOT EXISTS artists (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, sort TEXT NOT NULL, search TEXT NOT NULL,
+      albumCount INTEGER NOT NULL, coverArt TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      username TEXT PRIMARY KEY COLLATE NOCASE,
+      isAdmin INTEGER NOT NULL,
+      salt TEXT NOT NULL, hash TEXT NOT NULL,
+      -- Steht in jeder Sitzung. Ein neuer Wert meldet alle Geräte ab.
+      tokenKey TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS stars (
+      username TEXT NOT NULL COLLATE NOCASE REFERENCES users ON DELETE CASCADE,
+      kind TEXT NOT NULL, itemId TEXT NOT NULL, at INTEGER NOT NULL,
+      PRIMARY KEY (username, kind, itemId)
+    );
+    CREATE TABLE IF NOT EXISTS plays (
+      username TEXT NOT NULL COLLATE NOCASE REFERENCES users ON DELETE CASCADE,
+      songId TEXT NOT NULL REFERENCES songs ON DELETE CASCADE,
+      count INTEGER NOT NULL, last INTEGER NOT NULL,
+      PRIMARY KEY (username, songId)
+    );
+    CREATE TABLE IF NOT EXISTS playlists (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '',
+      owner TEXT NOT NULL COLLATE NOCASE REFERENCES users ON DELETE CASCADE,
+      public INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS playlist_songs (
+      playlistId TEXT NOT NULL REFERENCES playlists ON DELETE CASCADE,
+      pos INTEGER NOT NULL,
+      songId TEXT NOT NULL REFERENCES songs ON DELETE CASCADE,
+      PRIMARY KEY (playlistId, pos)
+    );
+  `)
+  return db
+}
+
+/** Alles oder nichts. Der Inhalt muss synchron sein, sonst mischen sich fremde Schreibzugriffe hinein. */
+export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+export type Value = SQLInputValue
+export type Row = Record<string, any>
+
+/** Für Vergleich und Suche: ohne Akzente, klein, einfache Leerzeichen. „Sigur Rós“ findet man auch als „sigur ros“. */
+export const norm = (s: string) =>
+  s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ß', 'ss').replace(/\s+/g, ' ').trim()
+/** Sortierung ohne führende Artikel. */
+export const sortKey = (s: string) => norm(s).replace(/^(the|a|an|der|die|das) (?=.)/, '')
+export const makeId = (prefix: string, ...parts: string[]) =>
+  `${prefix}-${createHash('sha1').update(parts.join('\u0000')).digest('hex').slice(0, 16)}`

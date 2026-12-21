@@ -1,31 +1,24 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { Readable } from 'node:stream'
 import type { Session } from './session.ts'
-
-/** Nur diese Endpunkte reicht der Server durch. Alles andere ist 404. */
-export const READ = new Set([
-  'getAlbumList2', 'getAlbum', 'getArtists', 'getArtist', 'getArtistInfo2', 'getTopSongs',
-  'getSimilarSongs2', 'getRandomSongs', 'getSongsByGenre', 'getGenres', 'getSong', 'getStarred2',
-  'getPlaylists', 'getPlaylist', 'search3', 'getLyricsBySongId', 'getScanStatus',
-])
-export const MEDIA = new Set(['stream', 'getCoverArt'])
-/** Schreibende Aufrufe gehen nur per POST, damit ein fremder Link nichts auslösen kann. */
-export const WRITE = new Set([
-  'star', 'unstar', 'setRating', 'scrobble', 'createPlaylist', 'updatePlaylist', 'deletePlaylist',
-])
-
-export class NavidromeError extends Error {
-  constructor(message: string, public code: number) {
-    super(message)
-  }
-}
-
-export type Params = Record<string, string | string[] | undefined>
+import { SourceError, type Media, type Params, type Source, type User } from './source.ts'
 
 const AUTH_KEYS = new Set(['u', 'p', 't', 's', 'v', 'c', 'f', 'apiKey', 'jwt'])
+const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']
 
-export class Navidrome {
+export class Navidrome implements Source {
+  readonly kind = 'navidrome'
   constructor(private base: string) {}
 
-  url(method: string, session: Session, params: Params = {}): string {
+  /** Das Passwort wird nur zum Token verrechnet und nicht gespeichert. */
+  async login(username: string, password: string) {
+    const salt = randomBytes(12).toString('hex')
+    const token = createHash('md5').update(password + salt).digest('hex')
+    const session: Session = { username, salt, token, issuedAt: Date.now() }
+    return { session, user: await this.whoami(session) }
+  }
+
+  private url(method: string, session: Session, params: Params = {}): string {
     const q = new URLSearchParams()
     for (const [key, value] of Object.entries(params)) {
       if (AUTH_KEYS.has(key) || value === undefined) continue
@@ -40,25 +33,47 @@ export class Navidrome {
     return `${this.base}/rest/${method}?${q}`
   }
 
-  async call<T = Record<string, unknown>>(method: string, session: Session, params: Params = {}): Promise<T> {
+  async call<T extends object = Record<string, unknown>>(method: string, session: Session, params: Params = {}): Promise<T> {
     let res: Response
     try {
       res = await fetch(this.url(method, session, params), { signal: AbortSignal.timeout(20_000) })
     } catch {
-      throw new NavidromeError('Navidrome ist nicht erreichbar', 0)
+      throw new SourceError('Navidrome ist nicht erreichbar', 0)
     }
     const json = (await res.json().catch(() => null)) as { 'subsonic-response'?: any } | null
     const body = json?.['subsonic-response']
-    if (!body) throw new NavidromeError(`Unerwartete Antwort von Navidrome (HTTP ${res.status})`, 0)
-    if (body.status !== 'ok') throw new NavidromeError(body.error?.message ?? 'Navidrome-Fehler', body.error?.code ?? 0)
+    if (!body) throw new SourceError(`Unerwartete Antwort von Navidrome (HTTP ${res.status})`, 0)
+    if (body.status !== 'ok') throw new SourceError(body.error?.message ?? 'Navidrome-Fehler', body.error?.code ?? 0)
     return body as T
   }
 
   /** Prüft die Anmeldung und liefert die Rolle. */
-  async whoami(session: Session): Promise<{ username: string; isAdmin: boolean }> {
+  async whoami(session: Session): Promise<User> {
     const { user } = await this.call<{ user: { username: string; adminRole: boolean } }>('getUser', session, {
       username: session.username,
     })
     return { username: user.username, isAdmin: !!user.adminRole }
+  }
+
+  async media(method: string, session: Session, params: Params, opts: { range?: string; signal: AbortSignal }): Promise<Media> {
+    let res: Response
+    try {
+      res = await fetch(this.url(method, session, params), {
+        headers: opts.range ? { range: opts.range } : {}, signal: opts.signal,
+      })
+    } catch {
+      throw new SourceError('Navidrome ist nicht erreichbar', 0)
+    }
+    // Subsonic meldet Fehler mit HTTP 200 und JSON statt Audiodaten.
+    if (/^(application|text)\/(json|xml)/.test(res.headers.get('content-type') ?? '')) {
+      await res.body?.cancel()
+      throw new SourceError('Datei nicht gefunden', 70)
+    }
+    const headers: Record<string, string> = {}
+    for (const h of PASS_HEADERS) {
+      const v = res.headers.get(h)
+      if (v) headers[h] = v
+    }
+    return { status: res.status, headers, body: res.body ? Readable.fromWeb(res.body as any) : null }
   }
 }

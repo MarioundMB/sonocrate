@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Heart, House, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -81,6 +81,7 @@ export function AccountMenu() {
         <div className="menu account-menu">
           <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? 'Admin' : 'Hörer'}</p>
           <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />Einstellungen und EQ</Link>
+          {me.isAdmin && me.source === 'eigen' && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />Server und Nutzer</Link>}
           <button onClick={async () => {
             await api.post('/api/logout').catch(() => {})
             endSession()

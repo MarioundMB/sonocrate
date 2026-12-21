@@ -1,21 +1,30 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Readable } from 'node:stream'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
 import { isMbid, Lidarr, LidarrError, type LidarrState } from './lidarr.ts'
-import { MEDIA, Navidrome, NavidromeError, READ, WRITE, type Params } from './navidrome.ts'
-import { COOKIE, createSession, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
+import { importNavidrome } from './library/import.ts'
+import { Library } from './library/library.ts'
+import { UserError } from './library/users.ts'
+import { Navidrome } from './navidrome.ts'
+import { COOKIE, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
+import { MEDIA, READ, SourceError, WRITE, type Params, type Source, type User } from './source.ts'
 import { Store, type RequestRow } from './store.ts'
-
-const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']
 
 class HttpError extends Error {
   constructor(public statusCode: number, message: string) {
     super(message)
   }
+}
+
+interface Credentials { username?: unknown; password?: unknown }
+function credentials(body: Credentials | undefined) {
+  const { username, password } = body ?? {}
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password || password.length > 500)
+    throw new HttpError(400, 'Benutzername und Passwort angeben')
+  return { username: username.trim(), password }
 }
 
 export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
@@ -25,11 +34,17 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
   const key = loadKey(cfg.dataDir)
   const store = new Store(cfg.dataDir)
-  const navidrome = new Navidrome(cfg.navidromeUrl)
+  const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
+  const library = cfg.musicDir ? new Library(cfg.musicDir, cfg.dataDir) : null
+  const source: Source = library ?? navidrome!
+  library?.watch(cfg.scanMinutes)
   const lidarr = cfg.lidarr ? new Lidarr(cfg.lidarr) : null
 
   await app.register(cookie)
-  app.addHook('onClose', async () => store.close())
+  app.addHook('onClose', async () => {
+    store.close()
+    await library?.close()
+  })
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff')
@@ -41,8 +56,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-    if (err instanceof NavidromeError) {
-      const status = err.code === 40 || err.code === 41 ? 401 : err.code === 50 ? 403 : err.code === 70 ? 404 : 502
+    if (err instanceof UserError) return reply.code(400).send({ error: err.message })
+    if (err instanceof SourceError) {
+      const status = ({ 10: 400, 40: 401, 41: 401, 50: 403, 70: 404 } as Record<number, number>)[err.code] ?? 502
       return reply.code(status).send({ error: err.message })
     }
     if (err instanceof LidarrError) return reply.code(502).send({ error: err.message })
@@ -63,13 +79,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   }
 
   // Rolle kurz zwischenspeichern. Gelöschte Nutzer fliegen so nach spätestens einer Minute raus.
-  const roles = new Map<string, { at: number; user: Promise<{ username: string; isAdmin: boolean }> }>()
+  const roles = new Map<string, { at: number; user: Promise<User> }>()
   const requireUser = (req: FastifyRequest) => {
     const session = requireSession(req)
     const cached = roles.get(session.token)
     if (cached && Date.now() - cached.at < 60_000) return cached.user
     if (roles.size > 500) roles.clear()
-    const user = navidrome.whoami(session)
+    const user = source.whoami(session)
     roles.set(session.token, { at: Date.now(), user })
     user.catch(() => roles.delete(session.token))
     return user
@@ -80,10 +96,26 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return user
   }
 
-  app.post<{ Body: { username?: unknown; password?: unknown } }>('/api/login', async (req, reply) => {
-    const { username, password } = req.body ?? {}
-    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password)
-      throw new HttpError(400, 'Benutzername und Passwort angeben')
+  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome })
+  const signIn = (reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
+    reply.setCookie(COOKIE, seal(session, key), {
+      path: '/', httpOnly: true, sameSite: 'lax', secure: cfg.cookieSecure, maxAge: MAX_AGE_S,
+    })
+    return describe(user)
+  }
+
+  /** Ohne Anmeldung lesbar, deshalb nur das Nötigste. */
+  app.get('/api/info', async () => ({ app: 'plattenkiste', source: source.kind, setup: !!library && library.users.count() === 0 }))
+
+  app.post<{ Body: Credentials }>('/api/setup', async (req, reply) => {
+    if (!library || library.users.count() > 0) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
+    const { username, password } = credentials(req.body)
+    await library.users.create(username, password, true, true)
+    return signIn(reply, await library.login(username, password))
+  })
+
+  app.post<{ Body: Credentials }>('/api/login', async (req, reply) => {
+    const { username, password } = credentials(req.body)
 
     const now = Date.now()
     if (failures.size > 5000) for (const [k, v] of failures) if (v.until < now) failures.delete(k)
@@ -91,22 +123,18 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     if (entry && entry.until > now && entry.count >= 8)
       throw new HttpError(429, 'Zu viele Versuche. Bitte in ein paar Minuten noch einmal.')
 
-    const session = createSession(username.trim(), password)
-    let user
+    let result
     try {
-      user = await navidrome.whoami(session)
+      result = await source.login(username.trim(), password)
     } catch (err) {
-      if (err instanceof NavidromeError && err.code === 40) {
+      if (err instanceof SourceError && err.code === 40) {
         failures.set(req.ip, { count: (entry && entry.until > now ? entry.count : 0) + 1, until: now + LOCK_MS })
         throw new HttpError(401, 'Benutzername oder Passwort stimmt nicht')
       }
       throw err
     }
     failures.delete(req.ip)
-    reply.setCookie(COOKIE, seal(session, key), {
-      path: '/', httpOnly: true, sameSite: 'lax', secure: cfg.cookieSecure, maxAge: MAX_AGE_S,
-    })
-    return { ...user, lidarr: !!lidarr }
+    return signIn(reply, result)
   })
 
   app.post('/api/logout', async (_req, reply) => {
@@ -114,48 +142,98 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return { ok: true }
   })
 
-  app.get('/api/me', async (req) => ({ ...(await requireUser(req)), lidarr: !!lidarr }))
+  app.get('/api/me', async (req) => describe(await requireUser(req)))
   app.get('/api/health', async () => ({ ok: true }))
 
-  // --- Navidrome -----------------------------------------------------------
+  // --- Musik ---------------------------------------------------------------
 
   const media = async (req: FastifyRequest, reply: FastifyReply, method: string, params: Params) => {
     const abort = new AbortController()
     reply.raw.on('close', () => abort.abort())
-    const headers: Record<string, string> = {}
-    if (req.headers.range) headers.range = req.headers.range
-    let res: Response
-    try {
-      res = await fetch(navidrome.url(method, requireSession(req), params), { headers, signal: abort.signal })
-    } catch (err) {
-      if (err instanceof HttpError) throw err
-      throw new NavidromeError('Navidrome ist nicht erreichbar', 0)
-    }
-    const type = res.headers.get('content-type') ?? ''
-    // Subsonic meldet Fehler mit HTTP 200 und JSON statt Audiodaten.
-    if (/^(application|text)\/(json|xml)/.test(type)) {
-      await res.body?.cancel()
-      throw new HttpError(404, 'Datei nicht gefunden')
-    }
-    reply.code(res.status)
-    for (const h of PASS_HEADERS) {
-      const v = res.headers.get(h)
-      if (v) reply.header(h, v)
-    }
-    if (method === 'getCoverArt' && res.ok) reply.header('Cache-Control', 'private, max-age=604800')
-    return res.body ? reply.send(Readable.fromWeb(res.body as any)) : reply.send()
+    const { status, headers, body } = await source.media(method, requireSession(req), params, { range: req.headers.range, signal: abort.signal })
+    reply.code(status).headers(headers)
+    if (method === 'getCoverArt' && status === 200) reply.header('Cache-Control', 'private, max-age=604800')
+    return reply.send(body ?? undefined)
   }
 
   app.get<{ Params: { method: string }; Querystring: Params }>('/api/rest/:method', async (req, reply) => {
     const { method } = req.params
     if (MEDIA.has(method)) return media(req, reply, method, req.query)
     if (!READ.has(method)) throw new HttpError(404, 'Unbekannter Aufruf')
-    return navidrome.call(method, requireSession(req), req.query)
+    return source.call(method, requireSession(req), req.query)
   })
 
   app.post<{ Params: { method: string }; Body: Params }>('/api/rest/:method', async (req) => {
     if (!WRITE.has(req.params.method)) throw new HttpError(404, 'Unbekannter Aufruf')
-    return navidrome.call(req.params.method, requireSession(req), req.body ?? {})
+    return source.call(req.params.method, requireSession(req), req.body ?? {})
+  })
+
+  // --- Eigene Bibliothek verwalten -----------------------------------------
+
+  const needLibrary = () => {
+    if (!library) throw new HttpError(404, 'Das geht nur mit der eigenen Bibliothek')
+    return library
+  }
+
+  app.get('/api/library', async (req) => {
+    await requireAdmin(req)
+    return { ...needLibrary().scanner.status, ...needLibrary().stats() }
+  })
+  app.post('/api/library/scan', async (req, reply) => {
+    await requireAdmin(req)
+    void needLibrary().scanner.scan()
+    return reply.code(202).send({ ok: true })
+  })
+
+  app.get('/api/users', async (req) => {
+    await requireAdmin(req)
+    return { items: needLibrary().users.list() }
+  })
+  app.post<{ Body: Credentials & { isAdmin?: unknown } }>('/api/users', async (req, reply) => {
+    await requireAdmin(req)
+    const { username, password } = credentials(req.body)
+    reply.code(201)
+    return needLibrary().users.create(username, password, req.body.isAdmin === true)
+  })
+  app.post<{ Params: { name: string }; Body: { password?: unknown; isAdmin?: unknown } }>('/api/users/:name', async (req) => {
+    await requireAdmin(req)
+    const { password, isAdmin } = req.body ?? {}
+    if (typeof password === 'string') await needLibrary().users.setPassword(req.params.name, password)
+    if (typeof isAdmin === 'boolean') needLibrary().users.setAdmin(req.params.name, isAdmin)
+    roles.clear()
+    return { ok: true }
+  })
+  app.delete<{ Params: { name: string } }>('/api/users/:name', async (req) => {
+    const admin = await requireAdmin(req)
+    if (admin.username.toLowerCase() === req.params.name.toLowerCase()) throw new HttpError(400, 'Dich selbst kannst du nicht löschen')
+    needLibrary().users.remove(req.params.name)
+    roles.clear()
+    return { ok: true }
+  })
+
+  /** Eigenes Passwort. Andere Geräte werden abgemeldet, dieses bleibt angemeldet. */
+  app.post<{ Body: { old?: unknown; password?: unknown } }>('/api/password', async (req, reply) => {
+    const { username } = await requireUser(req)
+    const { old, password } = req.body ?? {}
+    if (typeof old !== 'string' || typeof password !== 'string') throw new HttpError(400, 'Altes und neues Passwort angeben')
+    const { users } = needLibrary()
+    await users.verify(username, old).catch(() => { throw new HttpError(400, 'Das alte Passwort stimmt nicht') })
+    await users.setPassword(username, password)
+    roles.clear()
+    return signIn(reply, await users.login(username, password))
+  })
+
+  /** Die Adresse kommt nur aus der Konfiguration, damit niemand den Server auf fremde Ziele ansetzt. */
+  app.post<{ Body: Credentials }>('/api/import', async (req) => {
+    const { username } = await requireUser(req)
+    const own = needLibrary()
+    if (!navidrome) throw new HttpError(404, 'NAVIDROME_URL ist nicht gesetzt')
+    const c = credentials(req.body)
+    const { session } = await navidrome.login(c.username, c.password).catch((err) => {
+      if (err instanceof SourceError && err.code === 40) throw new HttpError(400, 'Navidrome lehnt diese Anmeldung ab')
+      throw err
+    })
+    return importNavidrome(own, username, navidrome, session)
   })
 
   // --- Anfragen an Lidarr --------------------------------------------------

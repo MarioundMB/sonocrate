@@ -57,7 +57,7 @@ describe('Anmeldung', () => {
   })
   it('gibt weder Passwort noch Token an den Browser', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/login', payload: { username: 'demo', password: 'demo' } })
-    expect(res.json()).toEqual({ username: 'demo', isAdmin: true, lidarr: true })
+    expect(res.json()).toEqual({ username: 'demo', isAdmin: true, lidarr: true, source: 'navidrome', canImport: false })
     expect(res.cookies[0]).toMatchObject({ httpOnly: true, sameSite: 'Lax' })
     expect(Buffer.from(res.cookies[0]!.value, 'base64url').toString()).not.toContain('demo')
   })

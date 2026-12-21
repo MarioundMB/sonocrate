@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Slider } from '../components/bits'
 import { CrossfadeView, Equalizer, SleepTimer, Toggle } from '../components/Sound'
+import { useMe } from '../lib/queries'
+import { ImportCard, PasswordCard } from '../components/Account'
 import { player, usePlayer } from '../lib/player'
 import { change, CROSSFADE_MAX, useSettings, type Loudness, type Settings } from '../lib/settings'
 
@@ -16,6 +18,7 @@ function Switch({ name, title, note }: { name: Flag; title: string; note?: strin
 
 export function SettingsPage() {
   const { crossfade, normalize, loudness, motion } = useSettings()
+  const me = useMe().data
   const bitRate = usePlayer((s) => s.bitRate)
   return (
     <div className="page settings">
@@ -64,6 +67,9 @@ export function SettingsPage() {
           <Toggle on={motion === 'voll'} label="Animationen" onChange={(v) => change({ motion: v ? 'voll' : 'ruhig' })} />
         </Row>
       </section>
+
+      {me?.canImport && <ImportCard />}
+      {me?.source === 'eigen' && <PasswordCard />}
     </div>
   )
 }

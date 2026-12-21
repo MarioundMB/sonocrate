@@ -1,39 +1,47 @@
 # Plattenkiste
 
-Musik-App für den Browser und das Handy (PWA). Sie spielt die Bibliothek aus **Navidrome** und schickt Anfragen für fehlende Alben an **Lidarr**.
+Eigener Musikserver mit Web-App für PC, Handy und Tablet. Plattenkiste liest deinen Musikordner ein, streamt ihn und schickt Anfragen für fehlende Alben an **Lidarr**.
 
 - Aufbau wie bei Spotify: Bibliothek links, Inhalt in der Mitte, Player unten. Auf dem Handy mit Leiste unten, Mini-Player und Vollbild-Player
 - Start, Suche, Alben, Künstler, Playlists, Lieblingssongs, Genres, Warteschlange, mitlaufende Songtexte
 - Klang: Überblenden bis 12 Sekunden, Equalizer mit 13 Voreinstellungen, Lautstärke angleichen, Mono, Sleep-Timer, Autoplay, Song-Radio
-- Bedienung über Sperrbildschirm und Medientasten, Scrobbling über Navidrome
-- Anmeldung mit dem Navidrome-Konto. Der Lidarr-Key bleibt auf dem Server
+- Bedienung über Sperrbildschirm und Medientasten, Scrobbling 
+- Eigene Nutzer. Playlists, Favoriten und Hörzähler lassen sich aus Navidrome übernehmen
+- Live-Umwandlung in MP3 (128 bis 320 kbit/s) für unterwegs und für Formate, die ein Browser nicht kennt
 - Anfragen direkt aus der Suche. Admins schicken sofort ab, alle anderen brauchen eine Freigabe
 
-Wohin die Reise geht: [ein eigener Musikserver ohne Navidrome, mit Apps](docs/VISION.md).
+Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).
 
 ## Auf dem Server starten
 
 ```bash
 git clone https://github.com/MarioundMB/Plattenkiste.git
 cd Plattenkiste
-cp .env.example .env      # Adressen und LIDARR_API_KEY eintragen
+cp .env.example .env      # MUSIC_PATH und LIDARR_API_KEY eintragen
 docker compose up -d --build
 ```
 
-Danach läuft die App auf `http://192.168.0.10:4600`.
+Danach `http://192.168.0.10:4600` öffnen und **gleich** das Admin-Konto anlegen. Bis dahin könnte das jeder im Netz tun, deshalb erst danach öffentlich freigeben.
+
+Der Musikordner muss für alle lesbar sein (`chmod -R a+rX /pfad/zur/musik`), denn der Container läuft ohne Root-Rechte.
 
 `localhost` in der `.env` meint den Container selbst. Nimm die IP des Servers, oder den Containernamen, wenn alle im selben Docker-Netz sind.
 
-**Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Navidrome und Lidarr müssen dafür nicht öffentlich erreichbar sein, nur die Plattenkiste.
+**Als App aufs Handy** geht nur über HTTPS, also über einen Reverse Proxy oder Cloudflare. Dann in der `.env` `COOKIE_SECURE=true` und `TRUST_PROXY=true` setzen. Lidarr muss dafür nicht öffentlich erreichbar sein, nur die Plattenkiste.
+
+**Hardware:** Fast egal. Musik umzuwandeln braucht keine Grafikkarte. Ein einzelner Kern mit 2,3 GHz schafft etwa das Hundertfache der Echtzeit, dazu rund 50 MB RAM je Umwandlung. 10.000 Dateien waren im Test in 5 Sekunden eingelesen, von einer Festplatte dauert es länger.
+
+**Lieber mit Navidrome:** `MUSIC_DIR` weglassen und nur `NAVIDROME_URL` setzen. Dann spielt die App dessen Bibliothek.
 
 ## Entwickeln
 
 ```bash
 npm install
-npm run dev:mock   # erfundene Musik, kein echter Server nötig
+npm run dev:eigen  # eigene Bibliothek mit erzeugten Musikdateien, braucht ffmpeg
+npm run dev:mock   # wie mit Navidrome, ganz ohne Dateien
 ```
 
-Dann `http://localhost:5173` öffnen und mit `demo` / `demo` (Admin) oder `gast` / `gast` anmelden. Mit echten Diensten: `.env` ausfüllen und `npm run dev`.
+Dann `http://localhost:5173` öffnen. Bei `dev:eigen` legst du selbst einen Admin an, bei `dev:mock` geht `demo` / `demo` (Admin) oder `gast` / `gast`. Mit echten Diensten: `.env` ausfüllen und `npm run dev`.
 
 | Befehl | Zweck |
 | --- | --- |

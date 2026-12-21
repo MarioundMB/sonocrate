@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf, useOpen } from '../components/bits'
 import { AccountMenu } from '../components/Navigation'
 import { nd, type Album, type Playlist, type Song } from '../lib/api'
-import { fetchAlbum, useAlbums, usePlaylists, useStarred } from '../lib/queries'
+import { fetchAlbum, useAlbums, useMe, usePlaylists, useStarred } from '../lib/queries'
 
 const greeting = () => {
   const h = new Date().getHours()
@@ -37,7 +37,7 @@ export function HomePage() {
     <div className="page home">
       <header className="home-head"><h1>{greeting()}</h1><span className="mobile-only"><AccountMenu /></span></header>
       {newest.data.length === 0
-        ? <Empty title="Noch keine Musik"><p>Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.</p></Empty>
+        ? <NoMusic />
         : (
           <div className="tiles">
             <Tile to="/lieblingssongs" title="Lieblingssongs" load={() => starred} liked />
@@ -49,6 +49,17 @@ export function HomePage() {
       {shelf('Das hörst du oft', frequent.data)}
       {shelf('Mal wieder reinhören', random.data)}
     </div>
+  )
+}
+
+function NoMusic() {
+  const me = useMe().data
+  return (
+    <Empty title="Noch keine Musik">
+      <p>{me?.source === 'navidrome' ? 'Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.'
+        : me?.isAdmin ? 'Dein Musikordner wird gerade eingelesen oder ist leer. Den Stand siehst du auf der Server-Seite.' : 'Der Server hat noch keine Musik eingelesen.'}</p>
+      {me?.isAdmin && me.source === 'eigen' && <Link className="pill solid" to="/server">Zur Server-Seite</Link>}
+    </Empty>
   )
 }
 

@@ -159,7 +159,7 @@ svg { display: block; flex: none; }
 .track:not(.head):hover { background: #ffffff1a; }
 .disc { color: var(--muted); font-weight: 700; padding: 16px 12px 8px; }
 .num { display: grid; place-items: center; font-variant-numeric: tabular-nums; }
-.num > * { grid-area: 1 / 1; }
+.num > * { grid-area: 1 / 1; } .num > span { pointer-events: none; }
 .num button { opacity: 0; color: var(--text); padding: 6px; }
 .track:hover .num button, .num button:focus-visible { opacity: 1; }
 .track:hover .num > span, .num:has(button:focus-visible) > span { opacity: 0; }
@@ -374,6 +374,14 @@ svg { display: block; flex: none; }
 .spectrum { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 3px; padding: 0 3px; border-radius: 8px; overflow: hidden; }
 .spectrum i { flex: 1; height: 80%; background: #ffffff24; border-radius: 2px 2px 0 0; transform: scaleY(.02); transform-origin: bottom; }
 
+.set-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+.set-form label { display: grid; gap: 6px; font-size: .85rem; font-weight: 600; min-width: 0; }
+.set-form input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid #6b6b6b; border-radius: 6px; background: #141414; font-size: 16px; } .set-form .pill { height: 40px; }
+.set-details summary { cursor: pointer; font-weight: 600; } .set-details ul { max-height: 240px; overflow: auto; padding: 10px 0 0 18px; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; } .stats dt { color: var(--muted); font-size: .85rem; } .stats dd { margin: 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scan { position: relative; height: 32px; border-radius: 6px; background: #00000059; overflow: hidden; } .scan i { position: absolute; inset: 0; background: var(--accent); opacity: .45; transform-origin: left; transition: transform .9s linear; } .scan span { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.user-row { padding: 8px 0; border-bottom: 1px solid var(--line); } .user-row .row-actions { min-width: 0; flex: none; }
+
 /* Plattenhülle */
 .record { position: relative; display: block; transition: transform .7s var(--ease), margin .7s var(--ease); }
 .record > .cover { position: relative; width: 100%; }
@@ -462,7 +470,7 @@ svg { display: block; flex: none; }
 .loading i { animation: blink 1s infinite alternate; }
 .status { display: inline-flex; align-items: center; gap: 8px; animation: grow .4s var(--spring); }
 .dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: currentColor; } .dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: ping 1.6s infinite var(--ease); }
-.shake { animation: shake .4s; }
+.shake { animation: shake .4s; } .spinning { animation: spin 1.2s linear infinite; }
 .skeleton { animation: fade .4s .12s backwards; } .skeleton i { display: block; border-radius: 8px; background: linear-gradient(100deg, #222 40%, #333 50%, #222 60%) 0 0 / 220% 100%; animation: shimmer 1.3s infinite linear; }
 .sk-hero { display: flex; align-items: flex-end; gap: 24px; padding: 24px 0 40px; } .sk-hero > i { width: clamp(150px, 22cqi, 232px); aspect-ratio: 1; } .sk-hero > div { flex: 1; display: grid; gap: 14px; } .sk-hero > div i { height: 52px; max-width: 420px; } .sk-hero > div i + i { height: 16px; max-width: 220px; }
 .sk-rows { display: grid; gap: 12px; } .sk-rows i { height: 46px; } .sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 56px 0 36px; } .sk-tiles i { height: 60px; } .sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px; } .sk-cards i { aspect-ratio: 1; }
@@ -487,7 +495,7 @@ svg { display: block; flex: none; }
 /* Logo */
 .sleeve { transform-box: view-box; } .logo.dance .sleeve { animation: dance .42s infinite alternate ease-in-out; } .logo.dance .sleeve:nth-child(2) { animation-duration: .56s; animation-delay: -.2s; } .logo.dance .sleeve:nth-child(3) { animation-duration: .48s; animation-delay: -.35s; }
 .logo.intro .sleeve { animation: drop .6s var(--ease) backwards; } .logo.intro .sleeve:nth-child(2) { animation-delay: .14s; } .logo.intro .sleeve:nth-child(3) { animation-delay: .28s; }
-.login form > * { animation: rise .6s var(--ease) backwards; } .login form > :nth-child(3) { animation-delay: .08s; } .login form > label { animation-delay: .16s; } .login form > .pill { animation-delay: .24s; } .login form > .shake { animation: shake .4s; }
+.login form > * { animation: rise .6s var(--ease) backwards; } .login form > :nth-child(3) { animation-delay: .08s; } .login form > label { animation-delay: .16s; } .login form > .pill { animation-delay: .24s; } .login form > .shake { animation: shake .4s; } .spinning { animation: spin 1.2s linear infinite; }
 
 /* Fliegende Cover beim Seitenwechsel */
 ::view-transition-group(cover) { animation-duration: .45s; animation-timing-function: var(--ease); z-index: 2; }
@@ -503,6 +511,7 @@ svg { display: block; flex: none; }
   .hero .record.on { margin-right: 0; transform: translateX(-9%); }
   .set-card { padding: 16px; } .eq-labels { font-size: .68rem; }
   .lyrics button { min-height: 32px; }
+  .set-form { grid-template-columns: minmax(0, 1fr); } .set-form input, .set-form .pill { height: 46px; } .user-row .icon-btn { min-width: 40px; min-height: 40px; }
 }
 
 /* Ruhig: Schalter in der App oder Einstellung im System */

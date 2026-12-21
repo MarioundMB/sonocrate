@@ -8,7 +8,7 @@ const USERS: Record<string, { password: string; admin: boolean }> = {
   gast: { password: 'gast', admin: false },
 }
 
-const ARTISTS: [name: string, genre: string, albums: [title: string, year: number, tracks: string[]][]][] = [
+export const ARTISTS: [name: string, genre: string, albums: [title: string, year: number, tracks: string[]][]][] = [
   ['Nordlicht Kollektiv', 'Electronic', [
     ['Polarstation', 2024, ['Ankunft', 'Unter Null', 'Funkstille', 'Schneeblind', 'Morgen um vier', 'Rückweg']],
     ['Kaltes Neon', 2021, ['Leuchtreklame', 'Linie 9', 'Regen auf Glas', 'Nachtschicht', 'Kaltes Neon']],
@@ -171,7 +171,7 @@ function handle(method: string, q: URLSearchParams, user: string): object {
       const hit = (...s: string[]) => s.some((x) => x.toLowerCase().includes(term))
       return { searchResult3: {
         artist: artists.filter((a) => hit(a.name)), album: albums.filter((a) => hit(a.name, a.artist)).map(withStar),
-        song: songs.filter((s) => hit(s.title, s.artist, s.album)).slice(0, 20).map((s) => song(s.id)) } }
+        song: songs.filter((s) => hit(s.title, s.artist, s.album)).slice(Number(q.get('songOffset') ?? 0), Number(q.get('songOffset') ?? 0) + Number(q.get('songCount') ?? 20)).map((s) => song(s.id)) } }
     }
     case 'getPlaylists': return { playlists: { playlist: playlists.map(playlistInfo) } }
     case 'getPlaylist': {

@@ -1,6 +1,6 @@
-# Vision: Plattenkiste ohne Navidrome
+# Vision
 
-Plattenkiste wird ein eigener Musikserver, so wie Jellyfin für Filme. Navidrome ist danach nicht mehr nötig.
+Plattenkiste ist ein eigener Musikserver mit Apps, so wie Jellyfin für Filme. Der Server (A und B) steht, als Nächstes kommen die Apps (C).
 
 ```
                  ┌──────────── Plattenkiste-Server (Docker) ────────────┐
@@ -20,22 +20,26 @@ Lidarr <───────> │ Anfragen        Streaming / ffmpeg           
 
 ## Warum das gut passt
 
-Die Oberfläche spricht schon heute nur mit `/api` und nie direkt mit Navidrome. `server/navidrome.ts` ist damit eine austauschbare Quelle. Die eigene Bibliothek kommt als zweite Quelle mit denselben Antworten daneben, die Oberfläche merkt keinen Unterschied. Navidrome bleibt als Option, bis die eigene alles kann.
+Die Oberfläche spricht nur mit `/api`. Dahinter steht die Schnittstelle `Source`, entweder mit der eigenen Bibliothek oder mit Navidrome.
 
 ## Etappen
 
 ### A. Bibliothek und Streaming
-- [ ] Schnittstelle `Source` aus `navidrome.ts` herausziehen, Auswahl über `SOURCE=navidrome|eigen`
-- [ ] Scanner: Tags lesen (Paket `music-metadata`), Cover und Songtexte aus Datei und Ordner, nur Geändertes neu einlesen
-- [ ] SQLite: Künstler, Alben, Songs, Genres, Volltextsuche (FTS5)
-- [ ] Original ausliefern mit Range, umwandeln mit `ffmpeg` samt `timeOffset`
-- [ ] Cover verkleinern und zwischenspeichern
+- [x] Schnittstelle `Source` aus `navidrome.ts` herausziehen, `MUSIC_DIR` gesetzt heißt eigene Bibliothek
+- [x] Scanner: Tags lesen (Paket `music-metadata`), Cover und Songtexte aus Datei und Ordner, nur Geändertes neu einlesen
+- [x] SQLite: Künstler, Alben, Songs, Genres, Suche ohne Akzente
+- [x] Original ausliefern mit Range, umwandeln mit `ffmpeg` samt `timeOffset`
+- [x] Cover verkleinern und zwischenspeichern
 
 ### B. Nutzer und persönliche Daten
-- [ ] Einrichtung beim ersten Start, Nutzerverwaltung, Passwörter mit `scrypt`
-- [ ] Favoriten, Playlists, Verlauf, Zähler, „Zuletzt gehört“
-- [ ] Ähnliche Songs für Radio und Autoplay: erst nach Genre, Jahr und Künstler, später optional Last.fm
-- [ ] Import aus Navidrome über die vorhandenen Lesezugriffe
+- [x] Einrichtung beim ersten Start, Nutzerverwaltung, Passwörter mit `scrypt`
+- [x] Favoriten, Playlists, Verlauf, Zähler, „Zuletzt gehört“
+- [x] Ähnliche Songs für Radio und Autoplay: erst nach Genre, Jahr und Künstler
+- [x] Import aus Navidrome über die vorhandenen Lesezugriffe
+- [ ] Lautheit selbst messen, wenn ReplayGain in den Dateien fehlt
+- [ ] Künstlerbilder und Biografien, optional über Last.fm oder MusicBrainz
+- [ ] Neue Dateien sofort bemerken statt alle 15 Minuten, vor allem nach einem Lidarr-Download
+- [ ] Playlists teilen (die Datenbank kann es schon, der Knopf fehlt)
 
 ### C. Apps
 - [ ] Anmeldung per Token zusätzlich zum Cookie, je Gerät widerrufbar

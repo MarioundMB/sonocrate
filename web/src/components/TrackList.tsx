@@ -34,7 +34,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
             <div
               className={`track ${active ? 'active' : ''}`} role="row"
               onDoubleClick={() => player.play(songs, i, source)} onClick={() => touch() && start()}
-              onContextMenu={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: i } : undefined)}
+              onContextMenu={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}
             >
               <span className="num" role="cell">
                 <span>{active && playing ? <span className="bars" aria-hidden="true"><i /><i /><i /></span> : album ? song.track : i + 1}</span>
@@ -55,7 +55,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
               {!album && <span className="col-album" role="cell"><Link to={`/album/${song.albumId}`}>{song.album}</Link></span>}
               <span role="cell"><StarButton kind="song" id={song.id} starred={song.starred} /></span>
               <span className="time" role="cell">{fmtTime(song.duration)}</span>
-              <button className="icon-btn" aria-label={`Mehr zu ${song.title}`} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: i } : undefined)}>
+              <button className="icon-btn" aria-label={`Mehr zu ${song.title}`} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}>
                 <MoreHorizontal size={20} />
               </button>
             </div>

@@ -1,6 +1,6 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { api, ApiError, nd, type Album, type Artist, type LookupItem, type Me, type MusicRequest, type Playlist, type Song } from './api'
+import { api, ApiError, nd, type Album, type Artist, type LibraryStatus, type LookupItem, type Me, type MusicRequest, type Playlist, type ServerInfo, type Song, type UserRow } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -16,6 +16,16 @@ export const useMe = () =>
     queryKey: ['me'], staleTime: Infinity,
     queryFn: () => api.get<Me>('/api/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
   })
+
+export const useInfo = () => useQuery({ queryKey: ['info'], staleTime: 0, queryFn: () => api.get<ServerInfo>('/api/info') })
+/** Während eines Scans jede Sekunde, sonst selten. */
+export const useLibraryStatus = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['library'], enabled, staleTime: 0, refetchInterval: (q) => (q.state.data?.scanning ? 1000 : 30_000),
+    queryFn: () => api.get<LibraryStatus>('/api/library'),
+  })
+export const useUsers = (enabled: boolean) =>
+  useQuery({ queryKey: ['users'], enabled, queryFn: async () => (await api.get<{ items: UserRow[] }>('/api/users')).items })
 
 export type AlbumListType = 'newest' | 'recent' | 'frequent' | 'random' | 'alphabeticalByName' | 'byGenre'
 export const useAlbums = (type: AlbumListType, size = 20, extra: Record<string, string> = {}) =>

@@ -1,0 +1,268 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { opendir, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, relative } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
+import { parseFile, type ICommonTagsResult } from 'music-metadata'
+import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
+
+export const AUDIO: Record<string, string> = {
+  mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', m4b: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg',
+  opus: 'audio/ogg', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', wma: 'audio/x-ms-wma', ape: 'audio/x-ape',
+  wv: 'audio/x-wavpack', mka: 'audio/x-matroska', dsf: 'audio/x-dsf',
+}
+const VARIOUS = 'Verschiedene Künstler'
+const PARALLEL = 4
+const BATCH = 100
+
+export interface ScanStatus {
+  scanning: boolean
+  /** Neue oder geänderte Dateien in diesem Durchlauf */
+  done: number
+  total: number
+  lastScan: number | null
+  /** Warum der letzte Durchlauf abgebrochen ist */
+  error: string | null
+  /** Dateien, die sich nicht lesen ließen */
+  broken: { path: string; reason: string }[]
+}
+
+interface Found { path: string; mtime: number; size: number }
+
+/** Alle Musikdateien unter `root`. Verweise auf Ordner werden verfolgt, aber nie im Kreis. */
+async function walk(root: string): Promise<Found[]> {
+  const out: Found[] = []
+  const seen = new Set<string>()
+  const visit = async (dir: string, top: boolean): Promise<void> => {
+    const real = await realpath(dir)
+    if (seen.has(real)) return
+    seen.add(real)
+    let handle
+    try {
+      handle = await opendir(dir)
+    } catch (err) {
+      if (top) throw err
+      return
+    }
+    for await (const entry of handle) {
+      if (entry.name.startsWith('.') || entry.name === '@eaDir') continue
+      const full = join(dir, entry.name)
+      const isAudio = extname(entry.name).slice(1).toLowerCase() in AUDIO
+      if (entry.isDirectory()) await visit(full, false)
+      else if (entry.isSymbolicLink() || (entry.isFile() && isAudio)) {
+        const s = await stat(full).catch(() => null)
+        if (s?.isDirectory()) await visit(full, false)
+        else if (s?.isFile() && isAudio) out.push({ path: relative(root, full), mtime: Math.floor(s.mtimeMs), size: s.size })
+      }
+    }
+  }
+  await visit(root, true)
+  return out
+}
+
+function lyricsText(tags: ICommonTagsResult): string | null {
+  const l = tags.lyrics?.[0]
+  if (!l) return null
+  if (l.syncText?.some((x) => x.timestamp)) return l.syncText.map((x) => `[${stamp(x.timestamp ?? 0)}]${x.text}`).join('\n')
+  return l.text ?? null
+}
+const stamp = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${((ms / 1000) % 60).toFixed(2).padStart(5, '0')}`
+
+const run = promisify(execFile)
+async function exactDuration(file: string): Promise<number> {
+  const viaTags = await parseFile(file, { duration: true, skipCovers: true }).then((m) => m.format.duration, () => 0)
+  if (viaTags) return viaTags
+  const probe = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).catch(() => null)
+  return Number(probe?.stdout.trim()) || 0
+}
+
+async function readSong(root: string, f: Found): Promise<Row> {
+  const { common: c, format } = await parseFile(join(root, f.path))
+  // Manche Formate, etwa Opus, nennen ihre Länge nicht im Kopf. Ohne Länge ginge kein Spulen.
+  const duration = format.duration || (await exactDuration(join(root, f.path)))
+  const file = basename(f.path, extname(f.path))
+  const artist = c.artist?.trim() || c.albumArtist?.trim() || 'Unbekannter Künstler'
+  const title = c.title?.trim() || file.replace(/^\d{1,3}[\s._-]+/, '')
+  const main = (c.artists?.[0] ?? artist).replace(/\s+[([]?(feat\.?|ft\.?|featuring)\s.*$/i, '').trim() || artist
+  return {
+    path: f.path, mtime: f.mtime, size: f.size, title, artist, mainArtist: main,
+    tagAlbum: c.album?.trim() || null,
+    tagAlbumArtist: c.albumArtist?.trim() || (c.compilation ? VARIOUS : null),
+    track: c.trackNumber ?? null, disc: c.discNumber ?? null, year: c.year ?? null, genre: c.genres?.[0]?.trim() || null,
+    duration, suffix: extname(f.path).slice(1).toLowerCase(),
+    bitRate: format.bitrate ? Math.round(format.bitrate / 1000) : null,
+    gain: c.replayGainTrackGain?.dB ?? null, peak: c.replayGainTrackPeak?.ratio ?? null,
+    hasCover: c.picture?.length ? 1 : 0, lyrics: lyricsText(c),
+  }
+}
+
+const COLUMNS = [
+  'path', 'mtime', 'size', 'title', 'artist', 'mainArtist', 'tagAlbum', 'tagAlbumArtist', 'track', 'disc', 'year', 'genre',
+  'duration', 'suffix', 'bitRate', 'gain', 'peak', 'hasCover', 'lyrics',
+]
+
+export class Scanner {
+  status: ScanStatus = { scanning: false, done: 0, total: 0, lastScan: null, error: null, broken: [] }
+  private running: Promise<void> | null = null
+  private stopped = false
+
+  constructor(private db: DatabaseSync, private root: string) {}
+
+  /** Läuft schon einer, bekommt man denselben. */
+  scan(): Promise<void> {
+    this.running ??= this.run()
+      .catch((err: NodeJS.ErrnoException) => {
+        this.status.error = err.code === 'ENOENT' ? 'Der Musikordner existiert nicht'
+          : err.code === 'EACCES' ? 'Der Musikordner ist nicht lesbar. Prüfe die Rechte.' : err.message
+      })
+      .finally(() => {
+        this.status.scanning = false
+        this.running = null
+      })
+    return this.running
+  }
+
+  async stop() {
+    this.stopped = true
+    await this.running
+  }
+
+  private async run() {
+    this.status = { ...this.status, scanning: true, done: 0, total: 0, error: null }
+    const files = await walk(this.root)
+    const known = new Map(
+      this.db.prepare('SELECT id, path, mtime, size, missing FROM songs').all().map((r) => [r.path as string, r as Row]),
+    )
+    const present = [...known.values()].filter((r) => !r.missing).length
+    if (!files.length && present) throw new Error('Der Musikordner ist leer. Ist die Festplatte eingebunden? Die Bibliothek bleibt unverändert.')
+
+    const paths = new Set(files.map((f) => f.path))
+    const gone = [...known.values()].filter((r) => !r.missing && !paths.has(r.path))
+    const back = files.filter((f) => known.get(f.path)?.missing)
+    const work = files.filter((f) => {
+      const k = known.get(f.path)
+      return !k || k.mtime !== f.mtime || k.size !== f.size
+    })
+    this.status.total = work.length
+    const broken = new Map(this.status.broken.filter((b) => paths.has(b.path)).map((b) => [b.path, b]))
+
+    transaction(this.db, () => {
+      const mark = this.db.prepare('UPDATE songs SET missing = ? WHERE path = ?')
+      for (const r of gone) mark.run(1, r.path)
+      for (const f of back) mark.run(0, f.path)
+    })
+
+    let changed = gone.length + back.length
+    let ready: Row[] = []
+    const flush = () => {
+      if (!ready.length) return
+      const rows = ready
+      ready = []
+      changed += rows.length
+      transaction(this.db, () => rows.forEach((r) => this.save(r)))
+    }
+    let next = 0
+    await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      while (next < work.length && !this.stopped) {
+        const f = work[next++]!
+        try {
+          // Erst lesen, dann einsortieren: `ready` kann sich während des Wartens ändern.
+          const row = await readSong(this.root, f)
+          ready.push(row)
+          broken.delete(f.path)
+        } catch (err) {
+          broken.set(f.path, { path: f.path, reason: (err as Error).message })
+        }
+        this.status.done++
+        if (ready.length >= BATCH) flush()
+      }
+    }))
+    flush()
+    if (changed) this.rebuild()
+    this.status.broken = [...broken.values()].slice(0, 200)
+    this.status.lastScan = Date.now()
+  }
+
+  private save(r: Row) {
+    const search = norm(`${r.title} ${r.artist} ${r.tagAlbum ?? ''}`)
+    const values = COLUMNS.map((c) => r[c] as Value)
+    // Verschoben oder umbenannt? Dann behält der Song seine ID und damit Favoriten und Playlists.
+    const old = this.db.prepare('SELECT id FROM songs WHERE path = ?').get(r.path) ??
+      this.db.prepare(
+        `SELECT id FROM songs WHERE missing = 1 AND title = ? AND artist = ? AND tagAlbum IS ? AND track IS ? AND abs(duration - ?) < 1.5 LIMIT 1`,
+      ).get(r.title, r.artist, r.tagAlbum, r.track, r.duration)
+    if (old) {
+      this.db.prepare(`UPDATE songs SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, search = ?, missing = 0 WHERE id = ?`)
+        .run(...values, search, old.id as string)
+    } else {
+      this.db.prepare(`INSERT INTO songs (id, created, search, ${COLUMNS.join(', ')}) VALUES (?, ?, ?, ${COLUMNS.map(() => '?').join(', ')})`)
+        .run(`so-${randomUUID().slice(0, 18)}`, Math.min(r.mtime, Date.now()), search, ...values)
+    }
+  }
+
+  /** Leitet Alben und Künstler neu aus den Songs ab. */
+  private rebuild() {
+    const songs = this.db.prepare(
+      'SELECT id, path, mainArtist, tagAlbum, tagAlbumArtist, track, year, genre, duration, created FROM songs WHERE missing = 0',
+    ).all() as Row[]
+
+    // Ohne Albumkünstler im Tag entscheidet der Ordner: mehrere Künstler darin heißt Sampler.
+    const folderKey = (s: Row) => {
+      const dir = dirname(s.path).replace(/[\\/](cd|disc|disk)\s*\d+$/i, '')
+      return `${dir}\u0000${norm(s.tagAlbum ?? '')}`
+    }
+    const folders = new Map<string, Set<string>>()
+    for (const s of songs) if (!s.tagAlbumArtist) {
+      const key = folderKey(s)
+      folders.set(key, (folders.get(key) ?? new Set()).add(norm(s.mainArtist)))
+    }
+
+    interface AlbumDraft { id: string; name: string; artist: string; artistId: string; songs: Row[] }
+    const albums = new Map<string, AlbumDraft>()
+    const artists = new Map<string, { name: string; albums: AlbumDraft[] }>()
+    const artistId = (name: string) => {
+      const id = makeId('ar', norm(name))
+      if (!artists.has(id)) artists.set(id, { name, albums: [] })
+      return id
+    }
+    for (const s of songs) {
+      const artist = s.tagAlbumArtist ?? (s.tagAlbum && folders.get(folderKey(s))!.size > 1 ? VARIOUS : s.mainArtist)
+      const name = s.tagAlbum ?? 'Einzelne Songs'
+      const id = makeId('al', norm(artist), norm(name))
+      let album = albums.get(id)
+      if (!album) {
+        album = { id, name, artist, artistId: artistId(artist), songs: [] }
+        albums.set(id, album)
+        artists.get(album.artistId)!.albums.push(album)
+      }
+      album.songs.push(s)
+      s.albumId = id
+      s.artistId = artistId(s.mainArtist)
+      s.album = name
+    }
+    const common = (values: any[]) => {
+      const n = new Map<any, number>()
+      for (const v of values) if (v) n.set(v, (n.get(v) ?? 0) + 1)
+      return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+    }
+
+    transaction(this.db, () => {
+      this.db.exec('DELETE FROM albums; DELETE FROM artists')
+      const song = this.db.prepare('UPDATE songs SET albumId = ?, artistId = ?, album = ? WHERE id = ?')
+      for (const s of songs) song.run(s.albumId, s.artistId, s.album, s.id)
+      const album = this.db.prepare('INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      for (const a of albums.values()) {
+        album.run(
+          a.id, a.name, a.artist, a.artistId, common(a.songs.map((s) => s.year)), common(a.songs.map((s) => s.genre)),
+          Math.max(...a.songs.map((s) => s.created)), a.songs.length, a.songs.reduce((n, s) => n + s.duration, 0),
+          sortKey(a.name), norm(`${a.name} ${a.artist}`),
+        )
+      }
+      const artist = this.db.prepare('INSERT INTO artists VALUES (?, ?, ?, ?, ?, ?)')
+      const firstAlbum = new Map<string, string>()
+      for (const s of songs) if (!firstAlbum.has(s.artistId)) firstAlbum.set(s.artistId, s.albumId)
+      for (const [id, a] of artists) artist.run(id, a.name, sortKey(a.name), norm(a.name), a.albums.length, a.albums[0]?.id ?? firstAlbum.get(id) ?? null)
+    })
+  }
+}

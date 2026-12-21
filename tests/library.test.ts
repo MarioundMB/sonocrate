@@ -1,0 +1,219 @@
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { makeMusic } from '../mocks/music.ts'
+import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
+import { buildApp } from '../server/app.ts'
+import { loadConfig } from '../server/config.ts'
+import { parseLyrics } from '../server/library/lyrics.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'pk-musik-'))
+const dataDir = mkdtempSync(join(tmpdir(), 'pk-data-'))
+let nd: Server
+let app: FastifyInstance
+let admin: { cookie: string }
+let guest: { cookie: string }
+
+const cookieOf = (res: any) => ({ cookie: `${res.cookies[0].name}=${res.cookies[0].value}` })
+const post = (url: string, payload: object, headers: object = {}) => app.inject({ method: 'POST', url, payload, headers: headers as any })
+const get = (url: string, headers: object = admin) => app.inject({ url, headers: headers as any })
+const rest = async (path: string, headers: object = admin) => (await get(`/api/rest/${path}`, headers)).json()
+async function scan() {
+  await post('/api/library/scan', {}, admin)
+  for (;;) {
+    const s = (await get('/api/library')).json()
+    if (!s.scanning) return s
+    await new Promise((r) => setTimeout(r, 30))
+  }
+}
+const tag = (file: string, meta: Record<string, string>) =>
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=2', ...Object.entries(meta).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]), file])
+
+beforeAll(async () => {
+  makeMusic(root, 4)
+  mkdirSync(join(root, 'Sampler'))
+  tag(join(root, 'Sampler', '01.mp3'), { title: 'Eins', artist: 'Sigur Rós feat. Björk', album: 'Mixtape', track: '1' })
+  tag(join(root, 'Sampler', '02.mp3'), { title: 'Zwei', artist: 'DJ Umlaut', album: 'Mixtape', track: '2' })
+  tag(join(root, '07 - Ohne Tags.mp3'), {})
+  writeFileSync(join(root, 'kaputt.flac'), 'das ist keine Musik')
+  resetNavidrome()
+  nd = await startNavidrome(0)
+  app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', NAVIDROME_URL: `http://127.0.0.1:${(nd.address() as AddressInfo).port}` }))
+}, 60_000)
+afterAll(async () => {
+  await app.close()
+  nd.close()
+  rmSync(root, { recursive: true })
+  rmSync(dataDir, { recursive: true })
+})
+
+describe('Einrichtung und Nutzer', () => {
+  it('legt genau einen ersten Admin an', async () => {
+    expect((await get('/api/info', {})).json()).toMatchObject({ source: 'eigen', setup: true })
+    expect((await post('/api/setup', { username: 'lukas', password: 'kurz' })).statusCode).toBe(400)
+    const [a, b] = await Promise.all([1, 2].map((n) => post('/api/setup', { username: `lukas${n === 2 ? '2' : ''}`, password: 'geheim-genug' })))
+    expect([a!.statusCode, b!.statusCode].sort()).toEqual([200, 400])
+    const ok = a!.statusCode === 200 ? a! : b!
+    admin = cookieOf(ok)
+    expect(ok.json()).toMatchObject({ isAdmin: true, source: 'eigen', canImport: true })
+    expect((await post('/api/setup', { username: 'fremd', password: 'geheim-genug' })).statusCode).toBe(409)
+  })
+  it('trennt Admins und Gäste', async () => {
+    expect((await post('/api/users', { username: 'Gast', password: 'gast-passwort' }, admin)).statusCode).toBe(201)
+    expect((await post('/api/users', { username: 'gast', password: 'gast-passwort' }, admin)).statusCode).toBe(400)
+    guest = cookieOf(await post('/api/login', { username: 'gast', password: 'gast-passwort' }))
+    for (const url of ['/api/library', '/api/users']) expect((await get(url, guest)).statusCode).toBe(403)
+    expect((await post('/api/users/Gast', { isAdmin: true }, guest)).statusCode).toBe(403)
+  })
+  it('meldet andere Geräte beim Passwortwechsel ab', async () => {
+    const other = cookieOf(await post('/api/login', { username: 'Gast', password: 'gast-passwort' }))
+    expect((await post('/api/password', { old: 'falsch', password: 'neues-passwort' }, guest)).statusCode).toBe(400)
+    guest = cookieOf(await post('/api/password', { old: 'gast-passwort', password: 'neues-passwort' }, guest))
+    expect((await get('/api/rest/getPlaylists', other)).statusCode).toBe(401)
+    expect((await get('/api/me', guest)).statusCode).toBe(200)
+  })
+  it('behält immer einen Admin', async () => {
+    const name = (await get('/api/me')).json().username
+    expect((await post(`/api/users/${name}`, { isAdmin: false }, admin)).statusCode).toBe(400)
+  })
+})
+
+describe('Scanner', () => {
+  it('liest FLAC, MP3, M4A und Opus mit Tags', async () => {
+    const s = await scan()
+    expect(s).toMatchObject({ songs: 43, albums: 10, error: null })
+    expect(s.broken.map((b: any) => b.path)).toEqual(['kaputt.flac'])
+    const { searchResult3 } = await rest('search3?query=polarstation')
+    const { album } = await rest(`getAlbum?id=${searchResult3.album[0].id}`)
+    expect(album).toMatchObject({ name: 'Polarstation', artist: 'Nordlicht Kollektiv', year: 2024, genre: 'Electronic', songCount: 6 })
+    expect(album.song.map((x: any) => x.title)).toEqual(['Ankunft', 'Unter Null', 'Funkstille', 'Schneeblind', 'Morgen um vier', 'Rückweg'])
+    expect(album.song[0]).toMatchObject({ suffix: 'flac', track: 1, duration: 4, replayGain: { trackGain: -9, trackPeak: 0.7 } })
+    for (const [q, suffix] of [['Balkon', 'm4a'], ['Leuchtreklame', 'mp3'], ['Minibar', 'opus']])
+      expect((await rest(`search3?query=${q}`)).searchResult3.song[0]).toMatchObject({ suffix, duration: 4 })
+  })
+  it('erkennt Sampler und findet Künstler ohne Akzente', async () => {
+    const r = (await rest('search3?query=sigur%20ros')).searchResult3
+    expect(r.artist[0].name).toBe('Sigur Rós')
+    const { artist } = await rest(`getArtist?id=${r.artist[0].id}`)
+    expect(artist.album[0]).toMatchObject({ name: 'Mixtape', artist: 'Verschiedene Künstler', songCount: 2 })
+    const listed = (await rest('getArtists')).artists.index.flatMap((i: any) => i.artist.map((a: any) => a.name))
+    expect(listed).toContain('Verschiedene Künstler')
+    expect(listed).not.toContain('Sigur Rós')
+  })
+  it('zeigt Dateien ohne Tags mit dem Dateinamen', async () => {
+    expect((await rest('search3?query=ohne%20tags')).searchResult3.song[0]).toMatchObject({ title: 'Ohne Tags', artist: 'Unbekannter Künstler' })
+  })
+  it('behält Favoriten, wenn Dateien umziehen oder fehlen', async () => {
+    const song = (await rest('search3?query=Honey')).searchResult3.song.find((s: any) => s.title === 'Honey')
+    await post('/api/rest/star', { id: song.id }, admin)
+    const old = join(root, 'The Copper Foxes')
+    renameSync(old, join(root, 'Kupferfüchse'))
+    expect((await scan()).songs).toBe(43)
+    expect((await rest('getStarred2')).starred2.song[0].id).toBe(song.id)
+    renameSync(join(root, 'Kupferfüchse'), join(tmpdir(), 'pk-weg'))
+    expect(await scan()).toMatchObject({ songs: 38, missing: 5 })
+    expect((await rest('getStarred2')).starred2.song).toEqual([])
+    renameSync(join(tmpdir(), 'pk-weg'), old)
+    expect((await scan()).songs).toBe(43)
+    expect((await rest('getStarred2')).starred2.song[0].id).toBe(song.id)
+  })
+  it('verliert bei vielen Dateien keine einzige', async () => {
+    const dir = join(root, 'Viele')
+    mkdirSync(dir)
+    tag(join(dir, '0.mp3'), { title: 'Kopie', artist: 'Masse', album: 'Viele' })
+    for (let i = 1; i < 450; i++) copyFileSync(join(dir, '0.mp3'), join(dir, `${i}.mp3`))
+    expect((await scan()).songs).toBe(43 + 450)
+    rmSync(dir, { recursive: true })
+    expect((await scan()).songs).toBe(43)
+  })
+  it('löscht nichts, wenn der Musikordner plötzlich leer ist', async () => {
+    const names = readdirSync(root)
+    const away = mkdtempSync(join(tmpdir(), 'pk-aus-'))
+    for (const n of names) renameSync(join(root, n), join(away, n))
+    expect(await scan()).toMatchObject({ songs: 43, error: expect.stringContaining('leer') })
+    for (const n of names) renameSync(join(away, n), join(root, n))
+    expect((await scan()).error).toBeNull()
+  })
+})
+
+describe('Wiedergabe', () => {
+  const find = async (q: string) => (await rest(`search3?query=${q}`)).searchResult3.song[0]
+  it('liefert Originale mit Range', async () => {
+    const song = await find('Balkon')
+    const full = await get(`/api/rest/stream?id=${song.id}&format=raw`)
+    expect(full.headers['content-type']).toBe('audio/mp4')
+    const part = await get(`/api/rest/stream?id=${song.id}&format=raw`, { ...admin, range: 'bytes=10-19' })
+    expect(part.statusCode).toBe(206)
+    expect(part.rawPayload).toEqual(full.rawPayload.subarray(10, 20))
+    expect((await get(`/api/rest/stream?id=${song.id}`, { ...admin, range: 'bytes=99999999-' })).statusCode).toBe(416)
+    expect((await get(`/api/rest/stream?id=${song.id}`, {})).statusCode).toBe(401)
+  })
+  it('wandelt live in MP3 um, auch mitten im Song', async () => {
+    const song = await find('Ankunft')
+    const probe = (data: Buffer) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', '-f', 'mp3', '-i', 'pipe:0'], { input: data }).toString()) || data.length / 16000
+    const full = await get(`/api/rest/stream?id=${song.id}&format=mp3&maxBitRate=128`)
+    const late = await get(`/api/rest/stream?id=${song.id}&format=mp3&maxBitRate=128&timeOffset=2`)
+    expect(full.headers['content-type']).toBe('audio/mpeg')
+    expect(probe(full.rawPayload)).toBeGreaterThan(3.8)
+    expect(probe(late.rawPayload)).toBeLessThan(2.4)
+  })
+  it('verkleinert Cover und liest Songtexte', async () => {
+    const song = await find('Ankunft')
+    const [small, big] = await Promise.all([96, 640].map((s) => get(`/api/rest/getCoverArt?id=${song.coverArt}&size=${s}`)))
+    expect(small!.headers['content-type']).toBe('image/jpeg')
+    expect(small!.rawPayload.length).toBeLessThan(big!.rawPayload.length)
+    expect((await get('/api/rest/getCoverArt?id=../../etc/passwd&size=96')).statusCode).toBe(404)
+    const lyrics = (await rest(`getLyricsBySongId?id=${song.id}`)).lyricsList.structuredLyrics[0]
+    expect(lyrics).toMatchObject({ synced: true, line: [{ start: 1000 }, { start: 5000 }, { start: 9500 }] })
+  })
+  it('zählt mit und füllt die Startseite', async () => {
+    const song = await find('Balkon')
+    await post('/api/rest/scrobble', { id: song.id, submission: 'false' }, admin)
+    expect((await rest('getAlbumList2?type=recent')).albumList2.album).toEqual([])
+    await post('/api/rest/scrobble', { id: song.id, submission: 'true' }, admin)
+    expect((await rest('getAlbumList2?type=recent')).albumList2.album[0].name).toBe('Kleine Fluchten')
+    expect((await rest('getAlbumList2?type=recent', guest)).albumList2.album).toEqual([])
+    for (const t of ['newest', 'random', 'alphabeticalByName']) expect((await rest(`getAlbumList2?type=${t}&size=5`)).albumList2.album).toHaveLength(5)
+    expect((await rest(`getSimilarSongs2?id=${song.artistId}`)).similarSongs2.song.length).toBeGreaterThan(3)
+    expect((await rest(`getTopSongs?artist=Marla%20Venn`)).topSongs.song[0].title).toBe('Balkon')
+  })
+})
+
+describe('Playlists', () => {
+  it('gehören ihrem Ersteller', async () => {
+    const songs = (await rest('getRandomSongs?size=4')).randomSongs.song.map((s: any) => s.id)
+    const { playlist } = (await post('/api/rest/createPlaylist', { name: 'Test', songId: songs }, admin)).json()
+    expect((await get(`/api/rest/getPlaylist?id=${playlist.id}`, guest)).statusCode).toBe(404)
+    await post('/api/rest/updatePlaylist', { playlistId: playlist.id, public: 'true' }, admin)
+    expect((await rest(`getPlaylist?id=${playlist.id}`, guest)).playlist.entry).toHaveLength(4)
+    expect((await post('/api/rest/deletePlaylist', { id: playlist.id }, guest)).statusCode).toBe(403)
+    await post('/api/rest/updatePlaylist', { playlistId: playlist.id, songIndexToRemove: ['0', '2'], songIdToAdd: songs[0] }, admin)
+    expect((await rest(`getPlaylist?id=${playlist.id}`)).playlist.entry.map((s: any) => s.id)).toEqual([songs[1], songs[3], songs[0]])
+  })
+})
+
+describe('Übernahme aus Navidrome', () => {
+  it('holt Playlists, Favoriten und Zähler genau einmal', async () => {
+    expect((await post('/api/import', { username: 'demo', password: 'falsch' }, guest)).statusCode).toBe(400)
+    const first = (await post('/api/import', { username: 'demo', password: 'demo' }, guest)).json()
+    expect(first).toMatchObject({ playlists: 2, skipped: 0, stars: 3, missing: [] })
+    expect(first.plays).toBeGreaterThan(30)
+    const lists = (await rest('getPlaylists', guest)).playlists.playlist
+    const own = lists.find((l: any) => l.name === 'Feierabend')
+    expect((await rest(`getPlaylist?id=${own.id}`, guest)).playlist.entry.map((s: any) => s.title)).toEqual(['Blaue Stunde', 'Low Water', 'Halb so wild', 'Regen auf Glas'])
+    expect((await post('/api/import', { username: 'demo', password: 'demo' }, guest)).json()).toMatchObject({ playlists: 0, skipped: 2, stars: 0 })
+  })
+})
+
+describe('Songtexte', () => {
+  it('versteht Mehrfachmarken, Versatz und reinen Text', () => {
+    expect(parseLyrics('[offset:500]\n[00:10.00][00:20.5]Refrain')).toMatchObject({ synced: true, line: [{ start: 9500, value: 'Refrain' }, { start: 20000 }] })
+    expect(parseLyrics('Zeile eins\nZeile zwei')).toMatchObject({ synced: false, line: [{ value: 'Zeile eins' }, { value: 'Zeile zwei' }] })
+    expect(parseLyrics('\n\n')).toBeNull()
+  })
+})

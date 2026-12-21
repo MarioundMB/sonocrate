@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently -k -n server,web -c yellow,cyan \"tsx watch --env-file-if-exists=.env server/index.ts\" \"vite\"",
     "dev:mock": "concurrently -k -n mock,server,web -c gray,yellow,cyan \"tsx mocks/index.ts\" \"tsx watch --env-file=.env.mock server/index.ts\" \"vite\"",
+    "dev:eigen": "concurrently -k -n mock,server,web -c gray,yellow,cyan \"tsx mocks/eigen.ts\" \"tsx watch --env-file=.env.eigen server/index.ts\" \"vite\"",
     "build": "tsc --noEmit && vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/index.js",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
@@ -21,6 +22,7 @@
     "@tanstack/react-query": "^5.108.9",
     "fastify": "^5.12.10",
     "lucide-react": "^1.94.0",
+    "music-metadata": "^13.6.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",

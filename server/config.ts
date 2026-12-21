@@ -1,5 +1,10 @@
+import { resolve } from 'node:path'
+
 export interface Config {
-  navidromeUrl: string
+  /** Eigene Bibliothek. Ist der Ordner gesetzt, dient Navidrome nur noch zum Übernehmen alter Daten. */
+  musicDir: string | null
+  scanMinutes: number
+  navidromeUrl: string | null
   lidarr: null | {
     url: string
     apiKey: string
@@ -19,9 +24,11 @@ const trim = (s: string) => s.trim().replace(/\/+$/, '')
 const num = (s?: string) => (s?.trim() ? Number(s) : undefined)
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  if (!env.NAVIDROME_URL) throw new Error('NAVIDROME_URL fehlt. Siehe .env.example')
+  if (!env.MUSIC_DIR && !env.NAVIDROME_URL) throw new Error('MUSIC_DIR oder NAVIDROME_URL fehlt. Siehe .env.example')
   return {
-    navidromeUrl: trim(env.NAVIDROME_URL),
+    musicDir: env.MUSIC_DIR?.trim() ? resolve(env.MUSIC_DIR.trim()) : null,
+    scanMinutes: num(env.SCAN_MINUTES) ?? 15,
+    navidromeUrl: env.NAVIDROME_URL ? trim(env.NAVIDROME_URL) : null,
     lidarr:
       env.LIDARR_URL && env.LIDARR_API_KEY
         ? {

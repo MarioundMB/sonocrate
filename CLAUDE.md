@@ -1,9 +1,10 @@
 # Plattenkiste
 
-Musik-App (PWA) für Navidrome mit Anfragen an Lidarr. Ziel ist ein eigener Musikserver ohne Navidrome mit Apps, siehe `docs/VISION.md`. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
+Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
 ## Befehle
 
+- `npm run dev:eigen`: eigene Bibliothek mit erzeugten Musikdateien. Braucht `ffmpeg`. Admin beim ersten Öffnen selbst anlegen
 - `npm run dev:mock`: Mocks, Server und Vite zusammen. Login `demo`/`demo` (Admin) oder `gast`/`gast`. Standard beim Entwickeln.
 - `npm run dev`: dasselbe gegen die echten Dienste aus `.env`
 - `npm test`, `npm run typecheck`, `npm run build`
@@ -13,10 +14,13 @@ Vor jedem Commit müssen alle drei letzten durchlaufen.
 ## Aufbau
 
 ```
-Browser ──/api──> server (Fastify) ──/rest──> Navidrome
-                         └──────/api/v1─────> Lidarr
+Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibliothek (server/library)
+                         │                   └─> Navidrome
+                         └──────/api/v1────────> Lidarr
 ```
 
+- `server/source.ts`: Schnittstelle beider Musikquellen. Beide antworten in Subsonic-Form, die Oberfläche kennt den Unterschied nicht
+- `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
@@ -27,12 +31,17 @@ Browser ──/api──> server (Fastify) ──/rest──> Navidrome
 ## Regeln
 
 - **Keine Zugangsdaten im Browser.** Lidarr-Key, Subsonic-Token und Salt bleiben auf dem Server. Der Browser spricht nur mit `/api`.
-- **Neue Subsonic-Aufrufe freigeben:** in `navidrome.ts` unter `READ` oder `WRITE` eintragen. Alles Schreibende läuft per POST, sonst kann ein fremder Link es auslösen.
+- **Neue Subsonic-Aufrufe freigeben:** in `source.ts` unter `READ` oder `WRITE` eintragen und in `library.ts` umsetzen. Alles Schreibende läuft per POST, sonst kann ein fremder Link es auslösen.
 - **Rechte auf dem Server prüfen** (`requireUser`, `requireAdmin`). Einen Knopf auszublenden reicht nicht.
 - Von Lidarr-Anfragen kommt nur `kind` und die MusicBrainz-ID aus dem Browser. Alles Weitere holt der Server frisch bei Lidarr.
 - Eine Album-Anfrage darf nie die ganze Diskografie auslösen (`addOptions.monitor: 'none'`).
 - Neuer Endpunkt heißt: Mock ergänzen und Test schreiben.
 - Neue Pakete nur, wenn es ohne deutlich aufwendiger wäre.
+
+- **Der Musikordner wird nie verändert.** Verschwundene Dateien bekommen `missing = 1` und bleiben in der Datenbank, damit Playlists und Favoriten überleben.
+- Song-IDs sind zufällig und bleiben beim Umbenennen erhalten. Album- und Künstler-IDs entstehen aus dem Namen.
+- `transaction()` nur mit synchronem Inhalt benutzen.
+- Dateipfade kommen immer aus der Datenbank, nie aus der Anfrage.
 
 ## Gestaltung
 
@@ -58,4 +67,5 @@ Browser ──/api──> server (Fastify) ──/rest──> Navidrome
 - Navidrome meldet Fehler mit HTTP 200 und JSON, auch bei `stream`. Der Proxy macht daraus echte Statuscodes.
 - Klassennamen in `styles.css` gelten überall. Vor einem neuen Namen kurz suchen, ob es ihn schon gibt.
 - Service Worker und Installation funktionieren nur über HTTPS oder auf `localhost`.
+- Vor einem `await` keine Variable festhalten, die sich währenddessen ändert (`liste.push(await x())` hat im Scanner schon Songs verschluckt).
 - Navidrome und Lidarr wurden bisher nur gegen die Mocks getestet. Weicht der echte Dienst ab, zuerst den Mock angleichen, dann den Code.

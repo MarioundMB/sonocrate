@@ -2,6 +2,8 @@ export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
   track?: number; discNumber?: number; duration: number; coverArt?: string; starred?: string
   suffix?: string; bitRate?: number
+  /** Platz in der Playlist, falls der Server ihn mitschickt */
+  index?: number
   replayGain?: { trackGain?: number; trackPeak?: number }
 }
 export interface Album {
@@ -13,7 +15,15 @@ export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
   coverArt?: string; entry?: Song[]
 }
-export interface Me { username: string; isAdmin: boolean; lidarr: boolean }
+export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean }
+export interface ServerInfo { source: Me['source']; setup: boolean }
+export interface LibraryStatus {
+  scanning: boolean; done: number; total: number; lastScan: number | null; error: string | null
+  broken: { path: string; reason: string }[]
+  songs: number; albums: number; artists: number; duration: number; size: number; missing: number
+}
+export interface UserRow { username: string; isAdmin: boolean; created: number }
+export interface ImportResult { playlists: number; skipped: number; stars: number; plays: number; missing: string[] }
 export interface LookupItem {
   kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year?: number
   albumType?: string; cover?: string; inLidarr: boolean; requested: string | null

@@ -1,8 +1,8 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Zugangsdaten im Subsonic-Verfahren. Das Passwort selbst wird nirgends gespeichert. */
+/** Inhalt des verschlüsselten Cookies. Bei Navidrome Salt und Token, bei der eigenen Bibliothek nur ein Token. */
 export interface Session {
   username: string
   salt: string
@@ -19,12 +19,6 @@ export function loadKey(dataDir: string): Buffer {
   const file = join(dataDir, 'session.key')
   if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 })
   return Buffer.from(readFileSync(file, 'utf8').trim(), 'hex')
-}
-
-export function createSession(username: string, password: string): Session {
-  const salt = randomBytes(12).toString('hex')
-  const token = createHash('md5').update(password + salt).digest('hex')
-  return { username, salt, token, issuedAt: Date.now() }
 }
 
 export function seal(session: Session, key: Buffer): string {

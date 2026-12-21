@@ -19,6 +19,7 @@ import { LibraryPage } from './pages/Library'
 import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
+import { ServerPage } from './pages/Server'
 import { SettingsPage } from './pages/Settings'
 
 session.onExpired = endSession
@@ -30,13 +31,13 @@ export function App() {
   return (
     <>
       {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} /></div>
-        : me.data ? <Shell lidarr={me.data.lidarr} /> : <LoginPage />}
+        : me.data ? <Shell lidarr={me.data.lidarr} server={me.data.isAdmin && me.data.source === 'eigen'} /> : <LoginPage />}
       <Toasts />
     </>
   )
 }
 
-function Shell({ lidarr }: { lidarr: boolean }) {
+function Shell({ lidarr, server }: { lidarr: boolean; server: boolean }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
@@ -73,6 +74,7 @@ function Shell({ lidarr }: { lidarr: boolean }) {
           <Route path="/lieblingssongs" element={<LikedPage />} />
           {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
           <Route path="/einstellungen" element={<SettingsPage />} />
+          {server && <Route path="/server" element={<ServerPage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

@@ -11,7 +11,10 @@ services:
       # Im Container fest. Werte aus .env gelten hierfür nicht.
       PORT: "4600"
       DATA_DIR: /data
+      MUSIC_DIR: /music
     volumes:
+      # Nur lesend. Den Pfad setzt MUSIC_PATH in der .env
+      - ${MUSIC_PATH:?MUSIC_PATH fehlt in der .env}:/music:ro
       - plattenkiste-data:/data
 
 volumes:

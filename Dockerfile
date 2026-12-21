@@ -11,7 +11,8 @@ ENV NODE_ENV=production DATA_DIR=/data PORT=4600
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
-RUN mkdir /data && chown node:node /data
+# ffmpeg wandelt Musik beim Abspielen um und verkleinert Cover.
+RUN apk add --no-cache ffmpeg && mkdir /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 4600
