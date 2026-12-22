@@ -48,7 +48,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `OutputsPlugin.java`: Bluetooth und Kabel am Handy. Umschalten kann nur die Auswahl von Android selbst
 - `server/local.ts`: kurzer Weg im Heimnetz. Der Server unterschreibt eine Zufallszahl, erst danach schickt die App ihre Token an die lokale Adresse (`findRoute()` in `server.ts`). Diese Prüfung nie überspringen
 - `web/src/lib/server.ts`: `isApp`, gespeicherte Server, Token und Adressen der Handy-App. `native.ts`: Brücke zu Android, wird nur in der App geladen
-- `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab. Port, `/media` und `/data` stehen auch in Hearths App Store, Änderungen dort nachziehen
+- `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab und kopiert es zu Docker Hub. Neue Version: `version` in `package.json` anheben, dann Tag `v1.2.3`. `README.md` ist Englisch, `README.de.md` ausführlich auf Deutsch, `docs/DOCKERHUB.md` die Seite bei Docker Hub (von Hand einfügen). Port, `/media` und `/data` stehen auch in Hearths App Store, Änderungen dort nachziehen
 - `android/`: Capacitor-Projekt. `PlaybackService.java` hält die Wiedergabe im Hintergrund am Leben, den Ton macht die Oberfläche
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests
