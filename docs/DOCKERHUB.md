@@ -56,3 +56,5 @@ Then open `http://your-server:4600` **right away** and create the admin account.
 Available for amd64 and arm64. The same image is on GitHub as `ghcr.io/marioundmb/sonocrate`.
 
 Source code, Android app and issues: [github.com/MarioundMB/sonocrate](https://github.com/MarioundMB/sonocrate)
+
+License: [AGPL-3.0-only](https://github.com/MarioundMB/sonocrate/blob/main/LICENSE)

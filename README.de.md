@@ -118,3 +118,9 @@ Dann `http://localhost:5173` öffnen. Bei `dev:eigen` legst du selbst einen Admi
 `CLAUDE.md` erklärt Aufbau und Regeln, [`docs/ROADMAP.md`](docs/ROADMAP.md) enthält die nächsten Schritte. Zum Beispiel:
 
 > Lies docs/ROADMAP.md und setze Schritt 1 um.
+
+## Lizenz
+
+Copyright (C) 2026 [MarioundMB](https://github.com/MarioundMB)
+
+Sonocrate ist freie Software unter der [GNU Affero General Public License, Version 3](LICENSE) (AGPL-3.0-only). Du darfst es nutzen, ändern und weitergeben. Gibst du eine geänderte Version weiter oder bietest sie anderen über ein Netzwerk an, musst du ihnen deren Quellcode unter derselben Lizenz geben. Es gibt keine Garantie.

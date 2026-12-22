@@ -94,6 +94,8 @@ export function SettingsPage() {
       <CrashCard />
       {me?.canImport && <ImportCard />}
       {me?.source === 'eigen' && !(me.demo && !me.isAdmin) && <PasswordCard />}
+      {/* Wer Sonocrate verändert und anderen anbietet, muss hier auf seinen eigenen Quellcode zeigen (AGPL, Abschnitt 13). */}
+      <p className="rights">{tr('Sonocrate ist freie Software unter der AGPL-3.0, ohne Garantie.')} <a href="https://github.com/MarioundMB/sonocrate" target="_blank" rel="noreferrer">{tr('Quellcode und Lizenz')}</a></p>
     </div>
   )
 }

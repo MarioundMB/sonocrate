@@ -84,3 +84,9 @@ npm run dev:mock    # no files needed, sign in with demo / demo
 ```
 
 Open `http://localhost:5173`. Before every commit, run `npm test`, `npm run typecheck` and `npm run build`. Structure and rules are explained in [`CLAUDE.md`](CLAUDE.md) (German).
+
+## License
+
+Copyright (C) 2026 [MarioundMB](https://github.com/MarioundMB)
+
+Sonocrate is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). You may use, change and share it. If you pass on a modified version or offer it to others over a network, you have to make its source code available to them under the same license. There is no warranty.

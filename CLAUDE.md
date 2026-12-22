@@ -1,6 +1,6 @@
 # Sonocrate
 
-Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Antworten auf Deutsch, Oberfläche auf Deutsch und Englisch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
+Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Lizenz: AGPL-3.0-only, neue Pakete müssen dazu passen, der Quellcode-Link in den Einstellungen bleibt. Antworten auf Deutsch, Oberfläche auf Deutsch und Englisch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
 ## Befehle
 
