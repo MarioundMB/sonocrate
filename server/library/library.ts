@@ -55,7 +55,7 @@ export class Library implements Source {
     this.inbox = new Inbox(this.db, this.folders, this.names, () => this.scanner.scan(), settled)
     this.chosen = new Chosen(this.db, join(dataDir, 'bilder', 'gewaehlt'))
     if (sources) {
-      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name))
+      this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name), (id) => this.names.chosen(id))
     }
     this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
     this.scanner.onDone = (changed) => {
@@ -128,6 +128,8 @@ export class Library implements Source {
 
   /** Seine MusicBrainz-ID, wenn sie in den Dateien steht oder schon einmal gefunden wurde */
   artistMbid(id: string): string | undefined {
+    const chosen = this.names.chosen(id)
+    if (chosen) return chosen.startsWith('dz-') ? undefined : chosen
     const known = this.db.prepare('SELECT mbid FROM artist_mb WHERE artistId = ?').get(id)?.mbid as string | undefined
     return known ?? (this.db.prepare(`SELECT s.mbAlbumArtist AS mbid FROM songs s JOIN albums a ON a.id = s.albumId
       WHERE a.artistId = ? AND s.missing = 0 AND s.mbAlbumArtist IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`).get(id)?.mbid as string | undefined)
@@ -136,6 +138,17 @@ export class Library implements Source {
     const row = this.db.prepare('SELECT id, name, albumCount FROM artists WHERE id = ?').get(id) as Row | undefined
     if (!row || row.name === 'Verschiedene Künstler') throw missing('Künstler')
     return row
+  }
+  identity(id: string) {
+    return { name: this.artistRow(id).name as string, current: this.names.chosen(id) ?? this.artistMbid(id) ?? null, byHand: !!this.names.chosen(id) }
+  }
+  albumNames = (id: string) => this.db.prepare('SELECT name FROM albums WHERE artistId = ?').all(id).map((r) => r.name as string)
+  /** Ordnet einen Künstler von Hand zu. `null`: wieder von selbst. Sein geladenes Bild kann dann das falsche gewesen sein. */
+  identify(id: string, source: string | null) {
+    this.artistRow(id)
+    this.names.choose(id, source)
+    void this.online?.renew(id).catch(() => {}).finally(() => this.touch())
+    this.touch()
   }
   /** Vorschläge, wer derselbe sein könnte: gleiche MusicBrainz-ID, dort bekannte Namen oder ein Name im anderen. */
   artistNames(id: string, mbid: string | undefined, known: string[]) {
@@ -406,6 +419,21 @@ export class Library implements Source {
         return {}
       default: throw new SourceError('Das kann die eigene Bibliothek noch nicht', 0)
     }
+  }
+
+  // --- Lautsprecher im WLAN -----------------------------------------------------
+
+  speakerSource(id: string) {
+    const s = this.db.prepare('SELECT suffix, bitRate, duration FROM songs WHERE id = ? AND missing = 0').get(id) as Row | undefined
+    return s ? { suffix: s.suffix as string, mime: AUDIO[s.suffix] ?? 'application/octet-stream', bitRate: (s.bitRate as number) ?? 0, duration: s.duration as number } : null
+  }
+  speakerStream(t: { song: string; kbit: number; offset: number }, opts: { range?: string; signal: AbortSignal }): Promise<Media> {
+    const song = this.file(t.song)
+    return t.kbit ? transcode(song.full, t.kbit, t.offset, opts.signal) : original(song.full, song.suffix, opts.range)
+  }
+  speakerCover = (id: string) => this.covers.get(id, 640)
+  played(user: string, songId: string) {
+    this.db.prepare(`INSERT INTO plays SELECT ?, id, 1, ? FROM songs WHERE id = ? ON CONFLICT DO UPDATE SET count = count + 1, last = excluded.last`).run(user, Date.now(), songId)
   }
 
   private file(id: string): Row {

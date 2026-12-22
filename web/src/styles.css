@@ -278,6 +278,15 @@ svg { display: block; flex: none; }
 .download-search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 6px; background: var(--raise-hi); color: var(--muted); } .download-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); outline: 0; } .download-search:focus-within { outline: 2px solid var(--text); }
 .download-list { list-style: none; margin: 0; padding: 0; } .download-list li { display: flex; align-items: center; gap: 8px; } .download-list a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 68px; } .download-list .cover { width: 52px; } .download-list .text { flex: 1; } .download-list .icon-btn { min-width: 44px; min-height: 44px; }
 
+/* Geräte */
+.device-picker { width: min(460px, calc(100vw - 32px)); } .device-picker h3 { margin: 4px 0; font-size: 1rem; } .device-picker section { display: grid; gap: 4px; justify-items: start; } .device-picker section .device-list { justify-self: stretch; }
+.device-list { list-style: none; margin: 0 -8px; padding: 0; } .device-list button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 6px 8px; border-radius: 6px; text-align: left; } .device-list button:hover { background: #ffffff14; }
+.device-list .text { flex: 1; min-width: 0; } .device-list svg { flex: none; } .device-list .on, .device-list .on b { color: var(--accent); }
+.device-btn { display: inline-flex; align-items: center; gap: 6px; } .device-btn span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; font-weight: 600; }
+.icon-btn.device-btn.on::after { content: none; }
+.device-strip { display: none; }
+.who .text small { white-space: normal; } .who li { align-items: flex-start; padding: 10px 8px; } .who .fits { color: var(--good); }
+
 /* Download-Ordner */
 .inbox-list { list-style: none; margin: 0; padding: 0; } .inbox-list li { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; } .inbox-list .text { flex: 1; } .inbox-list time { color: var(--muted); font-size: .85rem; white-space: nowrap; }
 .inbox-target { display: grid; gap: 6px; font-weight: 600; font-size: .9rem; } .inbox-target select { height: 44px; padding: 0 10px; border-radius: 6px; border: 1px solid #7c7c7c; background: #121212; min-width: 0; width: 100%; }
@@ -346,6 +355,7 @@ svg { display: block; flex: none; }
   .mobile-nav a { position: relative; flex: 1; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: .72rem; color: var(--muted); }
   .mobile-nav a.active { color: var(--text); }
   .mobile-nav .badge { position: absolute; top: 4px; left: calc(50% + 6px); }
+  .device-strip { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); min-height: 40px; margin: 0 8px 4px; padding: 0 12px; border-radius: 8px; background: #2e2e2e; font-size: .86rem; font-weight: 600; text-align: left; } .device-strip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .device-strip svg { flex: none; } .device-strip.on { color: var(--accent); } .device-strip b { text-decoration: underline; }
   .mini { position: relative; display: flex; align-items: center; gap: 4px; margin: 0 8px; padding: 7px 8px; border-radius: 8px; background: color-mix(in oklab, var(--tint) 75%, #222); overflow: hidden; }
   .mini-open { flex: 1; min-width: 0; text-align: left; touch-action: none; overflow: hidden; }
   .mini-open > span { display: flex; align-items: center; gap: 10px; }

@@ -25,7 +25,7 @@ export function ArtistPage() {
   const navigate = useNavigate()
   const find = useMutation({
     mutationFn: (name: string) => api.get<{ id: string }>(`/api/discover/find?artist=${encodeURIComponent(name)}`),
-    onSuccess: (r) => navigate(`/entdecken/kuenstler/${r.id}`, { state: { cover: coverUrl(artist?.coverArt, 640) } }), onError: toastError,
+    onSuccess: (r) => navigate(`/entdecken/kuenstler/${r.id}`, { state: { cover: coverUrl(artist?.coverArt, 640), from: artist && { id: artist.id, name: artist.name } } }), onError: toastError,
   })
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="hero" />

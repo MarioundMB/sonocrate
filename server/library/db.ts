@@ -83,6 +83,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     -- Alte oder andere Namen eines Künstlers, und wer er bei MusicBrainz ist
     CREATE TABLE IF NOT EXISTS artist_names (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS artist_mb (artistId TEXT PRIMARY KEY, mbid TEXT NOT NULL);
+    -- Von Hand zugeordnet: MusicBrainz-ID oder „dz-“ und die Nummer bei Deezer. Geht vor allem anderen.
+    CREATE TABLE IF NOT EXISTS artist_chosen (artistId TEXT PRIMARY KEY, id TEXT NOT NULL);
     -- Download-Ordner, höchstens einer, und was mit den Dateien darin geschehen ist (old, known, placed, problem)
     CREATE TABLE IF NOT EXISTS inbox (path TEXT PRIMARY KEY, target TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inbox_files (

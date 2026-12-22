@@ -7,6 +7,7 @@ import { morph, useSwipe } from '../lib/motion'
 import { player, useCurrent, usePlayer } from '../lib/player'
 import { togglePanel, useUi } from '../lib/ui'
 import { Cover, Marquee, PlayIcon, Slider, StarButton } from './bits'
+import { DeviceButton } from './DevicePicker'
 import { ArtistLink } from './TrackList'
 
 export const openNowPlaying = (from: Element | null) =>
@@ -65,6 +66,7 @@ export function PlayerBar() {
       <div className="player-end">
         <button className={`icon-btn ${panel === 'lyrics' ? 'on' : ''}`} aria-pressed={panel === 'lyrics'} aria-label="Songtext" onClick={() => togglePanel('lyrics')}><MicVocal size={18} /></button>
         <button className={`icon-btn ${panel === 'queue' ? 'on' : ''}`} aria-pressed={panel === 'queue'} aria-label="Warteschlange" onClick={() => togglePanel('queue')}><ListMusic size={18} /></button>
+        <DeviceButton named />
         <NavLink to="/einstellungen" className="icon-btn" aria-label="Klang und Equalizer"><SlidersHorizontal size={18} /></NavLink>
         <button className="icon-btn" aria-label={volume ? 'Stumm schalten' : 'Ton an'} onClick={() => {
           if (volume) before.current = volume

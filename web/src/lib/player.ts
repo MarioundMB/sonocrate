@@ -33,6 +33,8 @@ interface PlayerState {
   fading: boolean
   /** Sleep-Timer: Zeitpunkt in ms oder Ende des laufenden Songs */
   sleep: number | 'song' | null
+  /** Der Browser wollte ohne Tippen keinen Ton abspielen */
+  blocked: boolean
 }
 
 // Songs gelten nur für ihren Server, deshalb merkt sich die App die Warteschlange je Server.
@@ -52,8 +54,12 @@ function restore(): Partial<PlayerState> {
 export const usePlayer = create<PlayerState>(() => ({
   queue: [], index: 0, volume: 0.8, shuffle: false, repeat: 'off', bitRate: 0, source: null,
   ...restore(),
-  playing: false, time: 0, direction: 1, fading: false, sleep: null,
+  playing: false, time: 0, direction: 1, fading: false, sleep: null, blocked: false,
 }))
+/** Gesetzt, solange ein anderes Gerät spielt und wir nur steuern */
+let remote: ((type: string, args: unknown[]) => void) | null = null
+/** Der Befehl kommt von einem anderen Gerät, hier hat also niemand getippt. */
+let commanded = false
 const get = usePlayer.getState
 const set = usePlayer.setState
 
@@ -69,6 +75,7 @@ const afterQueued = () => {
 }
 
 function persist() {
+  if (remote) return
   const { queue, index, volume, shuffle, repeat, bitRate, source } = get()
   try {
     // Sehr lange Warteschlangen würden den Speicher sprengen.
@@ -114,13 +121,14 @@ export function takePlace(raw: string | null) {
 }
 function savePlace() {
   const song = current()
-  if (!song || !deck().key) return
+  if (remote || !song || !deck().key) return
   placed = { id: song.id, time: get().time, at: Date.now() }
   const raw = JSON.stringify(placed)
   for (const save of placeSavers) save(raw)
 }
 takePlace(read(PLACE))
 usePlayer.subscribe((s, old) => {
+  if (remote) return
   const id = s.queue[s.index]?.song.id
   if (id !== placed.id || s.playing !== old.playing || Math.abs(s.time - placed.time) >= 3) savePlace()
 })
@@ -188,7 +196,7 @@ async function start() {
     await d.el.play()
   } catch (err) {
     // Abgebrochen durch einen schnellen Songwechsel ist kein Fehler.
-    if ((err as Error).name === 'NotAllowedError') set({ playing: false })
+    if ((err as Error).name === 'NotAllowedError') set({ playing: false, blocked: true })
   }
 }
 
@@ -308,11 +316,11 @@ function tick(d: Deck) {
 }
 
 for (const d of decks) {
-  const mine = (fn: () => void) => () => { if (d === deck()) fn() }
+  const mine = (fn: () => void) => () => { if (d === deck() && !remote) fn() }
   d.el.volume = get().volume
   d.el.addEventListener('playing', mine(() => {
     errors = 0
-    set({ playing: true })
+    set({ playing: true, blocked: false })
     if (announced === d.key || settings().privat) return
     announced = d.key
     void ndWrite('scrobble', { id: d.song!.id, submission: 'false' }).catch(() => {})
@@ -348,7 +356,7 @@ function failed(d: Deck, song: Song) {
  * Andersherum bleibt der laufende Song, wo er ist, erst der nächste kommt über das Heimnetz.
  */
 onRoute((home) => {
-  if (home) return
+  if (home || remote) return
   if (!idle().url) idle().key = 0
   const d = deck()
   if (!d.key || d.url || d.ready) return
@@ -361,7 +369,7 @@ onRoute((home) => {
 let unlocked = false
 function unlock() {
   wake()
-  if (unlocked) return
+  if (unlocked || commanded) return
   unlocked = true
   const d = idle()
   if (d.key) return
@@ -378,7 +386,7 @@ const SLEEP_FADE_MS = 10_000
 const applyVolume = (factor = 1) => { for (const d of decks) d.el.volume = get().volume * factor }
 setInterval(() => {
   const { sleep } = get()
-  if (typeof sleep !== 'number') return
+  if (remote || typeof sleep !== 'number') return
   const left = sleep - Date.now()
   if (left > SLEEP_FADE_MS) return
   if (left > 0) return applyVolume(left / SLEEP_FADE_MS)
@@ -399,7 +407,7 @@ const shuffled = <T,>(list: T[]) => {
   return out
 }
 
-export const player = {
+const local = {
   play(songs: Song[], start = 0, source: string | null = null) {
     if (!songs.length) return
     if (isOffline()) {
@@ -421,7 +429,7 @@ export const player = {
   },
   playShuffled(songs: Song[], source: string | null = null) {
     set({ shuffle: true })
-    player.play(songs, Math.floor(Math.random() * songs.length), source)
+    local.play(songs, Math.floor(Math.random() * songs.length), source)
   },
   /** Song-Radio: der Song und danach ähnliche. */
   async radio(song: Song) {
@@ -430,7 +438,7 @@ export const player = {
       const r = await nd<{ similarSongs2: { song?: Song[] } }>('getSimilarSongs2', { id: song.artistId ?? song.id, count: 40 })
       const similar = (r.similarSongs2.song ?? []).filter((s) => s.id !== song.id)
       set({ shuffle: false })
-      player.play([song, ...similar])
+      local.play([song, ...similar])
       toast(similar.length ? `Radio zu „${song.title}“` : 'Navidrome kennt dazu keine ähnlichen Songs')
     } catch (err) { toastError(err) }
   },
@@ -455,13 +463,13 @@ export const player = {
   next() { unlock(); void advance(false) },
   prev() {
     unlock()
-    if (get().time > 3 || before() < 0) return player.seek(0)
+    if (get().time > 3 || before() < 0) return local.seek(0)
     go(before())
   },
   /** Sofort zum vorigen Song, ohne erst an den Anfang zu springen. Fürs Wischen. */
   back() {
     unlock()
-    if (before() < 0) return player.seek(0)
+    if (before() < 0) return local.seek(0)
     go(before())
   },
   jump(index: number) {
@@ -487,7 +495,7 @@ export const player = {
     }
   },
   playNext(songs: Song[]) {
-    if (!current()) return player.play(songs)
+    if (!current()) return local.play(songs)
     const queue = [...get().queue]
     queue.splice(get().index + 1, 0, ...wrap(songs))
     set({ queue })
@@ -495,7 +503,7 @@ export const player = {
     toast('Kommt als Nächstes')
   },
   enqueue(songs: Song[]) {
-    if (!current()) return player.play(songs)
+    if (!current()) return local.play(songs)
     const queue = [...get().queue]
     queue.splice(afterQueued(), 0, ...wrap(songs).map((q) => ({ ...q, queued: true })))
     set({ queue })
@@ -564,6 +572,136 @@ export const player = {
     persist()
   },
 }
+
+// --- Fernsteuerung ------------------------------------------------------------
+
+/** Was ein Gerät dem anderen übergibt */
+export interface Session {
+  queue: QueueItem[]; index: number; time: number; playing: boolean; volume: number; shuffle: boolean; repeat: Repeat; source: string | null
+  /** Rest in ms */
+  sleep: number | 'song' | null
+  blocked?: boolean; privat?: boolean
+}
+/** So viele Songs wandern höchstens mit. */
+const TRAVEL = 300
+export const isRemote = () => !!remote
+let home: Pick<PlayerState, 'queue' | 'index' | 'time' | 'volume' | 'shuffle' | 'repeat' | 'source'> | null = null
+/** Letzte Meldung des anderen Geräts. Dazwischen zählen wir selbst weiter. */
+let heard = { time: 0, at: 0 }
+
+export function snapshot(): Session {
+  const { queue, index, time, playing, volume, shuffle, repeat, source, sleep, blocked } = get()
+  const from = queue.length > TRAVEL ? Math.max(0, index - 50) : 0
+  return {
+    queue: queue.slice(from, from + TRAVEL), index: index - from, time, playing, volume, shuffle, repeat, source, blocked,
+    sleep: typeof sleep === 'number' ? Math.max(0, sleep - Date.now()) : sleep, privat: settings().privat,
+  }
+}
+/** Macht hier weiter, wo ein anderes Gerät war. */
+export function adopt(s: Session) {
+  set({
+    queue: s.queue.map((q) => ({ ...q, key: nextKey++ })), index: s.index, time: s.time, source: s.source, shuffle: s.shuffle, repeat: s.repeat,
+    sleep: typeof s.sleep === 'number' ? Date.now() + s.sleep : s.sleep, playing: false,
+  })
+  if (!item()) return
+  load(s.time)
+  if (s.playing) void start()
+  persist()
+}
+/** Ab jetzt gehen alle Knöpfe an ein anderes Gerät. */
+export function far(send: (type: string, args: unknown[]) => void) {
+  if (!remote) {
+    local.pause()
+    const { queue, index, time, volume, shuffle, repeat, source } = get()
+    home = { queue, index, time, volume, shuffle, repeat, source }
+    for (const d of decks) { d.key = 0; d.turn++; d.ready = null; d.el.pause() }
+  }
+  remote = send
+}
+export function returnHome() {
+  remote = null
+  if (home) set({ ...home, playing: false, sleep: null, blocked: false, fading: false })
+  home = null
+}
+/** Zeigt den Stand des anderen Geräts. Ohne `queue` bleibt die bekannte Warteschlange. */
+export function mirror(s: Partial<Session>) {
+  if (!remote) return
+  heard = { time: s.time ?? get().time, at: Date.now() }
+  const { privat: _p, sleep, ...rest } = s
+  set({
+    ...rest, fading: false, blocked: !!s.blocked, direction: (s.index ?? 0) < get().index ? -1 : 1,
+    sleep: typeof sleep === 'number' ? Date.now() + sleep : (sleep ?? null),
+  })
+}
+setInterval(() => {
+  const { playing, queue, index } = get()
+  if (remote && playing) set({ time: Math.min(heard.time + (Date.now() - heard.at) / 1000, queue[index]?.song.duration ?? 0) })
+}, 500)
+
+/** Führt aus, was ein anderes Gerät möchte. */
+export function obey({ type, args: [a, b] }: { type: string; args: any[] }) {
+  // Wer selbst gerade steuert, wird jetzt wieder zum Abspieler.
+  if (remote) { if (type !== 'load') return; returnHome() }
+  commanded = true
+  try {
+    const at = (key: number) => get().queue.findIndex((q) => q.key === key)
+    if (type === 'load') adopt(a)
+    else if (type === 'resume') { if (!get().playing) local.toggle() }
+    else if (type === 'jump') { if (at(a) >= 0) local.jump(at(a)) }
+    else if (type === 'move') { if (at(a) >= 0) local.move(at(a), b) }
+    else if (type === 'seek') local.seek(a)
+    else if (type === 'volume') local.setVolume(a)
+    else if (type === 'remove') local.remove(a)
+    else if (type === 'add') { if (b) local.playNext(a); else local.enqueue(a) }
+    else if (type === 'shuffle') { if (get().shuffle !== a) local.toggleShuffle() }
+    else if (type === 'repeat') { set({ repeat: a }); persist() }
+    else if (type === 'sleep') { applyVolume(); set({ sleep: typeof a === 'number' ? Date.now() + a : a }) }
+    else if (type === 'pause' || type === 'next' || type === 'prev' || type === 'back') local[type]()
+  } finally { commanded = false }
+}
+
+const tell = (type: string, ...args: unknown[]) => remote!(type, args)
+const moment = (patch: Partial<PlayerState>) => { heard = { time: patch.time ?? get().time, at: Date.now() }; set(patch) }
+/** Dieselben Knöpfe, wenn ein anderes Gerät spielt. Die Anzeige ändert sich sofort, die Bestätigung kommt gleich danach. */
+const away: Partial<typeof local> = {
+  play(songs, start = 0, source = null) {
+    if (!songs.length) return
+    let queue = wrap(songs)
+    let index = start
+    if (get().shuffle) { const first = queue[start]!; queue = [first, ...shuffled(queue.filter((q) => q !== first))]; index = 0 }
+    moment({ queue, index, source, time: 0, playing: true })
+    tell('load', snapshot())
+  },
+  playShuffled(songs, source = null) { set({ shuffle: true }); away.play!(songs, Math.floor(Math.random() * songs.length), source) },
+  async radio(song) {
+    try {
+      const r = await nd<{ similarSongs2: { song?: Song[] } }>('getSimilarSongs2', { id: song.artistId ?? song.id, count: 40 })
+      set({ shuffle: false })
+      player.play([song, ...(r.similarSongs2.song ?? []).filter((s) => s.id !== song.id)])
+      toast(`Radio zu „${song.title}“`)
+    } catch (err) { toastError(err) }
+  },
+  toggle() { const { playing } = get(); moment({ playing: !playing }); tell(playing ? 'pause' : 'resume') },
+  pause() { moment({ playing: false }); tell('pause') },
+  next() { tell('next') },
+  prev() { tell('prev') },
+  back() { tell('back') },
+  jump(index) { const q = get().queue[index]; if (q) tell('jump', q.key) },
+  seek(time) { const t = Math.max(0, time); moment({ time: t }); tell('seek', t) },
+  playNext(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), true); toast('Kommt als Nächstes') },
+  enqueue(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), false); toast('Zur Warteschlange hinzugefügt') },
+  remove(key) { tell('remove', key) },
+  move(from, to) { const q = get().queue[from]; if (q) tell('move', q.key, to) },
+  setVolume(volume) { set({ volume }); tell('volume', volume) },
+  setSleep(sleep) { const s = typeof sleep === 'number' ? sleep * 60_000 : sleep; set({ sleep: typeof s === 'number' ? Date.now() + s : s }); tell('sleep', s) },
+  toggleShuffle() { const on = !get().shuffle; set({ shuffle: on }); tell('shuffle', on) },
+  cycleRepeat() { const repeat = ({ off: 'all', all: 'one', one: 'off' } as const)[get().repeat]; set({ repeat }); tell('repeat', repeat) },
+  setBitRate(bitRate) { set({ bitRate }) },
+  reset() { returnHome(); local.reset() },
+}
+/** Die Knöpfe der Oberfläche. Wohin sie wirken, entscheidet sich erst beim Drücken. */
+export const player = Object.fromEntries(Object.keys(local).map((name) => [name, (...args: unknown[]) =>
+  ((remote && away[name as keyof typeof local]) || local[name as keyof typeof local] as any)(...args)])) as unknown as typeof local
 
 // --- Sperrbildschirm und Medientasten ---------------------------------------
 

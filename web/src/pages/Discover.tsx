@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Check, ExternalLink, Play, RotateCw } from 'lucide-react'
+import { Check, ExternalLink, Play, RotateCw, UserSearch } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Cover, ErrorNote, Loading } from '../components/bits'
+import { CoverPicker } from '../components/CoverPicker'
 import { RequestButton } from '../components/RequestButton'
 import { api, fmtTime, fmtTotal, songCount, type DiscoverGroup } from '../lib/api'
-import { useDiscoverAlbum, useDiscoverArtist } from '../lib/queries'
+import { useDiscoverAlbum, useDiscoverArtist, useMe } from '../lib/queries'
 import { toastError } from '../lib/ui'
 
 const KIND: Record<DiscoverGroup['kind'], string> = { album: 'Album', ep: 'EP', single: 'Single', live: 'Live', compilation: 'Sammlung', other: 'Sonstiges' }
@@ -25,7 +26,10 @@ const state = (g: DiscoverGroup) => (g.libraryId ? 'In deiner Bibliothek' : g.re
 /** Ein Künstler mit allem, was er veröffentlicht hat, auch wenn nichts davon auf dem Server liegt. */
 export function DiscoverArtistPage() {
   const { id = '' } = useParams()
-  const picture = (useLocation().state as { cover?: string } | null)?.cover
+  const { cover: picture, from } = (useLocation().state ?? {}) as { cover?: string; from?: { id: string; name: string } }
+  const me = useMe().data
+  const navigate = useNavigate()
+  const [wrong, setWrong] = useState(false)
   const { data: a, isPending, error, refetch } = useDiscoverArtist(id)
   const [chosen, setChosen] = useState<string>()
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
@@ -42,6 +46,8 @@ export function DiscoverArtistPage() {
           <p>{[a.note, a.country, years].filter(Boolean).join(' · ')}{own > 0 && <><br />{own} davon in deiner Bibliothek</>}</p></div>
       </header>
       {!isDeezer(a.id) && <div className="actions"><RequestButton kind="artist" id={a.id} title={a.name} requested={a.requested} label="Alle Alben anfragen" /></div>}
+      {from && me?.isAdmin && me.source === 'eigen' && <p className="more-at"><span className="muted">Das ist jemand anderes?</span><button className="pill" onClick={() => setWrong(true)}><UserSearch size={16} />Künstler neu zuordnen</button></p>}
+      {wrong && from && <CoverPicker id={from.id} name={from.name} round changed={false} start="wer" close={() => setWrong(false)} onIdentity={(chosen) => navigate(chosen ? `/entdecken/kuenstler/${chosen}` : `/artist/${from.id}`, { replace: true, state: { from } })} />}
       {!active ? <p className="muted">Zu diesem Künstler sind keine Veröffentlichungen bekannt.</p> : (
         <section className="section">
           <div className="chips discover-chips">

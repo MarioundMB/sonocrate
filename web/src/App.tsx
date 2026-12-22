@@ -17,6 +17,7 @@ import { DownloadsPage } from './pages/Downloads'
 import { useLive } from './lib/live'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
+import { DevicePicker, DeviceStrip } from './components/DevicePicker'
 import { endSession } from './lib/session'
 import { useUi } from './lib/ui'
 import { AlbumPage, GenrePage, LikedPage, PlaylistPage } from './pages/Collections'
@@ -44,24 +45,25 @@ function Main() {
   return (
     <>
       {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>Anderer Server</button>}</div>
-        : me.data ? <Shell user={me.data.username} own={me.data.source === 'eigen'} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
+        : me.data ? <Shell user={me.data.username} own={me.data.source === 'eigen'} connect={!me.data.demo || me.data.isAdmin} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
       <Toasts />
     </>
   )
 }
 
-function Shell({ user, own, lidarr, server }: { user: string; own: boolean; lidarr: boolean; server: boolean }) {
+function Shell({ user, own, connect, lidarr, server }: { user: string; own: boolean; connect: boolean; lidarr: boolean; server: boolean }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullscreen = useUi((s) => s.fullscreen)
-  useLive(own)
+  useLive(own, connect)
+  const devices = useUi((s) => s.devices)
   const offline = useOffline()
   const forced = useSettings((s) => s.offline)
   useEffect(() => { void claim(user) }, [user])
 
   useLayoutEffect(() => {
     main.current?.scrollTo(0, 0)
-    useUi.setState({ fullscreen: false, menu: null })
+    useUi.setState({ fullscreen: false, menu: null, devices: false })
   }, [pathname])
 
   useEffect(() => {
@@ -116,11 +118,13 @@ function Shell({ user, own, lidarr, server }: { user: string; own: boolean; lida
       <SidePanel />
       <PlayerBar />
       <div className="bottom">
+        <DeviceStrip />
         <MiniPlayer />
         <MobileNav />
       </div>
       {fullscreen && <NowPlaying />}
       <Menu />
+      {devices && <DevicePicker />}
     </div>
   )
 }

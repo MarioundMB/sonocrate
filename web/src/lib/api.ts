@@ -124,19 +124,24 @@ export const api = {
 }
 
 /** Offene Verbindung zum Server. `onVersion` bekommt den Stand der Bibliothek, erst den jetzigen, dann jeden neuen. */
-export async function listen(signal: AbortSignal, onVersion: (version: string) => void, onBeat: () => void): Promise<void> {
+export async function listen(signal: AbortSignal, onVersion: (version: string) => void, onBeat: () => void, join = '', onEvent: (event: unknown) => void = () => {}): Promise<void> {
   if (isOffline()) throw new ApiError(0, 'Du bist offline')
-  const res = await fetch(apiUrl('/api/events'), { headers: apiHeaders(), signal, cache: 'no-store' })
+  const res = await fetch(apiUrl(`/api/events${join}`), { headers: apiHeaders(), signal, cache: 'no-store' })
   if (!res.ok || !res.body) throw new ApiError(res.status, 'Keine Verbindung zum Server')
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let rest = ''
+  let kind = ''
   for (;;) {
     const { done, value } = await reader.read()
     if (done) return
     onBeat()
     const lines = (rest + value).split('\n')
     rest = lines.pop()!
-    for (const line of lines) if (line.startsWith('data: ')) onVersion(line.slice(6))
+    for (const line of lines) {
+      if (!line) kind = ''
+      else if (line.startsWith('event: ')) kind = line.slice(7)
+      else if (line.startsWith('data: ')) { if (kind === 'geraet') onEvent(JSON.parse(line.slice(6))); else if (!kind) onVersion(line.slice(6)) }
+    }
   }
 }
 

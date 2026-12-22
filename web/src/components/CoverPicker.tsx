@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type CoverOption } from '../lib/api'
 import { queryClient, useMe } from '../lib/queries'
 import { toast } from '../lib/ui'
+import { ArtistIdentity } from './ArtistIdentity'
 import { ArtistNames } from './ArtistNames'
 import { Empty, ErrorNote, Loading } from './bits'
 
@@ -15,6 +16,8 @@ const readBase64 = (file: File) => new Promise<string>((ok, fail) => {
 })
 /** Bilder hängen an fast jeder Ansicht, deshalb alles neu holen. */
 export const refreshCovers = () => queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'covers' })
+
+type Tab = 'bild' | 'wer' | 'namen'
 
 /** Knopf und Auswahl, um ein falsches Bild auszutauschen. Nur für Admins mit eigener Bibliothek. */
 export function CoverButton({ id, name, coverArt, round }: { id: string; name: string; coverArt?: string; round?: boolean }) {
@@ -30,15 +33,15 @@ export function CoverButton({ id, name, coverArt, round }: { id: string; name: s
   )
 }
 
-function CoverPicker({ id, name, round, changed, close }: { id: string; name: string; round?: boolean; changed: boolean; close: () => void }) {
+export function CoverPicker({ id, name, round, changed, close, start = 'bild', onIdentity }: { id: string; name: string; round?: boolean; changed: boolean; close: () => void; start?: Tab; onIdentity?: (chosen: string | null) => void }) {
   const box = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
-  const [tab, setTab] = useState<'bild' | 'namen'>('bild')
+  const [tab, setTab] = useState<Tab>(start)
   const [query, setQuery] = useState('')
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => { box.current?.showModal() }, [])
   const found = useQuery({
-    queryKey: ['covers', id, query], retry: false, staleTime: 5 * 60_000,
+    queryKey: ['covers', id, query], enabled: tab === 'bild', retry: false, staleTime: 5 * 60_000,
     queryFn: async () => (await api.get<{ items: CoverOption[] }>(`/api/covers/${id}${query ? `?query=${encodeURIComponent(query)}` : ''}`)).items,
   })
   const save = useMutation({
@@ -61,10 +64,11 @@ function CoverPicker({ id, name, round, changed, close }: { id: string; name: st
         {round && (
           <div className="chips">
             <button className="chip" aria-pressed={tab === 'bild'} onClick={() => setTab('bild')}>Bild</button>
+            <button className="chip" aria-pressed={tab === 'wer'} onClick={() => setTab('wer')}>Zuordnen</button>
             <button className="chip" aria-pressed={tab === 'namen'} onClick={() => setTab('namen')}>Andere Namen</button>
           </div>
         )}
-        {tab === 'namen' ? <ArtistNames id={id} close={close} /> : <>
+        {tab === 'namen' ? <ArtistNames id={id} close={close} /> : tab === 'wer' ? <ArtistIdentity id={id} done={(chosen) => { close(); onIdentity?.(chosen) }} /> : <>
         <form className="picker-search" onSubmit={(e) => { e.preventDefault(); setQuery(String(new FormData(e.currentTarget).get('q')).trim()) }}>
           <input name="q" type="search" enterKeyHint="search" aria-label="Andere Suche" placeholder={round ? 'Anderer Name' : 'Künstler und Album'} />
           <button className="pill" aria-label="Suchen"><Search size={18} /></button>

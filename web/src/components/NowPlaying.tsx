@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { coverUrl } from '../lib/api'
 import { useCoverColor } from '../lib/color'
+import { useConnect } from '../lib/connect'
 import { morph, useBeat, useSwipe } from '../lib/motion'
 import { player, useCurrent, usePlayer } from '../lib/player'
 import { openMenu, useUi } from '../lib/ui'
@@ -10,6 +11,7 @@ import { Marquee, Record, StarButton } from './bits'
 import { Lyrics, Queue } from './Panel'
 import { Controls, Progress } from './PlayerBar'
 import { SleepTimer } from './Sound'
+import { DeviceButton } from './DevicePicker'
 import { ArtistLink } from './TrackList'
 
 type View = 'cover' | 'queue' | 'lyrics' | 'sleep'
@@ -18,6 +20,7 @@ type View = 'cover' | 'queue' | 'lyrics' | 'sleep'
 export function NowPlaying() {
   const song = useCurrent()
   const { playing, direction, sleep, fading } = usePlayer()
+  const target = useConnect((s) => s.target)
   const [view, setView] = useState<View>('cover')
   const color = useCoverColor(coverUrl(song?.coverArt, 96))
   const box = useRef<HTMLDivElement>(null)
@@ -42,7 +45,7 @@ export function NowPlaying() {
       <div className="aura" aria-hidden="true"><i /><i /><i /></div>
       <header>
         <button className="icon-btn" aria-label="Player schließen" onClick={close}><ChevronDown size={28} /></button>
-        <span>{fading ? 'Überblendung' : song.album}</span>
+        <span>{target ? `Spielt auf ${target.name}` : fading ? 'Überblendung' : song.album}</span>
         <button className="icon-btn" aria-label="Mehr" onClick={(e) => openMenu(e, [song])}><MoreHorizontal size={24} /></button>
       </header>
       <div className="now-body" key={view}>
@@ -62,6 +65,7 @@ export function NowPlaying() {
         {tab('lyrics', 'Songtext', <MicVocal size={22} />)}
         {tab('sleep', 'Sleep-Timer', <Moon size={22} />, view === 'sleep' || sleep !== null)}
         <Link className="icon-btn" to="/einstellungen" aria-label="Klang und Equalizer" onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
+        <DeviceButton size={22} />
         {tab('queue', 'Warteschlange', <ListMusic size={22} />)}
       </footer>
     </div>

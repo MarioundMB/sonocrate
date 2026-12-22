@@ -11,6 +11,9 @@ import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { isDirect, LocalRoute } from './local.ts'
 import { Deezer, deezerId } from './deezer.ts'
+import { DeviceError, Devices } from './devices.ts'
+import { NET, type Net } from './speakers/scan.ts'
+import { Speakers } from './speakers/speakers.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
@@ -40,7 +43,7 @@ function credentials(body: Credentials | undefined) {
   return { username: username.trim(), password }
 }
 
-export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
+export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speakerNet: Net = NET) {
   const app = Fastify({
     trustProxy: cfg.trustProxy,
     // Offene Verbindungen der Geräte sollen das Beenden nicht aufhalten.
@@ -151,7 +154,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-    if (err instanceof DiscoverError) return reply.code(err.status).send({ error: err.message })
+    if (err instanceof DiscoverError || err instanceof DeviceError) return reply.code(err.status).send({ error: err.message })
     if (err instanceof UserError || err instanceof PlaylistFileError) return reply.code(400).send({ error: err.message })
     if (err instanceof SourceError) {
       const status = ({ 10: 400, 40: 401, 41: 401, 50: 403, 70: 404 } as Record<number, number>)[err.code] ?? 502
@@ -326,16 +329,22 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   // --- Neues sofort anzeigen --------------------------------------------------
 
   const streams = new Set<PassThrough>()
+  const devices = new Devices()
+  /** Das Demokonto teilen sich Fremde. Sie dürfen sich nicht gegenseitig die Musik steuern. */
+  const mayConnect = (user: User) => !cfg.demo || user.isAdmin
   /**
    * Offene Verbindung zu jedem aktiven Gerät. Darüber geht nur der Stand der Bibliothek, die Daten holt sich
    * das Gerät danach wie immer. Der Herzschlag hält Cloudflare und andere Proxys davon ab, sie zu trennen.
    */
-  app.get('/api/events', async (req, reply) => {
-    await requireUser(req)
+  app.get<{ Querystring: { device?: string; name?: string; kind?: string } }>('/api/events', async (req, reply) => {
+    const user = await requireUser(req)
     const lib = needLibrary()
     if (streams.size >= 200) throw new HttpError(503, 'Zu viele offene Verbindungen')
     const stream = new PassThrough()
     const tell = (version: string) => { stream.write(`data: ${version}\n\n`) }
+    // Nur wer sich als Gerät vorstellt, bekommt auch Gerätemeldungen. Ältere Apps hielten sie für einen neuen Stand der Bibliothek.
+    const send = (event: object) => { stream.write(`event: geraet\ndata: ${JSON.stringify(event)}\n\n`) }
+    const leave = req.query.device && mayConnect(user) ? devices.join(user.username, { id: req.query.device, name: req.query.name, kind: req.query.kind }, send) : undefined
     const beat = setInterval(() => stream.write(': da\n\n'), 25_000)
     // Nach einer Stunde meldet sich das Gerät neu an. So bleibt niemand verbunden, der nicht mehr darf.
     const end = setTimeout(() => stream.end(), 3_600_000)
@@ -346,11 +355,69 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
       clearTimeout(end)
       streams.delete(stream)
       lib.watchers.delete(tell)
+      leave?.()
     }
     stream.once('close', stop)
     reply.raw.once('close', () => stream.destroy())
     tell(lib.version)
     return reply.headers({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' }).send(stream)
+  })
+
+  // --- Auf anderen Geräten abspielen ------------------------------------------
+
+  const speakers = library && new Speakers(store, {
+    source: (id) => library.speakerSource(id), played: (user, id) => library.played(user, id), address: () => local.saved().address,
+  }, devices, speakerNet)
+  app.addHook('onClose', async () => { speakers?.close() })
+  const connector = async (req: FastifyRequest) => {
+    const user = await requireUser(req)
+    needLibrary()
+    if (!mayConnect(user)) throw new HttpError(403, 'Das geht im Demokonto nicht')
+    return user.username
+  }
+  app.get<{ Params: { id: string } }>('/api/devices/:id', async (req) => ({ state: devices.state(await connector(req), req.params.id) }))
+  /** Ein Gerät meldet, was es gerade tut. */
+  app.put<{ Params: { id: string }; Body: object }>('/api/devices/:id', { bodyLimit: 2_000_000 }, async (req) => {
+    devices.update(await connector(req), req.params.id, req.body)
+    return { ok: true }
+  })
+  app.delete<{ Params: { id: string } }>('/api/devices/:id', async (req) => {
+    devices.bye(await connector(req), req.params.id)
+    return { ok: true }
+  })
+  app.post<{ Params: { id: string }; Body: { type?: unknown; args?: unknown } }>('/api/devices/:id/command', { bodyLimit: 2_000_000 }, async (req) => {
+    await devices.command(await connector(req), req.params.id, req.body ?? {})
+    return { ok: true }
+  })
+
+  const adminSpeakers = async (req: FastifyRequest) => {
+    await requireAdmin(req)
+    needLibrary()
+    return speakers!
+  }
+  app.get('/api/speakers', async (req) => ({ items: (await adminSpeakers(req)).list(), address: local.saved().address }))
+  app.post('/api/speakers/search', async (req) => ({ items: await (await adminSpeakers(req)).search() }))
+  app.post<{ Body: { id?: unknown } }>('/api/speakers', async (req, reply) => {
+    (await adminSpeakers(req)).add(req.body?.id)
+    return reply.code(201).send({ ok: true })
+  })
+  app.delete<{ Params: { id: string } }>('/api/speakers/:id', async (req) => {
+    (await adminSpeakers(req)).remove(req.params.id)
+    return { ok: true }
+  })
+  /** Hier holt sich ein Lautsprecher den Song. Statt einer Anmeldung zählt die zufällige Adresse, die nur dafür gilt. */
+  app.get<{ Params: { file: string } }>('/api/speaker/:file', async (req, reply) => {
+    const ticket = speakers?.redeem(/^([\w-]{32})\.\w{1,5}$/.exec(req.params.file)?.[1] ?? '')
+    if (!ticket) throw new HttpError(404, 'Diese Adresse gilt nicht mehr')
+    const abort = new AbortController()
+    reply.raw.on('close', () => abort.abort())
+    const { status, headers, body } = 'cover' in ticket ? await library!.speakerCover(ticket.cover) : await library!.speakerStream(ticket, { range: req.headers.range, signal: abort.signal })
+    reply.code(status).headers({ ...headers, 'transferMode.dlna.org': 'cover' in ticket ? 'Interactive' : 'Streaming' })
+    if (req.method !== 'HEAD') return reply.send(body ?? undefined)
+    // Viele Lautsprecher fragen erst nur nach den Angaben.
+    abort.abort()
+    body?.destroy()
+    return reply.send()
   })
 
   // --- Cover berichtigen ----------------------------------------------------
@@ -413,7 +480,8 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const { name } = needLibrary().artistNames(id, undefined, [])
     // Ohne Internet oder ohne Treffer bleiben die Vorschläge aus der eigenen Bibliothek.
     const ask = cfg.online || !!lidarr
-    const mbid = ask ? await findArtist(name).catch(() => undefined) : needLibrary().artistMbid(id)
+    const who = ask ? await findArtist(name).catch(() => undefined) : needLibrary().artistMbid(id)
+    const mbid = who && deezerId(who) ? undefined : who
     const known = mbid && ask ? await musicbrainz.names(mbid).catch(() => []) : []
     return needLibrary().artistNames(id, mbid, known)
   })
@@ -425,6 +493,56 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   app.delete<{ Params: { id: string } }>('/api/artists/:id/merge', async (req) => {
     await requireAdmin(req)
     await needLibrary().splitArtist(artistId(req.params.id))
+    return { ok: true }
+  })
+
+  // --- Wer ist dieser Künstler? ----------------------------------------------
+
+  /** Eine ID oder ein Link von MusicBrainz oder Deezer, wie man ihn aus dem Browser kopiert */
+  const linked = (input: string) => /musicbrainz\.org\/artist\/([0-9a-f-]{36})/i.exec(input)?.[1]?.toLowerCase()
+    ?? (isMbid(input) ? input.toLowerCase() : undefined) ?? /deezer\.com\/(?:\w+\/)?artist\/(\d{1,12})/i.exec(input)?.[1]?.replace(/^/, 'dz-')
+  /** Mögliche Künstler aus beiden Datenbanken. Ohne Suchtext zum Namen aus der Bibliothek. */
+  app.get<{ Params: { id: string }; Querystring: { query?: string } }>('/api/artists/:id/identity', async (req) => {
+    await requireAdmin(req)
+    const me = needLibrary().identity(artistId(req.params.id))
+    const query = String(req.query.query ?? '').trim().slice(0, 200)
+    const direct = linked(query)
+    if (direct) {
+      const dz = deezerId(direct)
+      const a = dz ? await deezer.artist(dz) : await musicbrainz.artist(direct)
+      return { ...me, items: [{ id: a.id, name: a.name, note: a.note ?? a.country, source: dz ? 'Deezer' : 'MusicBrainz' }] }
+    }
+    const [mb, dz] = await Promise.allSettled([musicbrainz.searchArtists(query || me.name, 8), deezer.search(query || me.name)])
+    if (mb.status === 'rejected' && dz.status === 'rejected') throw mb.reason
+    return { ...me, items: [
+      ...(mb.status === 'fulfilled' ? mb.value.map((a) => ({ id: a.id, name: a.name, note: a.note, source: 'MusicBrainz' })) : []),
+      ...(dz.status === 'fulfilled' ? dz.value.filter((a) => a.kind === 'artist').map((a) => ({ id: a.foreignId, name: a.title, cover: a.cover, source: 'Deezer' })) : []),
+    ] }
+  })
+  /** Woran man den Richtigen erkennt: seine Alben, und welche davon schon in der Bibliothek stehen */
+  app.get<{ Params: { id: string }; Querystring: { candidate?: string } }>('/api/artists/:id/identity/check', async (req) => {
+    await requireAdmin(req)
+    const mine = needLibrary().albumNames(artistId(req.params.id))
+    const candidate = String(req.query.candidate ?? '')
+    const dz = deezerId(candidate)
+    const { groups } = dz ? await deezer.artist(dz) : await musicbrainz.artist(mbid(candidate))
+    const theirs = new Set(groups.map((g) => albumKey(g.title)))
+    return { total: groups.length, own: mine.length, matches: mine.filter((t) => theirs.has(albumKey(t))), albums: [...groups].sort((a, b) => Number(a.kind !== 'album') - Number(b.kind !== 'album')).slice(0, 3).map((g) => g.title) }
+  })
+  app.put<{ Params: { id: string }; Body: { id?: unknown } }>('/api/artists/:id/identity', async (req) => {
+    await requireAdmin(req)
+    const id = artistId(req.params.id)
+    const chosen = String(req.body?.id ?? '')
+    const dz = deezerId(chosen)
+    // Gibt es den Eintrag wirklich?
+    const { id: found } = dz ? await deezer.artist(dz) : await musicbrainz.artist(mbid(chosen))
+    needLibrary().identify(id, found)
+    return { ok: true }
+  })
+  /** Zurück zur automatischen Zuordnung */
+  app.delete<{ Params: { id: string } }>('/api/artists/:id/identity', async (req) => {
+    await requireAdmin(req)
+    needLibrary().identify(artistId(req.params.id), null)
     return { ok: true }
   })
 
@@ -636,7 +754,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const { searchResult3 } = await source.call('search3', session, { query: artist, artistCount: '10', albumCount: '0', songCount: '0' }) as any
     const hits = (searchResult3.artist ?? []).filter((a: any) => norm(a.name) === norm(artist) || library?.names.all(a.name).some((n) => norm(n) === norm(artist))).map((a: any) => a.id as string)
     // Bei MusicBrainz heißt er womöglich anders als in der Bibliothek.
-    const ids = new Set<string>([...hits, ...(mbid ? library?.names.byMbid(mbid) ?? [] : [])])
+    // Hat ihn ein Admin jemand anderem zugeordnet, ist er nur ein Namensvetter.
+    const other = (id: string) => { const c = library?.names.chosen(id); return !!c && !!mbid && c !== mbid }
+    const ids = new Set<string>([...hits.filter((id: string) => !other(id)), ...(mbid ? library?.names.byMbid(mbid) ?? [] : [])])
     const pages = (await Promise.all([...ids].map((id) => (source.call('getArtist', session, { id }) as Promise<any>).catch(() => null)))).filter(Boolean)
     return new Map(pages.flatMap((p: any) => p.artist.album ?? []).map((a: any) => [albumKey(a.name), a.id]))
   }
@@ -644,7 +764,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const [have, watched] = await Promise.all([
       owned(requireSession(req), artist, artistId).catch(() => new Map<string, string>()),
       // Ist Lidarr gerade weg, fehlt nur die Markierung.
-      artistId ? needLidarr().monitored(artistId).catch(() => new Set<string>()) : new Set<string>(),
+      artistId && !deezerId(artistId) ? needLidarr().monitored(artistId).catch(() => new Set<string>()) : new Set<string>(),
     ])
     return ids.map((g) => ({
       libraryId: have.get(albumKey(g.title)) ?? null, inLidarr: watched.has(g.id), requested: store.byForeignId(g.id)?.decision ?? null,
@@ -660,7 +780,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const dz = deezerId(req.params.id)
     if (dz) {
       const artist = await deezer.artist(dz)
-      const marks = await mark(req, artist.name, undefined, artist.groups)
+      const marks = await mark(req, artist.name, artist.id, artist.groups)
       return { ...artist, requested: null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
     }
     const artist = await musicbrainz.artist(mbid(req.params.id))
@@ -673,7 +793,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     const dz = deezerId(req.params.id)
     if (dz) {
       const album = await deezer.album(dz)
-      const [marks] = await mark(req, album.artist, undefined, [album])
+      const [marks] = await mark(req, album.artist, album.artistId, [album])
       return { ...album, ...marks }
     }
     const album = await musicbrainz.album(mbid(req.params.id))
@@ -699,7 +819,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   })
   const findArtist = async (name: string) => {
     const id = library?.names.idOf(library.names.resolve(name))
-    const known = id && library!.artistMbid(id)
+    const known = id && (library!.names.chosen(id) ?? library!.artistMbid(id))
     if (known) return known
     const found = await musicbrainz.find(library?.names.all(name) ?? name, (a, b) => loose(a) === loose(b))
     if (id) library!.names.remember(id, found)

@@ -47,10 +47,19 @@ export class Names {
   remember(id: string, mbid: string) {
     this.db.prepare('INSERT INTO artist_mb VALUES (?, ?) ON CONFLICT DO UPDATE SET mbid = excluded.mbid').run(id, mbid)
   }
-  /** Künstler der Bibliothek zu einer MusicBrainz-ID */
+  /** Wen ein Admin für diesen Künstler ausgesucht hat */
+  chosen = (id: string) => this.db.prepare('SELECT id FROM artist_chosen WHERE artistId = ?').get(id)?.id as string | undefined
+  choose(id: string, source: string | null) {
+    // Auch die automatische Zuordnung vergessen, denn die war ja falsch.
+    this.db.prepare('DELETE FROM artist_mb WHERE artistId = ?').run(id)
+    if (source) this.db.prepare('INSERT INTO artist_chosen VALUES (?, ?) ON CONFLICT DO UPDATE SET id = excluded.id').run(id, source)
+    else this.db.prepare('DELETE FROM artist_chosen WHERE artistId = ?').run(id)
+  }
+  /** Künstler der Bibliothek zu einer ID bei MusicBrainz oder Deezer */
   byMbid(mbid: string): string[] {
     const rows = this.db.prepare(`SELECT artistId AS id FROM artist_mb WHERE mbid = ?1
-      UNION SELECT a.artistId FROM songs s JOIN albums a ON a.id = s.albumId WHERE s.mbAlbumArtist = ?1 AND s.missing = 0`).all(mbid) as Row[]
-    return [...new Set(rows.map((r) => this.resolveId(r.id)))]
+      UNION SELECT a.artistId FROM songs s JOIN albums a ON a.id = s.albumId WHERE s.mbAlbumArtist = ?1 AND s.missing = 0
+      UNION SELECT artistId FROM artist_chosen WHERE id = ?1`).all(mbid) as Row[]
+    return [...new Set(rows.map((r) => this.resolveId(r.id)))].filter((id) => (this.chosen(id) ?? mbid) === mbid)
   }
 }

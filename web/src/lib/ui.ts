@@ -13,9 +13,11 @@ interface UiState {
   menu: MenuState | null
   panel: 'queue' | 'lyrics' | null
   fullscreen: boolean
+  /** Auswahl, wo die Musik spielt */
+  devices: boolean
   stars: Record<string, boolean>
 }
-export const useUi = create<UiState>(() => ({ toasts: [], menu: null, panel: null, fullscreen: false, stars: {} }))
+export const useUi = create<UiState>(() => ({ toasts: [], menu: null, panel: null, fullscreen: false, devices: false, stars: {} }))
 
 let toastId = 0
 export function toast(text: string) {

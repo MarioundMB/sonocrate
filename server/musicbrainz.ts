@@ -222,8 +222,8 @@ export class MusicBrainz {
     const found = await this.get(`release-group?query=${encodeURIComponent(text)}&dismax=true&limit=12`)
     return (found['release-groups'] ?? []).map((g: any) => ({ id: g.id, title: g.title, artist: credit(g['artist-credit']), year: year(g['first-release-date']) }))
   }
-  async searchArtists(text: string): Promise<{ id: string; name: string; note?: string }[]> {
-    const found = await this.get(`artist?query=${encodeURIComponent(text)}&dismax=true&limit=5`)
+  async searchArtists(text: string, limit = 5): Promise<{ id: string; name: string; note?: string }[]> {
+    const found = await this.get(`artist?query=${encodeURIComponent(text)}&dismax=true&limit=${limit}`)
     return (found.artists ?? []).map((a: any) => ({ id: a.id, name: a.name, note: [a.disambiguation, a.area?.name].filter(Boolean).join(', ') || undefined }))
   }
   /** Die einzelnen Auflagen eines Albums. Oft hat jede ein eigenes Cover. */

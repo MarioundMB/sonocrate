@@ -57,6 +57,10 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Offline hören:** Alben, Playlists, Lieblingssongs und einzelne Songs lassen sich aufs Gerät laden. Ohne Verbindung läuft Sonocrate damit weiter. Im Browser geht das nur über HTTPS, in der Handy-App immer.
 
+**Auf anderen Geräten abspielen:** Über den Geräteknopf im Player zieht die Musik an derselben Stelle auf ein anderes Gerät um, und du steuerst sie von überall. Dazu gehören Handys samt verbundener Bluetooth-Box, Browser und Lautsprecher im WLAN (Google Cast und DLNA). Die Lautsprecher gibt ein Admin unter „Server“ frei.
+
+**Falscher Künstler?** Unter „Bearbeiten“ und „Zuordnen“ legst du fest, wer gemeint ist. Danach stimmt auch „Was fehlt mir?“.
+
 **Zweite Datenbank:** Was MusicBrainz nicht kennt, zeigt die Suche unter „Mehr bei Deezer“, mit allen Alben und Titellisten. Von dort kommen auch fehlende Cover und Künstlerbilder. Laden kann Lidarr nur, was bei MusicBrainz steht. Fehlt ein Album dort, führt ein Knopf zum vorausgefüllten Eintrag.
 
 **Playlist-Bilder:** Auf jeder eigenen Playlist gestaltest du ein Bild aus Mustern, Farben, Covern und Schrift oder lädst ein Foto hoch.

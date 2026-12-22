@@ -2,7 +2,9 @@
 import { App } from '@capacitor/app'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { remoteCoverUrl } from './api'
-import { placeKey, placeSavers, player, takePlace, usePlayer } from './player'
+import { rename, setOutput, useConnect } from './connect'
+import { useOutputs } from './outputs'
+import { isRemote, placeKey, placeSavers, player, takePlace, usePlayer } from './player'
 import { useUi } from './ui'
 
 interface PlaybackPlugin {
@@ -28,7 +30,8 @@ placeSavers.push((value) => { void Playback.remember({ key: placeKey, value }).c
 
 let shown = false
 usePlayer.subscribe((s, old) => {
-  const song = s.queue[s.index]?.song
+  // Beim Steuern macht dieses Handy keinen Ton, also auch keine Anzeige auf dem Sperrbildschirm.
+  const song = isRemote() ? undefined : s.queue[s.index]?.song
   if (!song) {
     if (shown) void Playback.stop()
     shown = false
@@ -44,6 +47,31 @@ usePlayer.subscribe((s, old) => {
     playing: s.playing, position: s.time, duration: song.duration,
   })
 })
+
+// --- Kopfhörer, Bluetooth-Boxen und was sonst am Handy hängt ---
+
+interface OutputState { device: string; items: { name: string; type: 'bluetooth' | 'kabel' | 'geraet'; active: boolean }[] }
+interface OutputsPlugin {
+  list(): Promise<OutputState>
+  /** Öffnet die Auswahl des Systems. Umschalten darf nur Android selbst. */
+  open(): Promise<void>
+  addListener(event: 'change', fn: (s: OutputState) => void): Promise<PluginListenerHandle>
+}
+const Outputs = registerPlugin<OutputsPlugin>('Outputs')
+function onOutputs({ items, device }: OutputState) {
+  useOutputs.setState({ items, switchTo: () => { void Outputs.open().catch(() => {}) } })
+  const active = items.find((o) => o.active)
+  setOutput(active ? { name: active.name, type: active.type } : null)
+  // Der Name aus den Einstellungen des Handys ist besser als die Modellnummer.
+  if (device && !named) { named = true; if (!localStorage.getItem('sonocrate.geraet')) rename(device) }
+}
+let named = false
+void Outputs.addListener('change', onOutputs)
+const lookUp = () => { void Outputs.list().then(onOutputs, () => {}) }
+lookUp()
+useUi.subscribe((s, old) => { if (s.devices && !old.devices) lookUp() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden) lookUp() })
+useConnect.subscribe((s, old) => { if (s.on && !old.on) lookUp() })
 
 void App.addListener('backButton', ({ canGoBack }) => {
   const ui = useUi.getState()

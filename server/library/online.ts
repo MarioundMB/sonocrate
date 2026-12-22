@@ -47,7 +47,7 @@ export class Online {
   private asking = new Map<string, Promise<string | null>>()
 
   constructor(private db: DatabaseSync, private folders: () => string[], private dir: string, private sources: OnlineSources, readonly options: () => OnlineOptions,
-    private chosen: Chosen, private original: (albumId: string) => Promise<Uint8Array | null>, private namesOf: (artist: string) => string[]) {}
+    private chosen: Chosen, private original: (albumId: string) => Promise<Uint8Array | null>, private namesOf: (artist: string) => string[], private identityOf: (artistId: string) => string | undefined = () => undefined) {}
 
   imageFile = (id: string) => join(this.dir, `${id}.jpg`)
 
@@ -151,7 +151,7 @@ export class Online {
       if (home && (await hasImage([home], ARTIST_IMAGE))) continue
       const albumTag = this.db.prepare('SELECT mbAlbumArtist AS id FROM songs JOIN albums a ON a.id = songs.albumId WHERE a.artistId = ? AND mbAlbumArtist IS NOT NULL LIMIT 1').get(a.id) as { id: string } | undefined
       const image = (await readFile(this.chosen.has(a.id) ? this.chosen.file(a.id) : this.imageFile(a.id)).catch(() => null)) ?? (await fetchOnce(a.id, () => this.sources.artistImage({
-        name: a.name, names: this.namesOf(a.name), mbid: albumTag?.id ?? (byArtist.get(a.id) ?? []).find((s) => s.mbArtist)?.mbArtist,
+        name: a.name, names: this.namesOf(a.name), mbid: this.identityOf(a.id) ?? albumTag?.id ?? (byArtist.get(a.id) ?? []).find((s) => s.mbArtist)?.mbArtist,
       })))
       if (this.stopped) return
       await save(home, 'artist.jpg', image)
@@ -201,6 +201,24 @@ export class Online {
     const home = artistDir(artist.name, this.pathsOf(id), this.folders())
     const own = home && (await readdir(home).catch(() => [])).filter((n) => ARTIST_IMAGE.test(n)).sort()[0]
     return own ? join(home, own) : this.imageFile(id)
+  }
+
+  /** Nach einer neuen Zuordnung: Das bisher geladene Bild gehört vielleicht jemand anderem. Eigene Bilder bleiben. */
+  async renew(id: string) {
+    const how = this.db.prepare('SELECT how FROM chosen_covers WHERE id = ?').get(id)?.how
+    if (how === 'hand') return
+    if (how) await this.chosen.remove(id)
+    await unlink(this.imageFile(id)).catch(() => {})
+    this.db.prepare('DELETE FROM no_image WHERE id = ?').run(id)
+    const mbid = this.identityOf(id)
+    if (!mbid) return this.start()
+    const own = await this.artistImage(id)
+    if (!this.options().images || !own || own !== this.imageFile(id)) return
+    const name = this.db.prepare('SELECT name FROM artists WHERE id = ?').get(id)?.name as string
+    const raw = await this.sources.artistImage({ name, names: this.namesOf(name), mbid })
+    const image = raw && imageType(raw) ? await toJpeg(raw, 1200) : null
+    // Über `chosen`, damit sich die Adresse ändert und kein Gerät das alte Bild weiter zeigt.
+    if (image && !this.stopped && this.identityOf(id) === mbid) await this.chosen.set(id, image, 'auto')
   }
 
   /** Songtext aus dem Netz. Auch „gibt es nicht“ wird für zwei Wochen gemerkt. */

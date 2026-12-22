@@ -48,6 +48,11 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
       return url ? image(url) : null
     },
     async artistImage({ name, names, mbid }) {
+      const dz = mbid?.startsWith('dz-') ? mbid.slice(3) : null
+      if (dz) {
+        const url = await deezer?.image('artist', dz).catch(nothing)
+        return url ? image(url) : null
+      }
       const id = mbid ?? (await mb.find(names ?? [name], same).catch(nothing))
       if (id) {
         // Lidarr hat meist schönere Bilder. Ist es nicht da, geht es ohne.
