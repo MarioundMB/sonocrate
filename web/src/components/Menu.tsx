@@ -94,10 +94,11 @@ function MenuBody({ menu }: { menu: MenuState }) {
             {all && loose && <button onClick={run(() => removeSongs(ids))}><Trash2 size={18} />Vom Gerät entfernen</button>}
             {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />Song-Radio starten</button>}
             {single && <hr />}
-            {single && (single.artists && single.artists.length > 1 ? single.artists.slice(0, 4) : single.artistId ? [{ id: single.artistId, name: '' }] : [])
-              .map((a) => <button key={a.id} onClick={run(() => navigate(`/artist/${a.id}`))}><User size={18} /><span className="cut">{a.name ? `Zu ${a.name}` : 'Zum Künstler'}</span></button>)}
+            {single && (single.artists && single.artists.length > 1
+              ? <button onClick={() => { closeMenu(); useUi.setState({ people: single }) }}><User size={18} />Zu den Künstlern</button>
+              : single.artistId && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/artist/${single.artistId}`) })}><User size={18} />Zum Künstler</button>)}
             {single && me?.source === 'eigen' && <button onClick={() => { closeMenu(); useUi.setState({ credits: single }) }}><Users size={18} />Mitwirkende</button>}
-            {single && <button onClick={run(() => navigate(`/album/${single.albumId}`))}><Disc3 size={18} />Zum Album</button>}
+            {single && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/album/${single.albumId}`) })}><Disc3 size={18} />Zum Album</button>}
           </>
         )}
       </div>

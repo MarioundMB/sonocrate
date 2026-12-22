@@ -17,9 +17,11 @@ interface UiState {
   devices: boolean
   /** Song, dessen Mitwirkende gerade zu sehen sind */
   credits: Song | null
+  /** Song mit mehreren Künstlern, von denen man sich gerade einen aussucht */
+  people: Song | null
   stars: Record<string, boolean>
 }
-export const useUi = create<UiState>(() => ({ toasts: [], menu: null, panel: null, fullscreen: false, devices: false, credits: null, stars: {} }))
+export const useUi = create<UiState>(() => ({ toasts: [], menu: null, panel: null, fullscreen: false, devices: false, credits: null, people: null, stars: {} }))
 
 let toastId = 0
 export function toast(text: string) {

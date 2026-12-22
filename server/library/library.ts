@@ -253,7 +253,7 @@ export class Library implements Source {
     const args = words.map(like)
     const starts = `${like(words.join(' ')).slice(1)}`
     return {
-      artist: this.artists(user, `WHERE ${where('a.search')} ORDER BY a.search LIKE ? ESCAPE '\\' DESC, a.sort LIMIT ?`, ...args, starts, int(p.artistCount, 20)),
+      artist: this.artists(user, `WHERE ${where('a.search')} ORDER BY a.search LIKE ? ESCAPE '\\' DESC, a.albumCount = 0, a.sort LIMIT ?`, ...args, starts, int(p.artistCount, 20)),
       album: this.albums(user, `WHERE ${where('a.search')} ORDER BY a.search LIKE ? ESCAPE '\\' DESC, a.sort LIMIT ?`, ...args, starts, int(p.albumCount, 20)),
       song: this.songs(user, `AND ${where('s.search')} ORDER BY s.search LIKE ? ESCAPE '\\' DESC, playCount DESC, s.title LIMIT ?`, ...args, starts, int(p.songCount, 20)),
     }
@@ -344,12 +344,13 @@ export class Library implements Source {
     const artists = line.map((a) => {
       const role = guest || !a.shown ? 'guest' : 'artist'
       if (/feat|ft\b/i.test(a.joiner)) guest = true
-      return { name: a.name as string, role, artistId: a.artistId as string }
+      return { name: a.name as string, role, artistId: a.artistId as string, coverArt: this.chosen.coverId(a.artistId) }
     })
+    const card = (name: string) => { const artistId = link(name); return { artistId, coverArt: artistId ? this.chosen.coverId(artistId) : undefined } }
     const others: Credit[] = lineOf(song as any, data, () => false).others
     return {
       title: song.title as string, source: data?.source ?? null, failed,
-      items: [...artists, ...others.map((o) => ({ ...o, name: this.names.resolve(o.name), artistId: link(o.name) }))],
+      items: [...artists, ...others.map((o) => ({ ...o, name: this.names.resolve(o.name), ...card(o.name) }))],
     }
   }
 
@@ -383,7 +384,10 @@ export class Library implements Source {
         const aliases = this.names.aliases(now).map((a) => a.name)
         const appearsOn = this.albums(user, `WHERE a.artistId <> ?1 AND a.id IN (SELECT s.albumId FROM songs s JOIN song_artists x ON x.songId = s.id WHERE x.artistId = ?1 AND s.missing = 0)
           AND a.id NOT IN (SELECT albumId FROM songs WHERE artistId = ?1 AND missing = 0) ORDER BY a.year DESC LIMIT 100`.replaceAll('?1', '?'), now, now, now)
-        return { artist: { ...artist, album, appearsOn: appearsOn.length ? appearsOn : undefined, aliases: aliases.length ? aliases : undefined } }
+        const roles = new Map<string, string[]>()
+        for (const x of this.db.prepare('SELECT songId, role FROM song_people WHERE artistId = ?').all(now) as Row[]) roles.set(x.songId, [...(roles.get(x.songId) ?? []), x.role])
+        const credited = roles.size ? this.songs(user, 'AND s.id IN (SELECT songId FROM song_people WHERE artistId = ?) ORDER BY playCount DESC, s.year DESC, s.title LIMIT 300', now).map((song) => ({ song, roles: roles.get(song.id)! })) : undefined
+        return { artist: { ...artist, album, credited, appearsOn: appearsOn.length ? appearsOn : undefined, aliases: aliases.length ? aliases : undefined } }
       }
       case 'getArtistInfo2': {
         const genre = (this.db.prepare('SELECT genre FROM songs WHERE artistId = ? AND missing = 0 AND genre IS NOT NULL GROUP BY genre ORDER BY count(*) DESC LIMIT 1').get(id) as Row | undefined)?.genre

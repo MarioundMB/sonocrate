@@ -111,6 +111,7 @@ export class Scanner {
   private running: Promise<void> | null = null
   private stopped = false
   private again = false
+  private grouped = false
   /** Läuft nach jedem gelungenen Durchlauf */
   onDone: (changed: boolean) => void = () => {}
   /** Ordner, die sich beim letzten Durchlauf nicht lesen ließen, mit Grund */
@@ -224,7 +225,9 @@ export class Scanner {
       }
     }))
     flush()
-    if (changed) this.rebuild()
+    // Einmal je Start auch ohne neue Dateien, damit nach einem Update alles nach den neuen Regeln geordnet ist.
+    if (changed || !this.grouped) this.rebuild()
+    this.grouped = true
     this.status.broken = [...broken.values()].slice(0, 200)
     this.status.lastScan = Date.now()
     if (!this.stopped) this.onDone(changed > 0)
@@ -300,10 +303,12 @@ export class Scanner {
     const data = new Map<string, CreditData>()
     for (const s of songs) if (s.credits) data.set(s.id, JSON.parse(s.credits))
     const people = new Set([...songs.flatMap((s) => [s.mainArtist, s.tagAlbumArtist ?? '']), ...[...data.values()].flatMap((d) => d.main.map((m) => m.name))].filter(Boolean).map(loose))
+    const behind = new Map<string, Set<string>>()
     const line = new Map<string, { id: string; name: string; join: string; shown: number }[]>()
     for (const s of songs) {
-      const { main, hidden } = lineOf(s as any, data.get(s.id) ?? null, (n) => people.has(loose(n)))
+      const { main, hidden, others } = lineOf(s as any, data.get(s.id) ?? null, (n) => people.has(loose(n)))
       const all = [...main.map((m) => ({ ...m, shown: 1 })), ...hidden.map((name) => ({ name, join: '', shown: 0 }))]
+      behind.set(s.id, new Set(others.map((o) => `${artistId(o.name)}|${o.role}`)))
       const seen = new Set<string>()
       line.set(s.id, all.map((m) => ({ ...m, name: this.names.resolve(m.name), id: artistId(m.name) })).filter((m) => !seen.has(m.id) && seen.add(m.id)))
     }
@@ -314,13 +319,15 @@ export class Scanner {
     }
 
     transaction(this.db, () => {
-      this.db.exec('DELETE FROM albums; DELETE FROM artists; DELETE FROM song_artists')
+      this.db.exec('DELETE FROM albums; DELETE FROM artists; DELETE FROM song_artists; DELETE FROM song_people')
       const song = this.db.prepare('UPDATE songs SET albumId = ?, artistId = ?, album = ?, search = ? WHERE id = ?')
+      const person = this.db.prepare('INSERT INTO song_people VALUES (?, ?, ?)')
       const credit = this.db.prepare('INSERT INTO song_artists VALUES (?, ?, ?, ?, ?, ?)')
       for (const s of songs) {
         const shown = this.names.shown(s.artist)
         const all = line.get(s.id)!
         song.run(s.albumId, s.artistId, s.album, norm(`${s.title} ${s.artist} ${shown === s.artist ? '' : shown} ${all.map((a) => a.name).filter((n) => !s.artist.includes(n)).join(' ')} ${s.tagAlbum ?? ''}`), s.id)
+        for (const x of behind.get(s.id)!) { const at = x.indexOf('|'); person.run(s.id, x.slice(0, at), x.slice(at + 1)) }
         all.forEach((a, ord) => credit.run(s.id, ord, a.id, a.name, a.join, a.shown))
       }
       const album = this.db.prepare('INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')

@@ -1,5 +1,4 @@
 import { CircleArrowDown, Clock3, Heart, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
-import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import { fmtTime, type Song } from '../lib/api'
 import { useOffline } from '../lib/net'
@@ -83,11 +82,11 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
   )
 }
 
+/** Bei mehreren Künstlern öffnet sich eine Auswahl, sonst gleich die Seite. */
 export const ArtistLink = ({ song }: { song: Song }) =>
   song.artists && song.artists.length > 1
-    ? <span className="artist">{song.artists.map((a, i, all) => (
-        <Fragment key={a.id}><Link to={`/artist/${a.id}`} onClick={(e) => e.stopPropagation()}>{a.name}</Link>{i < all.length - 1 && (a.join || ', ')}</Fragment>
-      ))}</span>
+    ? <button className="artist" aria-haspopup="dialog" aria-label={`Künstler auswählen: ${song.artist}`} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); useUi.setState({ people: song }) }}>{song.artist}</button>
+    // Ist die Seite dahinter schon offen, ändert sich die Adresse nicht. Der Player muss trotzdem zugehen.
     : song.artistId
-    ? <Link className="artist" to={`/artist/${song.artistId}`} onClick={(e) => e.stopPropagation()}>{song.artist}</Link>
+    ? <Link className="artist" to={`/artist/${song.artistId}`} onClick={(e) => { e.stopPropagation(); useUi.setState({ fullscreen: false }) }}>{song.artist}</Link>
     : <span className="artist">{song.artist}</span>

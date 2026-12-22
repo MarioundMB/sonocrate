@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { X } from 'lucide-react'
+import { ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Song, type SongCredits } from '../lib/api'
+import { useMe } from '../lib/queries'
 import { useUi } from '../lib/ui'
-import { ErrorNote, Loading } from './bits'
+import { Cover, ErrorNote, Loading } from './bits'
 
 /** Rollen, wie MusicBrainz und die Dateien sie nennen. Reihenfolge = Reihenfolge der Anzeige. */
 const ROLES: [string, string[]][] = [
@@ -15,10 +16,46 @@ const ROLES: [string, string[]][] = [
 const DETAIL: Record<string, string> = { composer: 'Musik', lyricist: 'Text', mix: 'Mix', mastering: 'Mastering', recording: 'Aufnahme', engineer: 'Tontechnik', programming: 'Programmierung', conductor: 'Dirigent' }
 const NOTE: Record<string, string> = { co: 'Co-Producer', executive: 'ausführend', additional: 'zusätzlich', assistant: 'Assistenz', guest: 'Gast', 'lead vocals': 'Hauptstimme', 'background vocals': 'Hintergrund', guitar: 'Gitarre', drums: 'Schlagzeug', 'drums (drum set)': 'Schlagzeug', bass: 'Bass', 'bass guitar': 'Bass', piano: 'Klavier', violin: 'Geige', keyboard: 'Keyboard', synthesizer: 'Synthesizer' }
 
+const useCredits = (id: string, enabled = true) => useQuery({ queryKey: ['credits', id], retry: false, enabled, queryFn: () => api.get<SongCredits>(`/api/songs/${id}/credits`) })
+/** Wer keine eigene Seite hat, führt zur Suche. So geht ein Tipp nie ins Leere. */
+const pageOf = (name: string, id?: string | null) => (id ? `/artist/${id}` : `/suche?q=${encodeURIComponent(name)}`)
+/** Schließt alles, was über der Seite liegt, auch wenn sie dahinter schon offen ist. */
+const leave = () => useUi.setState({ credits: null, people: null, fullscreen: false })
+
+/** Auswahl, zu welchem Künstler oder Producer es gehen soll */
+export function PeoplePicker({ song }: { song: Song }) {
+  const box = useRef<HTMLDialogElement>(null)
+  const close = () => useUi.setState({ people: null })
+  const own = useMe().data?.source === 'eigen'
+  const { data, isLoading } = useCredits(song.id, own)
+  useEffect(() => { box.current?.showModal() }, [])
+  const list = new Map<string, { name: string; id?: string | null; cover?: string; roles: string[] }>()
+  const add = (name: string, role: string, id?: string | null, cover?: string) => {
+    const p = list.get(name)
+    if (!p) list.set(name, { name, id, cover, roles: [role] })
+    else if (!p.roles.includes(role)) p.roles.push(role)
+  }
+  // Die Künstler stehen sofort da, Producer kommen dazu, sobald sie nachgeschlagen sind.
+  if (!data) for (const a of song.artists ?? []) add(a.name, 'Künstler', a.id, a.id)
+  const label: Record<string, string> = { artist: 'Künstler', guest: 'Mit dabei', producer: 'Producer', remixer: 'Remix' }
+  for (const i of data?.items ?? []) if (label[i.role]) add(i.name, label[i.role]!, i.artistId, i.coverArt)
+  return (
+    <dialog ref={box} className="picker people" aria-label="Künstler auswählen" onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+      <div className="picker-body">
+        <header><h2>Künstler</h2><button className="icon-btn" aria-label="Schließen" onClick={close}><X size={24} /></button></header>
+        <div>{[...list.values()].map((p) => (
+          <Link key={p.name} className="person" to={pageOf(p.name, p.id)} onClick={leave}><Cover id={p.cover} size={96} round /><span className="text"><b>{p.name}</b><small>{p.roles.join(', ')}</small></span><ChevronRight size={20} aria-hidden="true" /></Link>
+        ))}</div>
+        {isLoading && <p className="muted" role="status">Suche Producer…</p>}
+      </div>
+    </dialog>
+  )
+}
+
 export function CreditsDialog({ song }: { song: Song }) {
   const box = useRef<HTMLDialogElement>(null)
   const close = () => useUi.setState({ credits: null })
-  const { data, error, isPending, refetch } = useQuery({ queryKey: ['credits', song.id], retry: false, queryFn: () => api.get<SongCredits>(`/api/songs/${song.id}/credits`) })
+  const { data, error, isPending, refetch } = useCredits(song.id)
   useEffect(() => { box.current?.showModal() }, [])
   const groups = (data ? [...ROLES, ['Weitere', []] as [string, string[]]] : []).map(([title, roles]) => {
     const mine = data!.items.filter((i) => (roles.length ? roles.includes(i.role) : !ROLES.some(([, all]) => all.includes(i.role))))
@@ -40,7 +77,7 @@ export function CreditsDialog({ song }: { song: Song }) {
           <>
             <dl className="credit-list">{groups.map((g) => (
               <div key={g.title}><dt>{g.title}</dt>{g.people.map((p) => (
-                <dd key={p.name}>{p.artistId ? <Link to={`/artist/${p.artistId}`} onClick={close}>{p.name}</Link> : <span>{p.name}</span>}{p.notes.length > 0 && <small>{[...new Set(p.notes)].join(', ')}</small>}</dd>
+                <dd key={p.name}><Link to={pageOf(p.name, p.artistId)} onClick={leave}>{p.name}</Link>{p.notes.length > 0 && <small>{[...new Set(p.notes)].join(', ')}</small>}</dd>
               ))}</div>
             ))}</dl>
             {!data.items.some((i) => !['artist', 'guest'].includes(i.role)) && <p className="muted">{data.failed ? 'MusicBrainz antwortet gerade nicht. Versuch es später noch einmal.' : 'Producer und Songwriter sind zu diesem Song nicht eingetragen.'}</p>}

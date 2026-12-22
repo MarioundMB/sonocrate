@@ -103,9 +103,14 @@ describe('Mitwirkende auf dem Server', () => {
     const roles = c.items.map((i: any) => `${i.role}: ${i.name}`)
     expect(roles).toEqual(['artist: Kante', 'guest: Mira Sol', 'producer: Beatwerk', 'producer: Karla', 'mix: Ole Pult', 'composer: Kante', 'lyricist: Kante'])
     expect(c.items[3].note).toBe('co')
-    // Nur wer in der Bibliothek vorkommt, hat eine Seite.
     expect(c.items[1].artistId).toMatch(/^ar-/)
-    expect(c.items[2].artistId).toBeNull()
+    // Auch der Producer hat eine Seite, aber nicht unter den Künstlern der Bibliothek.
+    const beat = (await get(`/api/rest/getArtist?id=${c.items[2].artistId}`)).artist
+    expect(beat).toMatchObject({ name: 'Beatwerk', album: [], credited: [{ song: { title: 'Nachtschicht' }, roles: ['producer'] }] })
+    expect(beat.appearsOn).toBeUndefined()
+    const names = (await get('/api/rest/getArtists')).artists.index.flatMap((i: any) => i.artist.map((a: any) => a.name))
+    expect(names).not.toContain('Beatwerk')
+    expect((await get('/api/library')).artists).toBe(3)
     const own = await get(`/api/songs/${(await song('sonne')).id}/credits`)
     expect(own.items.map((i: any) => `${i.role}: ${i.name}`)).toEqual(['artist: Mira Sol', 'producer: Karla', 'composer: Mira Sol'])
   })

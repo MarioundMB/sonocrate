@@ -142,6 +142,11 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     PRAGMA user_version = 7`))
   // Deezer wird jetzt immer gefragt. Alles bisher Unbekannte bekommt einen neuen Versuch.
   if (version < 8) transaction(db, () => db.exec('ALTER TABLE transfer_songs ADD COLUMN deezer TEXT; UPDATE transfer_songs SET searched = 0 WHERE songId IS NULL AND mbAlbum IS NULL; PRAGMA user_version = 8'))
+  // Producer, Songwriter und andere hinter den Kulissen. Das Ordnen beim ersten Einlesen füllt die Tabelle.
+  if (version < 9) transaction(db, () => db.exec(`
+    CREATE TABLE song_people (songId TEXT NOT NULL REFERENCES songs ON DELETE CASCADE, artistId TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (songId, artistId, role));
+    CREATE INDEX song_people_artist ON song_people (artistId);
+    PRAGMA user_version = 9`))
   return db
 }
 

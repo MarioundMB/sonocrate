@@ -17,7 +17,7 @@ import { DownloadsPage } from './pages/Downloads'
 import { useLive } from './lib/live'
 import { player } from './lib/player'
 import { useMe } from './lib/queries'
-import { CreditsDialog } from './components/CreditsDialog'
+import { CreditsDialog, PeoplePicker } from './components/CreditsDialog'
 import { DevicePicker, DeviceStrip } from './components/DevicePicker'
 import { endSession } from './lib/session'
 import { useUi } from './lib/ui'
@@ -59,13 +59,14 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
   useLive(own, connect)
   const devices = useUi((s) => s.devices)
   const credits = useUi((s) => s.credits)
+  const people = useUi((s) => s.people)
   const offline = useOffline()
   const forced = useSettings((s) => s.offline)
   useEffect(() => { void claim(user) }, [user])
 
   useLayoutEffect(() => {
     main.current?.scrollTo(0, 0)
-    useUi.setState({ fullscreen: false, menu: null, devices: false, credits: null })
+    useUi.setState({ fullscreen: false, menu: null, devices: false, credits: null, people: null })
   }, [pathname])
 
   useEffect(() => {
@@ -127,6 +128,7 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
       {fullscreen && <NowPlaying />}
       <Menu />
       {devices && <DevicePicker />}
+      {people && <PeoplePicker key={people.id} song={people} />}
       {credits && <CreditsDialog key={credits.id} song={credits} />}
     </div>
   )

@@ -31,7 +31,7 @@ export function NowPlaying() {
   }
   const swipe = useSwipe({ left: player.next, right: player.back, down: close })
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !useUi.getState().menu && close()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !useUi.getState().menu && !document.querySelector('dialog[open]') && close()
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [])
