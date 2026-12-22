@@ -21,6 +21,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Einladungen. Jeder Server hat eine andere Adresse, deshalb ein eigenes Schema statt einer Webadresse. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sonocrate" android:host="einladung" />
+            </intent-filter>
 
         </activity>
 

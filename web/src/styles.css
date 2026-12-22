@@ -329,6 +329,8 @@ button.artist { padding: 0; text-align: left; overflow: hidden; text-overflow: e
 .login input { height: 48px; padding: 0 14px; border-radius: 4px; border: 1px solid #7c7c7c; background: #121212; font-size: 1rem; }
 .login .pill { height: 48px; font-size: 1rem; margin-top: 8px; }
 .login .pill + .pill { margin-top: -4px; }
+.invite { width: min(360px, 100%); display: grid; gap: 16px; } .invite > svg { justify-self: center; } .invite ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.45; } .login .hint-text { font-weight: 400; color: var(--muted); }
+.invites { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } .invites .muted { font-size: .9rem; } .invite-link { display: grid; gap: 12px; } .invite-link input { height: 46px; padding: 0 12px; border: 1px solid #7c7c7c; border-radius: 4px; background: #141414; font-size: 1rem; width: 100%; } .invite-buttons { display: flex; flex-wrap: wrap; gap: 8px; } .invite-buttons .pill, .invites .set-row .pill { min-height: 40px; }
 .languages { justify-self: center; } .languages button { min-height: 40px; padding: 0 18px; }
 .setup { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: linear-gradient(#3a2608, #000 45%); padding-top: var(--safe-top); }
 .setup-body { overflow-y: auto; overscroll-behavior: contain; } .setup-body > div { width: min(620px, 100%); margin: 0 auto; padding: 24px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }

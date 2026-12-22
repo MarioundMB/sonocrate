@@ -10,6 +10,7 @@ import { Folders } from './folders.ts'
 import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
 import { Credits, lineOf, type Credit } from './credits.ts'
+import { Invites } from './invites.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
 import { Inbox } from './inbox.ts'
@@ -37,6 +38,7 @@ export class Library implements Source {
   readonly online?: Online
   readonly transfers: Transfers
   readonly credits: Credits
+  readonly invites: Invites
   readonly chosen: Chosen
   readonly names: Names
   readonly inbox: Inbox
@@ -60,6 +62,7 @@ export class Library implements Source {
       this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name), (id) => this.names.chosen(id))
     }
     this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
+    this.invites = new Invites(this.db)
     this.credits = new Credits(this.db, sources?.credits ?? null, () => options().credits, (name) => this.names.all(name), async () => {
       await this.scanner.regroup()
       this.touch()

@@ -9,6 +9,7 @@ import { MiniPlayer, PlayerBar } from './components/PlayerBar'
 import { ErrorNote, Logo, Toasts } from './components/bits'
 import { session } from './lib/api'
 import { activeServer, disconnect, isApp } from './lib/server'
+import { pendingInvite } from './lib/invite'
 import { useMotionFlag } from './lib/motion'
 import { probe, useOffline } from './lib/net'
 import { claim } from './lib/offline'
@@ -27,6 +28,7 @@ import { ArtistPage } from './pages/Artist'
 import { HomePage } from './pages/Home'
 import { LibraryPage } from './pages/Library'
 import { ConnectPage } from './pages/Connect'
+import { InvitePage } from './pages/Invite'
 import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
@@ -38,8 +40,12 @@ import { tr } from './lib/i18n'
 
 session.onExpired = endSession
 
-/** In der Handy-App kommt vor allem anderen die Wahl des Servers. */
-export const App = () => (isApp && !activeServer() ? <ConnectPage /> : <Main />)
+/** Eine Einladung geht vor. In der Handy-App kommt dann vor allem anderen die Wahl des Servers. */
+export function App() {
+  const invite = pendingInvite()
+  if (invite) return <InvitePage invite={invite} />
+  return isApp && !activeServer() ? <ConnectPage /> : <Main />
+}
 
 function Main() {
   const me = useMe()

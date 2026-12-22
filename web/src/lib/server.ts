@@ -33,6 +33,13 @@ export function connect(url: string) {
   save()
   restart()
 }
+/** Übernimmt eine frische Anmeldung an einem anderen Server und wechselt dorthin. */
+export function adopt(url: string, login: { username: string; token?: string; mediaToken?: string }) {
+  if (!saved.servers.some((s) => s.url === url)) saved.servers.push({ url })
+  saved.active = url
+  rememberLogin(login)
+  restart()
+}
 export function disconnect() {
   saved.active = null
   save()
@@ -107,7 +114,7 @@ export const apiHeaders = (): Record<string, string> => {
   return { 'X-Sonocrate-App': '1', ...(token && { Authorization: `Bearer ${token}` }) }
 }
 
-const isLocal = (host: string) =>
+export const isLocal = (host: string) =>
   /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host) || /\.(local|lan|home|internal|box)$/.test(host) || !host.includes('.')
 
 /**

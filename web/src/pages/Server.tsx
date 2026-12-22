@@ -3,6 +3,7 @@ import { KeyRound, RefreshCw, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNote, Loading } from '../components/bits'
+import { InviteBox } from '../components/InviteBox'
 import { FoldersCard } from '../components/FoldersCard'
 import { InboxCard } from '../components/InboxCard'
 import { OnlineCard } from '../components/OnlineCard'
@@ -97,7 +98,7 @@ export function UsersCard() {
           const self = u.username === me?.username
           return (
             <div className="set-row user-row" key={u.username}>
-              <span><b>{u.username}{self && tr(' (du)')}</b><small>{u.isAdmin ? tr('Admin') : tr('Hörer')}</small></span>
+              <span><b>{u.username}{self && tr(' (du)')}</b><small>{u.isAdmin ? tr('Admin') : tr('Hörer')}{u.email && ` · ${u.email}`}</small></span>
               <span className="row-actions">
                 <Toggle on={u.isAdmin} label={tr('{0} ist Admin', u.username)} onChange={(isAdmin) => act.mutate(() => api.post(url(u), { isAdmin }).then(() => { if (self) void queryClient.invalidateQueries({ queryKey: ['me'] }) }))} />
                 {!self && (
@@ -116,6 +117,8 @@ export function UsersCard() {
           )
         })}
       </div>
+      <InviteBox />
+      <h3>{tr('Selbst anlegen')}</h3>
       <form className="set-form" onSubmit={async (e) => {
         e.preventDefault()
         const form = e.currentTarget

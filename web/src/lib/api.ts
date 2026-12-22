@@ -63,7 +63,7 @@ export interface LibraryStatus {
   broken: { path: string; reason: string }[]
   songs: number; albums: number; artists: number; duration: number; size: number; missing: number
 }
-export interface UserRow { username: string; isAdmin: boolean; created: number }
+export interface UserRow { username: string; email: string | null; isAdmin: boolean; created: number }
 export interface ImportResult { playlists: number; skipped: number; stars: number; plays: number; missing: string[] }
 export interface LookupItem {
   kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year?: number
@@ -119,8 +119,8 @@ async function request<T>(method: string, url: string, body?: unknown, timeout?:
   try {
     res = await fetch(apiUrl(url), {
       method,
-      headers: body === undefined ? apiHeaders() : { ...apiHeaders(), 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined ? apiHeaders() : { ...apiHeaders(), 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json' },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
       signal: timeout ? AbortSignal.timeout(timeout) : undefined,
     })
   } catch {
@@ -139,6 +139,7 @@ export const api = {
   get: <T>(url: string, timeout?: number) => request<T>('GET', url, undefined, timeout),
   post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
+  upload: <T>(url: string, file: Blob) => request<T>('PUT', url, file),
   del: <T>(url: string) => request<T>('DELETE', url),
 }
 

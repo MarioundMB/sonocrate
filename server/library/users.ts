@@ -15,8 +15,8 @@ export class Users {
 
   needsAdmin = () => !this.db.prepare('SELECT 1 FROM users WHERE isAdmin = 1').get()
   list = () =>
-    (this.db.prepare('SELECT username, isAdmin, created FROM users ORDER BY username').all() as Row[])
-      .map((u) => ({ username: u.username as string, isAdmin: !!u.isAdmin, created: u.created as number }))
+    (this.db.prepare('SELECT username, isAdmin, created, email FROM users ORDER BY username').all() as Row[])
+      .map((u) => ({ username: u.username as string, isAdmin: !!u.isAdmin, created: u.created as number, email: u.email as string | null }))
 
   private row = (username: string) => this.db.prepare('SELECT * FROM users WHERE username = ?').get(username) as Row | undefined
 
@@ -26,21 +26,30 @@ export class Users {
     return { salt: salt.toString('hex'), hash: (await derive(password, salt, 32)).toString('hex'), tokenKey: randomBytes(24).toString('hex') }
   }
 
-  /** `first` legt den ersten Admin an und schlägt fehl, sobald es schon jemanden gibt. */
-  async create(username: string, password: string, isAdmin: boolean, first = false): Promise<User> {
+  /**
+   * `first` legt den ersten Admin an und schlägt fehl, sobald es schon jemanden gibt.
+   * `claim` läuft in derselben Transaktion. Wirft es, entsteht kein Konto.
+   */
+  async create(username: string, password: string, isAdmin: boolean, first = false, more: { email?: string | null; claim?: (name: string) => void } = {}): Promise<User> {
     const name = username.trim()
     if (!/^[\p{L}\p{N}._@ -]{1,40}$/u.test(name)) throw new UserError('Der Name darf Buchstaben, Zahlen, Leerzeichen und . _ @ - enthalten')
+    const email = more.email?.trim() || null
+    if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new UserError('Das ist keine gültige E-Mail-Adresse')
     const s = await this.secret(password)
     transaction(this.db, () => {
       if (first && !this.needsAdmin()) throw new UserError('Die Einrichtung ist schon abgeschlossen')
-      if (this.row(name)) throw new UserError('Diesen Namen gibt es schon')
-      this.db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)').run(name, isAdmin ? 1 : 0, s.salt, s.hash, s.tokenKey, Date.now())
+      // Anmelden geht mit beidem, deshalb darf auch kein Name wie die Adresse eines anderen lauten.
+      const taken = this.db.prepare('SELECT 1 FROM users WHERE username = ?1 OR email = ?1')
+      if (taken.get(name)) throw new UserError('Diesen Namen gibt es schon')
+      if (email && taken.get(email)) throw new UserError('Mit dieser E-Mail-Adresse gibt es schon ein Konto')
+      this.db.prepare('INSERT INTO users (username, isAdmin, salt, hash, tokenKey, created, email) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name, isAdmin ? 1 : 0, s.salt, s.hash, s.tokenKey, Date.now(), email)
+      more.claim?.(name)
     })
     return { username: name, isAdmin }
   }
 
   async verify(username: string, password: string): Promise<Row> {
-    const user = this.row(username)
+    const user = this.row(username) ?? (username.includes('@') ? (this.db.prepare('SELECT * FROM users WHERE email = ?').get(username) as Row | undefined) : undefined)
     // Auch bei unbekannten Namen rechnen, damit die Dauer nichts verrät.
     const hash = await derive(password, Buffer.from(user?.salt ?? '00'.repeat(16), 'hex'), 32)
     if (!user || !timingSafeEqual(hash, Buffer.from(user.hash, 'hex'))) throw new SourceError('Benutzername oder Passwort stimmt nicht', 40)

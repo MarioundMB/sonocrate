@@ -147,6 +147,14 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     CREATE TABLE song_people (songId TEXT NOT NULL REFERENCES songs ON DELETE CASCADE, artistId TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (songId, artistId, role));
     CREATE INDEX song_people_artist ON song_people (artistId);
     PRAGMA user_version = 9`))
+  if (version < 10) transaction(db, () => db.exec(`
+    ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;
+    CREATE UNIQUE INDEX users_email ON users (email) WHERE email IS NOT NULL;
+    CREATE TABLE invites (
+      id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, note TEXT, createdBy TEXT NOT NULL COLLATE NOCASE,
+      created INTEGER NOT NULL, expires INTEGER NOT NULL, usedAt INTEGER, usedBy TEXT
+    );
+    PRAGMA user_version = 10`))
   return db
 }
 

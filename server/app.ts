@@ -1,5 +1,5 @@
 import { PassThrough } from 'node:stream'
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
@@ -17,6 +17,7 @@ import { Speakers } from './speakers/speakers.ts'
 import { DiscoverError, MusicBrainz, type DiscoverArtist, type DiscoverGroup } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
+import { AppFile, MAX_APP } from './app-file.ts'
 import { plainTitle, sameVersion } from './library/transfers.ts'
 import { UserError } from './library/users.ts'
 import { parsePlaylists, PlaylistFileError } from './playlist-file.ts'
@@ -692,6 +693,68 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     needLibrary().users.remove(req.params.name)
     roles.clear()
     return { ok: true }
+  })
+
+  // --- Einladungen ---------------------------------------------------------
+
+  const appFile = new AppFile(cfg.dataDir)
+  app.get('/api/invites', async (req) => {
+    await requireAdmin(req)
+    return { items: needLibrary().invites.list(), app: await appFile.info() }
+  })
+  app.post<{ Body: { note?: unknown } }>('/api/invites', async (req, reply) => {
+    const admin = await requireAdmin(req)
+    if (cfg.demo) throw new HttpError(403, 'Das geht im Demokonto nicht')
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 60) : ''
+    reply.code(201)
+    return needLibrary().invites.create(admin.username, note || null)
+  })
+  app.delete<{ Params: { id: string } }>('/api/invites/:id', async (req) => {
+    await requireAdmin(req)
+    needLibrary().invites.remove(req.params.id)
+    return { ok: true }
+  })
+  /** Für Eingeladene, also ohne Anmeldung. Falsche Versuche zählen wie falsche Passwörter. */
+  const invited = (req: FastifyRequest, token: unknown) => {
+    const now = Date.now()
+    const who = `einladung ${req.ip}`
+    const entry = failures.get(who)
+    const count = entry && entry.until > now ? entry.count : 0
+    if (count >= 20) throw new HttpError(429, 'Zu viele Versuche. Bitte in ein paar Minuten noch einmal.')
+    if (typeof token === 'string' && token.length < 200) {
+      try { return { token, ...needLibrary().invites.check(token) } } catch (err) { if (!(err instanceof UserError)) throw err }
+    }
+    failures.set(who, { count: count + 1, until: now + LOCK_MS })
+    throw new HttpError(410, 'Diese Einladung gilt nicht mehr. Lass dir eine neue schicken.')
+  }
+  app.post<{ Body: { token?: unknown } }>('/api/invites/check', async (req) => {
+    const { createdBy, expires } = invited(req, req.body?.token)
+    return { by: createdBy, expires, app: appFile.exists() }
+  })
+  app.post<{ Body: Credentials & { token?: unknown; email?: unknown } }>('/api/invites/accept', async (req, reply) => {
+    const { token } = invited(req, req.body?.token)
+    const { username, password } = credentials(req.body)
+    const { users, invites } = needLibrary()
+    await users.create(username, password, false, false, { email: typeof req.body.email === 'string' ? req.body.email : null, claim: (name) => invites.use(token, name) })
+    return signIn(req, reply, await needLibrary().login(username, password))
+  })
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_APP }, (_req, body, done) => done(null, body))
+  app.put('/api/app/android', { bodyLimit: MAX_APP, preParsing: async (req) => { await requireAdmin(req) } }, async (req) => {
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Es fehlt eine Datei oder eine Liste')
+    await appFile.save(req.body)
+    return { app: await appFile.info() }
+  })
+  app.delete('/api/app/android', async (req) => {
+    await requireAdmin(req)
+    await appFile.remove()
+    return { app: null }
+  })
+  /** Ohne Anmeldung, denn wer sie braucht, hat noch kein Konto. Darin steckt nichts über diesen Server. */
+  app.get('/api/app/android', async (_req, reply) => {
+    const info = await appFile.info()
+    if (!info) throw new HttpError(404, 'Hier liegt keine App zum Herunterladen')
+    reply.headers({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size, 'Content-Disposition': 'attachment; filename="Sonocrate.apk"', 'Cache-Control': 'no-cache' })
+    return reply.send(createReadStream(appFile.path))
   })
 
   /** Eigenes Passwort. Andere Geräte werden abgemeldet, dieses bleibt angemeldet. */

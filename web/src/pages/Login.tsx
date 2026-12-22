@@ -47,7 +47,7 @@ export function LoginPage() {
         <h1>{setup ? tr('Willkommen bei Sonocrate') : tr('Bei Sonocrate anmelden')}</h1>
         <p className="muted">{setup ? tr('Leg zuerst dein Admin-Konto an. Weitere Nutzer kommen danach.') : info.data?.source === 'navidrome' ? tr('Mit deinem Navidrome-Konto') : isApp ? tr('Mit deinem Konto auf {0}', hostOf(activeServer()?.url ?? '')) : tr('Mit deinem Konto auf diesem Server')}</p>
         {error && <p key={error} className="form-error shake" role="alert">{error}</p>}
-        <label>{tr('Benutzername')}<input name="username" autoComplete="username" autoCapitalize="none" maxLength={40} required /></label>
+        <label>{setup || info.data?.source === 'navidrome' ? tr('Benutzername') : tr('Benutzername oder E-Mail')}<input name="username" autoComplete="username" autoCapitalize="none" maxLength={setup ? 40 : 200} required /></label>
         <label>{tr('Passwort')}<input name="password" type="password" autoComplete={setup ? 'new-password' : 'current-password'} minLength={setup ? 8 : undefined} required /></label>
         {setup && <label>{tr('Passwort wiederholen')}<input name="repeat" type="password" autoComplete="new-password" required /></label>}
         <button className="pill accent" disabled={busy}>{busy ? tr('Moment…') : setup ? tr('Konto anlegen') : tr('Anmelden')}</button>

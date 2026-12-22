@@ -7,6 +7,7 @@ import { useOutputs } from './outputs'
 import { isRemote, placeKey, placeSavers, player, takePlace, usePlayer } from './player'
 import { useCrash, type Crash } from './outputs'
 import { toast, useUi } from './ui'
+import { receive } from './invite'
 import { tr } from './i18n'
 
 interface PlaybackPlugin {
@@ -27,6 +28,9 @@ void Playback.addListener('action', ({ action, position }) => {
   if (action === 'prev') player.prev()
   if (action === 'seek' && position !== undefined) player.seek(position)
 })
+
+// Einladungen öffnen die App über sonocrate://
+void App.addListener('appUrlOpen', ({ url }) => receive(url))
 
 void Playback.recall({ key: placeKey }).then((r) => takePlace(r.value ?? null), () => {})
 placeSavers.push((value) => { void Playback.remember({ key: placeKey, value }).catch(() => {}) })

@@ -53,6 +53,8 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Einrichtung und Sprache:** Beim ersten Öffnen legst du dein Admin-Konto an, danach führt Sonocrate durch Musikordner, Downloads, Lidarr, Internet, Heimnetz, Nutzer und Klang. Alles lässt sich überspringen und auf der Server-Seite nachholen. Die Oberfläche gibt es auf Deutsch und Englisch, umstellen kannst du sie auf jedem Gerät in den Einstellungen.
 
+**Einladungen:** Auf der Server-Seite unter „Nutzer“ erstellst du einen Link. Auf einem Android-Handy öffnet er die App, dort legt die eingeladene Person Name, E-Mail und Passwort selbst fest. Legst du die APK dort ab, bietet dein Server sie allen an, die sie noch nicht haben.
+
 **Mitwirkende:** Sonocrate schlägt im Hintergrund nach, wer an einem Song beteiligt ist (MusicBrainz, sonst Deezer). Jeder Künstler ist einzeln antippbar, Producer und Songwriter stehen im Songmenü unter „Mitwirkende“. Abschalten lässt sich das auf der Server-Seite.
 
 **Downloads einsortieren:** Unter „Server und Nutzer“ wählst du einen Download-Ordner. Sonocrate sieht alle fünf Minuten nach und legt fertige Musik als `Künstler/Album (Jahr)` in deinen Musikordner. Lidarr hat dabei Vorrang: Erst nach 15 Minuten Ruhe greift Sonocrate zu, und was schon da ist, wird übersprungen. Danach verschwindet der Download, auch wenn es den Song schon gab. Gelöscht wird nur, was nachweislich in der Bibliothek liegt, und nie eine Fassung in besserer Qualität. Wer Torrents weiter teilt, schaltet das ab. Beide Ordner müssen für die Nutzer-ID 1000 beschreibbar sein.
