@@ -6,6 +6,7 @@ import { fetchAlbum, fetchPlaylist, fetchStarred, queryClient } from './queries'
 import { activeServer, isApp } from './server'
 import { settings, useSettings } from './settings'
 import { toast, useUi } from './ui'
+import { tr } from './i18n'
 
 export interface DownloadList {
   /** `album:<ID>`, `playlist:<ID>`, `liked` oder `songs` für einzeln geladene */
@@ -51,7 +52,7 @@ const read = <T>(store: StoreName, key: string) => ask<T | undefined>(db!.transa
 const write = (stores: StoreName[], fn: (s: (name: StoreName) => IDBObjectStore) => void) => new Promise<void>((ok, fail) => {
   const tx = db!.transaction(stores, 'readwrite')
   tx.oncomplete = () => ok()
-  tx.onerror = tx.onabort = () => fail(tx.error ?? new Error('Speichern fehlgeschlagen'))
+  tx.onerror = tx.onabort = () => fail(tx.error ?? new Error(tr('Speichern fehlgeschlagen')))
   fn((name) => tx.objectStore(name))
 })
 
@@ -80,12 +81,12 @@ export async function offlineList(key: string): Promise<DownloadList | undefined
 
 export async function download(list: Omit<DownloadList, 'at'>) {
   await ready
-  if (!db) return toast('Dieser Browser lässt hier keine Downloads zu')
-  if (isOffline()) return toast('Zum Herunterladen brauchst du eine Verbindung')
+  if (!db) return toast(tr('Dieser Browser lässt hier keine Downloads zu'))
+  if (isOffline()) return toast(tr('Zum Herunterladen brauchst du eine Verbindung'))
   // Bittet den Browser, bei Platzmangel nicht von allein aufzuräumen.
   void navigator.storage?.persist?.().catch(() => {})
   await put({ ...list, at: Date.now() })
-  toast(`„${list.title}“ wird heruntergeladen`)
+  toast(tr('„{0}“ wird heruntergeladen', list.title))
   void warmShell()
   work()
 }
@@ -100,7 +101,7 @@ export async function remove(key: string) {
   await clean()
 }
 
-const SINGLES = { key: 'songs', title: 'Einzelne Songs', sub: 'Heruntergeladen', path: '/downloads' }
+const SINGLES = { key: 'songs', title: tr('Einzelne Songs'), sub: tr('Heruntergeladen'), path: '/downloads' }
 export async function downloadSongs(songs: Song[]) {
   await ready
   const old = get().lists.find((l) => l.key === 'songs')?.songs ?? []
@@ -176,15 +177,15 @@ export function work() {
 }
 async function run() {
   for (;;) {
-    if (isOffline()) return set({ note: get().lists.some((l) => l.songs.some((s) => !hasLocal(s.id))) ? 'Geht weiter, sobald du wieder verbunden bist.' : null })
+    if (isOffline()) return set({ note: get().lists.some((l) => l.songs.some((s) => !hasLocal(s.id))) ? tr('Geht weiter, sobald du wieder verbunden bist.') : null })
     const song = get().lists.flatMap((l) => l.songs).find((s) => !hasLocal(s.id) && !failed.has(s.id))
-    if (!song) return set({ note: failed.size ? `${failed.size} ${failed.size === 1 ? 'Song ließ' : 'Songs ließen'} sich nicht laden. Beim nächsten Öffnen versucht es Sonocrate noch einmal.` : null })
-    if (settings().downloadWifi && onMobile()) return set({ note: 'Wartet auf WLAN. Das kannst du unten umstellen.' })
+    if (!song) return set({ note: failed.size ? tr('{0} {1} sich nicht laden. Beim nächsten Öffnen versucht es Sonocrate noch einmal.', failed.size, failed.size === 1 ? tr('Song ließ') : tr('Songs ließen')) : null })
+    if (settings().downloadWifi && onMobile()) return set({ note: tr('Wartet auf WLAN. Das kannst du unten umstellen.') })
     set({ loading: song.id, note: null })
     try {
       await fetchSong(song)
     } catch (err) {
-      if ((err as DOMException).name === 'QuotaExceededError') return set({ note: 'Der Speicher ist voll. Entferne ein paar Downloads.' })
+      if ((err as DOMException).name === 'QuotaExceededError') return set({ note: tr('Der Speicher ist voll. Entferne ein paar Downloads.') })
       if (err instanceof ApiError) failed.add(song.id)
       else {
         // Abgebrochen: Ist der Server weg, geht es später weiter. Sonst liegt es an diesem Song.
@@ -197,11 +198,11 @@ async function run() {
 async function fetchSong(song: Song) {
   const rate = rateFor(song)
   const res = await fetch(streamUrl(song.id, rate))
-  if (!res.ok) throw new ApiError(res.status, 'Song nicht verfügbar')
+  if (!res.ok) throw new ApiError(res.status, tr('Song nicht verfügbar'))
   const blob = await res.blob()
   const length = Number(res.headers.get('content-length')) || (rate ? rate * 125 * song.duration * 0.9 : 0)
   // Bricht der Server mitten im Umwandeln ab, sähe die Datei sonst vollständig aus.
-  if (!blob.size || blob.size < Math.floor(length)) throw new ApiError(502, 'Unvollständig')
+  if (!blob.size || blob.size < Math.floor(length)) throw new ApiError(502, tr('Unvollständig'))
   await saveCover(song.coverArt)
   // Inzwischen wieder abgewählt?
   if (!get().lists.some((l) => l.songs.some((s) => s.id === song.id))) return
@@ -242,7 +243,7 @@ export function startOffline() {
     if (!data) return
     if (kind === 'album') void update(`album:${id}`, data.name, data.coverArt, data.song ?? [], data)
     if (kind === 'playlist') void update(`playlist:${id}`, data.name, data.coverArt, data.entry ?? [], data)
-    if (kind === 'starred') void update('liked', 'Lieblingssongs', undefined, data.song)
+    if (kind === 'starred') void update('liked', tr('Lieblingssongs'), undefined, data.song)
   })
   let later: ReturnType<typeof setTimeout>
   useUi.subscribe((s, old) => {

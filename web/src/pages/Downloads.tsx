@@ -11,8 +11,9 @@ import { ready, remove, useDownloads } from '../lib/offline'
 import { player } from '../lib/player'
 import { isApp } from '../lib/server'
 import { change, useSettings } from '../lib/settings'
+import { comma, tr } from '../lib/i18n'
 
-const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`).replace('.', ',')
+const size = (b: number) => comma((b >= 1e9 ? tr('{0} GB', (b / 1e9).toFixed(1)) : tr('{0} MB', Math.round(b / 1e6))))
 
 /** Alles, was auf dem Gerät liegt. Ohne Verbindung ist das zugleich die Startseite. */
 export function DownloadsPage() {
@@ -35,22 +36,22 @@ export function DownloadsPage() {
   const shellOnly = !isApp && !navigator.serviceWorker
   return (
     <div className="page settings downloads">
-      <header className="home-head"><h1>Downloads</h1><span className="mobile-only"><AccountMenu /></span></header>
+      <header className="home-head"><h1>{tr('Downloads')}</h1><span className="mobile-only"><AccountMenu /></span></header>
       {total === 0
-        ? <Empty title="Noch nichts heruntergeladen"><p>Öffne ein Album oder eine Playlist und tippe auf den Pfeil nach unten. Einzelne Songs lädst du über das Menü mit den drei Punkten.</p></Empty>
+        ? <Empty title={tr('Noch nichts heruntergeladen')}><p>{tr('Öffne ein Album oder eine Playlist und tippe auf den Pfeil nach unten. Einzelne Songs lädst du über das Menü mit den drei Punkten.')}</p></Empty>
         : (
           <>
             <div className="download-head">
-              <p className="muted">{there.length === total ? songCount(total) : `${there.length} von ${songCount(total)}`} · {size(bytes)}{loading && ' · lädt…'}</p>
-              {there.length > 0 && <button className="pill" onClick={() => player.playShuffled(there, '/downloads')}><Shuffle size={16} />Zufällig</button>}
+              <p className="muted">{there.length === total ? songCount(total) : tr('{0} von {1}', there.length, songCount(total))} · {size(bytes)}{loading && tr(' · lädt…')}</p>
+              {there.length > 0 && <button className="pill" onClick={() => player.playShuffled(there, '/downloads')}><Shuffle size={16} />{tr('Zufällig')}</button>}
             </div>
             {note && <p className="muted" role="status">{note}</p>}
             <div className="download-search">
               <Search size={18} aria-hidden="true" />
-              <input type="text" inputMode="search" enterKeyHint="search" aria-label="In Downloads suchen" placeholder="In Downloads suchen" value={query} onChange={(e) => setQuery(e.target.value)} />
-              {query && <button className="icon-btn" aria-label="Suche leeren" onClick={() => setQuery('')}><X size={18} /></button>}
+              <input type="text" inputMode="search" enterKeyHint="search" aria-label={tr('In Downloads suchen')} placeholder={tr('In Downloads suchen')} value={query} onChange={(e) => setQuery(e.target.value)} />
+              {query && <button className="icon-btn" aria-label={tr('Suche leeren')} onClick={() => setQuery('')}><X size={18} /></button>}
             </div>
-            {words ? (hits.length ? <TrackList songs={hits.slice(0, 100)} source="/downloads/suche" header={false} /> : <p className="muted">Dazu ist nichts heruntergeladen.</p>) : (
+            {words ? (hits.length ? <TrackList songs={hits.slice(0, 100)} source="/downloads/suche" header={false} /> : <p className="muted">{tr('Dazu ist nichts heruntergeladen.')}</p>) : (
               <>
                 <ul className="download-list">
                   {lists.filter((l) => l.key !== 'songs').map((l) => {
@@ -59,30 +60,30 @@ export function DownloadsPage() {
                       <li key={l.key}>
                         <Link to={l.path}>
                           <Cover id={l.coverArt ?? l.songs[0]?.coverArt} size={96} />
-                          <span className="text"><b>{l.title}</b><small>{l.sub} · {n === l.songs.length ? songCount(n) : `${n} von ${l.songs.length}`}</small></span>
+                          <span className="text"><b>{l.title}</b><small>{l.sub} · {n === l.songs.length ? songCount(n) : tr('{0} von {1}', n, l.songs.length)}</small></span>
                         </Link>
-                        <button className="icon-btn" aria-label={`${l.title} vom Gerät entfernen`} onClick={() => { if (confirm(`„${l.title}“ vom Gerät entfernen? Auf dem Server bleibt alles.`)) void remove(l.key) }}><Trash2 size={18} /></button>
+                        <button className="icon-btn" aria-label={tr('{0} vom Gerät entfernen', l.title)} onClick={() => { if (confirm(tr('„{0}“ vom Gerät entfernen? Auf dem Server bleibt alles.', l.title))) void remove(l.key) }}><Trash2 size={18} /></button>
                       </li>
                     )
                   })}
                 </ul>
-                {singles.length > 0 && <section className="section"><h2>Einzelne Songs</h2><TrackList songs={singles} source="/downloads" header={false} /></section>}
+                {singles.length > 0 && <section className="section"><h2>{tr('Einzelne Songs')}</h2><TrackList songs={singles} source="/downloads" header={false} /></section>}
               </>
             )}
           </>
         )}
       <section className="set-card">
-        <h2>Einstellungen</h2>
-        <div className="set-row"><span><b>Offline-Modus</b><small>Zeigt und spielt nur Heruntergeladenes und verbraucht kein Datenvolumen. Ohne Verbindung geht das von allein.</small></span>
-          <Toggle on={forced} label="Offline-Modus" onChange={(v) => { change({ offline: v }); if (!v) void probe() }} /></div>
-        <div className="set-row"><span><b>Nur im WLAN laden</b><small>Mobile Daten bleiben für Downloads aus.</small></span>
-          <Toggle on={downloadWifi} label="Nur im WLAN laden" onChange={(v) => change({ downloadWifi: v })} /></div>
-        <div className="set-row"><span><b>Qualität</b><small>Gilt für neue Downloads. Original braucht am meisten Platz.</small></span>
-          <select value={downloadRate} aria-label="Qualität der Downloads" onChange={(e) => change({ downloadRate: Number(e.target.value) })}>
-            <option value={0}>Original</option><option value={320}>320 kbit/s</option><option value={192}>192 kbit/s</option><option value={128}>128 kbit/s</option>
+        <h2>{tr('Einstellungen')}</h2>
+        <div className="set-row"><span><b>{tr('Offline-Modus')}</b><small>{tr('Zeigt und spielt nur Heruntergeladenes und verbraucht kein Datenvolumen. Ohne Verbindung geht das von allein.')}</small></span>
+          <Toggle on={forced} label={tr('Offline-Modus')} onChange={(v) => { change({ offline: v }); if (!v) void probe() }} /></div>
+        <div className="set-row"><span><b>{tr('Nur im WLAN laden')}</b><small>{tr('Mobile Daten bleiben für Downloads aus.')}</small></span>
+          <Toggle on={downloadWifi} label={tr('Nur im WLAN laden')} onChange={(v) => change({ downloadWifi: v })} /></div>
+        <div className="set-row"><span><b>{tr('Qualität')}</b><small>{tr('Gilt für neue Downloads. Original braucht am meisten Platz.')}</small></span>
+          <select value={downloadRate} aria-label={tr('Qualität der Downloads')} onChange={(e) => change({ downloadRate: Number(e.target.value) })}>
+            <option value={0}>{tr('Original')}</option><option value={320}>{tr('320 kbit/s')}</option><option value={192}>{tr('192 kbit/s')}</option><option value={128}>{tr('128 kbit/s')}</option>
           </select></div>
-        {free !== undefined && free > 0 && <p className="muted">Auf diesem Gerät ist noch Platz für etwa {size(free)}.</p>}
-        {shellOnly && <p className="muted">Im Browser öffnet sich Sonocrate ohne Netz nur über eine HTTPS-Adresse. In der Handy-App klappt es immer.</p>}
+        {free !== undefined && free > 0 && <p className="muted">{tr('Auf diesem Gerät ist noch Platz für etwa {0}.', size(free))}</p>}
+        {shellOnly && <p className="muted">{tr('Im Browser öffnet sich Sonocrate ohne Netz nur über eine HTTPS-Adresse. In der Handy-App klappt es immer.')}</p>}
       </section>
     </div>
   )

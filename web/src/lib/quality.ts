@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 /** Tonqualität „Automatisch“: das Original, solange die Leitung es schafft, sonst stufenweise weniger. */
 
 export const AUTO = -1
@@ -7,7 +8,7 @@ const LEVELS = [0, 320, 192, 128, 96]
 const SPARE = 1.5
 interface Track { bitRate?: number }
 
-export const label = (level: number) => (level ? `${level} kbit/s` : 'Original')
+export const label = (level: number) => (level ? `${level} kbit/s` : tr('Original'))
 /** Was eine Stufe an Leitung braucht. Ohne Angabe gilt, was verlustfreie Musik üblicherweise hat. */
 export const need = (song: Track, level: number) => level || song.bitRate || 1000
 /** Umwandeln lohnt sich nur, wenn dabei weniger herauskommt als das Original. */

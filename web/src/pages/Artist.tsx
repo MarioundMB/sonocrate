@@ -5,11 +5,12 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, Cover, ErrorNote, Loading, PlayButton, Shelf, StarButton } from '../components/bits'
 import { CoverButton } from '../components/CoverPicker'
 import { TrackList } from '../components/TrackList'
-import { api, coverUrl, songCount } from '../lib/api'
+import { albumCount, api, coverUrl, songCount } from '../lib/api'
 import { useCoverColor } from '../lib/color'
 import { player } from '../lib/player'
 import { fetchAlbum, useArtist, useArtistInfo, useMe, useTopSongs } from '../lib/queries'
 import { toastError } from '../lib/ui'
+import { tr } from '../lib/i18n'
 
 /** Navidrome liefert die Biografie als HTML von Last.fm. Hier bleibt nur der Text. */
 const plain = (html = '') =>
@@ -47,26 +48,26 @@ export function ArtistPage() {
     <div className="page tinted" style={{ '--tint': color } as CSSProperties}>
       <header className="hero artist-hero">
         <Cover id={artist.coverArt} size={640} round />
-        <div><span className="kind">{behind ? (made.length ? 'Producer' : written.length ? 'Songwriter' : 'Mitwirkend') : 'Künstler'}</span><h1 className={artist.name.length > 18 ? 'mid' : ''}>{artist.name}</h1>
-          <p>{behind ? `An ${songCount(credited.length)} in deiner Bibliothek beteiligt` : albums.length || !on.length ? `${albums.length} ${albums.length === 1 ? 'Album' : 'Alben'} in deiner Bibliothek` : `Dabei auf ${on.length} ${on.length === 1 ? 'Album' : 'Alben'}`}{!!artist.aliases?.length && <><br />Auch als {artist.aliases.join(', ')}</>}</p></div>
+        <div><span className="kind">{behind ? (made.length ? tr('Producer') : written.length ? tr('Songwriter') : tr('Mitwirkend')) : tr('Künstler')}</span><h1 className={artist.name.length > 18 ? 'mid' : ''}>{artist.name}</h1>
+          <p>{behind ? tr('An {0} in deiner Bibliothek beteiligt', songCount(credited.length)) : albums.length || !on.length ? tr('{0} in deiner Bibliothek', albumCount(albums.length)) : tr('Dabei auf {0}', albumCount(on.length))}{!!artist.aliases?.length && <><br />{tr('Auch als {0}', artist.aliases.join(', '))}</>}</p></div>
       </header>
       <div className="actions">
         <PlayButton source={source} className="lg" size={26} load={() => (top.length ? top : all())} />
-        <button className="icon-btn" aria-label="Zufällig abspielen" onClick={async () => {
+        <button className="icon-btn" aria-label={tr('Zufällig abspielen')} onClick={async () => {
           try { player.playShuffled(await all(), source) } catch (err) { toastError(err) }
         }}><Shuffle size={26} /></button>
         <StarButton kind="artist" id={id} starred={artist.starred} size={28} />
         <CoverButton id={artist.id} name={artist.name} coverArt={artist.coverArt} round />
-        {lidarr && <button className="pill" disabled={find.isPending} onClick={() => find.mutate(artist.name)}><Disc3 size={16} />{find.isPending ? 'Suche…' : 'Was fehlt mir?'}</button>}
+        {lidarr && <button className="pill" disabled={find.isPending} onClick={() => find.mutate(artist.name)}><Disc3 size={16} />{find.isPending ? tr('Suche…') : tr('Was fehlt mir?')}</button>}
       </div>
-      {top.length > 0 && <section className="section"><h2>Beliebt</h2><TrackList songs={top.slice(0, 5)} source={source} header={false} /></section>}
-      {([['Produziert', made], ['Geschrieben', written], ['Weitere Mitarbeit', helped]] as const).map(([title, songs]) => songs.length > 0 && (
+      {top.length > 0 && <section className="section"><h2>{tr('Beliebt')}</h2><TrackList songs={top.slice(0, 5)} source={source} header={false} /></section>}
+      {([[tr('Produziert'), made], [tr('Geschrieben'), written], [tr('Weitere Mitarbeit'), helped]] as const).map(([title, songs]) => songs.length > 0 && (
         <section className="section" key={title}><h2>{title}</h2><TrackList songs={songs} source={`${source}#${title}`} header={false} /></section>
       ))}
-      {(albums.length > 0 || (!on.length && !behind)) && <Shelf title="Diskografie">{albums.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}
-      {on.length > 0 && <Shelf title="Dabei auf">{on.map((a) => <AlbumCard key={a.id} album={a} />)}</Shelf>}
-      {similar.length > 0 && <Shelf title="Das könnte dir auch gefallen">{similar.map((a) => <ArtistCard key={a.id} artist={a} />)}</Shelf>}
-      {bio && <section className="section bio"><h2>Über {artist.name}</h2><p>{bio}</p></section>}
+      {(albums.length > 0 || (!on.length && !behind)) && <Shelf title={tr('Diskografie')}>{albums.map((a) => <AlbumCard key={a.id} album={a} showYear />)}</Shelf>}
+      {on.length > 0 && <Shelf title={tr('Dabei auf')}>{on.map((a) => <AlbumCard key={a.id} album={a} />)}</Shelf>}
+      {similar.length > 0 && <Shelf title={tr('Das könnte dir auch gefallen')}>{similar.map((a) => <ArtistCard key={a.id} artist={a} />)}</Shelf>}
+      {bio && <section className="section bio"><h2>{tr('Über {0}', artist.name)}</h2><p>{bio}</p></section>}
     </div>
   )
 }

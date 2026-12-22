@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { tr } from './i18n'
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 15000] as const
 export const EQ_MAX = 12
@@ -67,4 +68,4 @@ export function change(patch: Partial<Settings>) {
 }
 
 export const presetName = (bands: number[]) =>
-  Object.keys(EQ_PRESETS).find((k) => EQ_PRESETS[k]!.every((v, i) => v === bands[i])) ?? 'Eigene Einstellung'
+  Object.keys(EQ_PRESETS).find((k) => EQ_PRESETS[k]!.every((v, i) => v === bands[i])) ?? tr('Eigene Einstellung')

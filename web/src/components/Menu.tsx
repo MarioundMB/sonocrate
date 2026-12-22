@@ -6,6 +6,7 @@ import { downloadSongs, removeSongs, useDownloads } from '../lib/offline'
 import { player } from '../lib/player'
 import { queryClient, useMe, usePlaylists } from '../lib/queries'
 import { closeMenu, toast, toastError, useUi, type MenuState } from '../lib/ui'
+import { tr } from '../lib/i18n'
 
 export function Menu() {
   const menu = useUi((s) => s.menu)
@@ -52,13 +53,13 @@ function MenuBody({ menu }: { menu: MenuState }) {
   const addTo = (id: string, title: string) => run(async () => {
     await ndWrite('updatePlaylist', { playlistId: id, songIdToAdd: ids })
     await refresh()
-    toast(`Zu „${title}“ hinzugefügt`)
+    toast(tr('Zu „{0}“ hinzugefügt', title))
   })
   const create = run(async () => {
     const title = name!.trim()
     await ndWrite('createPlaylist', { name: title, songId: ids })
     await refresh()
-    toast(`Playlist „${title}“ angelegt`)
+    toast(tr('Playlist „{0}“ angelegt', title))
   })
 
   return (
@@ -67,13 +68,13 @@ function MenuBody({ menu }: { menu: MenuState }) {
         {single && <p className="menu-title"><b>{single.title}</b>{single.artist}</p>}
         {adding ? (
           <>
-            <button onClick={() => setAdding(false)}><ArrowLeft size={18} />Zurück</button>
+            <button onClick={() => setAdding(false)}><ArrowLeft size={18} />{tr('Zurück')}</button>
             {name === null
-              ? <button onClick={() => setName('')}><Plus size={18} />Neue Playlist</button>
+              ? <button onClick={() => setName('')}><Plus size={18} />{tr('Neue Playlist')}</button>
               : (
                 <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) void create() }}>
-                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Playlist" aria-label="Name der Playlist" maxLength={100} />
-                  <button className="pill solid" disabled={!name.trim()}>Anlegen</button>
+                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Name der Playlist')} aria-label={tr('Name der Playlist')} maxLength={100} />
+                  <button className="pill solid" disabled={!name.trim()}>{tr('Anlegen')}</button>
                 </form>
               )}
             <hr />
@@ -81,24 +82,24 @@ function MenuBody({ menu }: { menu: MenuState }) {
           </>
         ) : (
           <>
-            <button onClick={() => setAdding(true)}><ListPlus size={18} />Zu Playlist hinzufügen<ChevronRight size={16} className="end" /></button>
+            <button onClick={() => setAdding(true)}><ListPlus size={18} />{tr('Zu Playlist hinzufügen')}<ChevronRight size={16} className="end" /></button>
             {playlist && (
               <button onClick={run(async () => {
                 await ndWrite('updatePlaylist', { playlistId: playlist.id, songIndexToRemove: String(playlist.index) })
                 await refresh()
-              })}><Trash2 size={18} />Aus dieser Playlist entfernen</button>
+              })}><Trash2 size={18} />{tr('Aus dieser Playlist entfernen')}</button>
             )}
-            <button onClick={run(() => player.playNext(songs))}><ListStart size={18} />Als Nächstes spielen</button>
-            <button onClick={run(() => player.enqueue(songs))}><ListEnd size={18} />In die Warteschlange</button>
-            {!all && <button onClick={run(() => downloadSongs(songs))}><ArrowDownToLine size={18} />Herunterladen</button>}
-            {all && loose && <button onClick={run(() => removeSongs(ids))}><Trash2 size={18} />Vom Gerät entfernen</button>}
-            {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />Song-Radio starten</button>}
+            <button onClick={run(() => player.playNext(songs))}><ListStart size={18} />{tr('Als Nächstes spielen')}</button>
+            <button onClick={run(() => player.enqueue(songs))}><ListEnd size={18} />{tr('In die Warteschlange')}</button>
+            {!all && <button onClick={run(() => downloadSongs(songs))}><ArrowDownToLine size={18} />{tr('Herunterladen')}</button>}
+            {all && loose && <button onClick={run(() => removeSongs(ids))}><Trash2 size={18} />{tr('Vom Gerät entfernen')}</button>}
+            {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />{tr('Song-Radio starten')}</button>}
             {single && <hr />}
             {single && (single.artists && single.artists.length > 1
-              ? <button onClick={() => { closeMenu(); useUi.setState({ people: single }) }}><User size={18} />Zu den Künstlern</button>
-              : single.artistId && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/artist/${single.artistId}`) })}><User size={18} />Zum Künstler</button>)}
-            {single && me?.source === 'eigen' && <button onClick={() => { closeMenu(); useUi.setState({ credits: single }) }}><Users size={18} />Mitwirkende</button>}
-            {single && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/album/${single.albumId}`) })}><Disc3 size={18} />Zum Album</button>}
+              ? <button onClick={() => { closeMenu(); useUi.setState({ people: single }) }}><User size={18} />{tr('Zu den Künstlern')}</button>
+              : single.artistId && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/artist/${single.artistId}`) })}><User size={18} />{tr('Zum Künstler')}</button>)}
+            {single && me?.source === 'eigen' && <button onClick={() => { closeMenu(); useUi.setState({ credits: single }) }}><Users size={18} />{tr('Mitwirkende')}</button>}
+            {single && <button onClick={run(() => { useUi.setState({ fullscreen: false }); navigate(`/album/${single.albumId}`) })}><Disc3 size={18} />{tr('Zum Album')}</button>}
           </>
         )}
       </div>

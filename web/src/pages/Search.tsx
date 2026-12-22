@@ -7,6 +7,7 @@ import { RequestButton } from '../components/RequestButton'
 import { TrackList } from '../components/TrackList'
 import type { LookupItem } from '../lib/api'
 import { useDebounced, useDeezerSearch, useGenres, useLibrarySearch, useLidarrSearch, useMe } from '../lib/queries'
+import { tr } from '../lib/i18n'
 
 const GENRE_COLORS = ['#a63d17', '#1f6f5c', '#5b3fa0', '#23559e', '#9c2f5d', '#596b1c', '#8a5a0a', '#176a7d']
 
@@ -18,13 +19,13 @@ export function SearchPage() {
   const empty = data && !data.song.length && !data.album.length && !data.artist.length
   return (
     <div className="page search">
-      <div className="mobile-only search-top"><h1>Suche</h1><SearchField /></div>
+      <div className="mobile-only search-top"><h1>{tr('Suche')}</h1><SearchField /></div>
       {!typed ? <Genres /> : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading /> : (
         <>
-          {empty && <p className="muted">Zu „{query}“ gibt es noch nichts in deiner Bibliothek.</p>}
-          {data.song.length > 0 && <section className="section"><h2>Songs</h2><TrackList songs={data.song} source="/suche" header={false} /></section>}
-          {data.artist.length > 0 && <Shelf title="Künstler">{data.artist.map((a) => <ArtistCard key={a.id} artist={a} />)}</Shelf>}
-          {data.album.length > 0 && <Shelf title="Alben">{data.album.map((a) => <AlbumCard key={a.id} album={a} />)}</Shelf>}
+          {empty && <p className="muted">{tr('Zu „{0}“ gibt es noch nichts in deiner Bibliothek.', query)}</p>}
+          {data.song.length > 0 && <section className="section"><h2>{tr('Songs')}</h2><TrackList songs={data.song} source="/suche" header={false} /></section>}
+          {data.artist.length > 0 && <Shelf title={tr('Künstler|mehrere')}>{data.artist.map((a) => <ArtistCard key={a.id} artist={a} />)}</Shelf>}
+          {data.album.length > 0 && <Shelf title={tr('Alben')}>{data.album.map((a) => <AlbumCard key={a.id} album={a} />)}</Shelf>}
         </>
       )}
       {typed && <LidarrResults typed={typed} />}
@@ -37,7 +38,7 @@ function Genres() {
   if (isPending) return <Loading />
   return (
     <section className="section">
-      <h2>Genres in deiner Bibliothek</h2>
+      <h2>{tr('Genres in deiner Bibliothek')}</h2>
       <div className="genres">
         {(data ?? []).slice(0, 40).map((g, i) => (
           <Link key={g.value} to={`/genre/${encodeURIComponent(g.value)}`} style={{ '--tint': GENRE_COLORS[i % GENRE_COLORS.length] } as CSSProperties}>{g.value}</Link>
@@ -63,20 +64,20 @@ function LidarrResults({ typed }: { typed: string }) {
   const all = term === typed && !isFetching ? [...(data ?? []), ...more].sort((a, b) => Number(b.kind === 'artist') - Number(a.kind === 'artist')) : []
   return (
     <section className="section lidarr">
-      <h2>Fehlt dir etwas?</h2>
-      <p className="muted">Tippe auf einen Treffer, um dir alles anzusehen. Angefragtes landet später in der Bibliothek.</p>
+      <h2>{tr('Fehlt dir etwas?')}</h2>
+      <p className="muted">{tr('Tippe auf einen Treffer, um dir alles anzusehen. Angefragtes landet später in der Bibliothek.')}</p>
       {isFetching || term !== typed ? <Loading />
         : error ? <ErrorNote error={error} retry={() => refetch()} />
-        : !data?.length && !more.length ? <p className="muted">Dazu findet sich nichts.</p> : null}
+        : !data?.length && !more.length ? <p className="muted">{tr('Dazu findet sich nichts.')}</p> : null}
       {all.length > 0 && <div className="request-grid">{all.map((item) => <LookupRow key={item.kind + item.foreignId + item.title} item={item} />)}</div>}
-      {more.length > 0 && <p className="rights">Treffer von MusicBrainz und Deezer</p>}
+      {more.length > 0 && <p className="rights">{tr('Treffer von MusicBrainz und Deezer')}</p>}
     </section>
   )
 }
 
 function LookupRow({ item }: { item: LookupItem }) {
   const artist = item.kind === 'artist'
-  const sub = artist ? 'Künstler' : [item.artist, item.from ? `aus „${item.from}“` : item.albumType, item.year].filter(Boolean).join(' · ')
+  const sub = artist ? tr('Künstler') : [item.artist, item.from ? tr('aus „{0}“', item.from) : item.albumType, item.year].filter(Boolean).join(' · ')
   return (
     <div className="request-row">
       <Link className="look" to={`/entdecken/${artist ? 'kuenstler' : 'album'}/${item.foreignId}`} state={{ cover: item.cover }}>

@@ -230,7 +230,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     return user
   }
 
-  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo })
+  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo, ...(user.isAdmin && store.setting('wizard') === '1' && { wizard: true }) })
+  /** Sprachen der Oberfläche, siehe web/src/lib/i18n.ts. Der Server selbst antwortet immer deutsch, die Oberfläche übersetzt. */
+  const isLanguage = (x: unknown): x is string => x === 'de' || x === 'en'
   const signIn = (req: FastifyRequest, reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
     if (req.headers['x-sonocrate-app'])
       return { ...describe(user), token: seal({ ...session, scope: 'app' }, key), mediaToken: seal({ ...session, scope: 'media' }, key) }
@@ -243,7 +245,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   /** Ohne Anmeldung lesbar, deshalb nur das Nötigste. */
   app.get('/api/info', async () => ({
     app: 'sonocrate', version: 1, source: source.kind, setup: !!library && library.users.needsAdmin(),
-    demo: cfg.demo,
+    language: store.setting('language'), demo: cfg.demo,
   }))
 
   // --- Kurzer Weg im Heimnetz ----------------------------------------------
@@ -276,10 +278,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     return { proof: local.proof(nonce) }
   })
 
-  app.post<{ Body: Credentials }>('/api/setup', async (req, reply) => {
+  app.post<{ Body: Credentials & { language?: unknown } }>('/api/setup', async (req, reply) => {
     if (!library || !library.users.needsAdmin()) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
     const { username, password } = credentials(req.body)
     await library.users.create(username, password, true, true)
+    if (isLanguage(req.body.language)) store.setSetting('language', req.body.language)
+    // Danach führt die Oberfläche durch die wichtigsten Einstellungen.
+    store.setSetting('wizard', '1')
     return signIn(req, reply, await library.login(username, password))
   })
 
@@ -315,6 +320,15 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const user = await requireUser(req)
     if (user.isAdmin) local.learn(req.raw)
     return describe(user)
+  })
+  /** Sprache für neue Geräte, und ob die Einrichtung noch offen ist */
+  app.put<{ Body: { language?: unknown; wizard?: unknown } }>('/api/server', async (req) => {
+    await requireAdmin(req)
+    const { language, wizard } = req.body ?? {}
+    if ((language !== undefined && !isLanguage(language)) || (wizard !== undefined && typeof wizard !== 'boolean')) throw new HttpError(400, 'Ungültige Angabe')
+    if (isLanguage(language)) store.setSetting('language', language)
+    if (typeof wizard === 'boolean') store.setSetting('wizard', wizard ? '1' : '0')
+    return { language: store.setting('language'), wizard: store.setting('wizard') === '1' }
   })
   app.get('/api/health', async () => ({ ok: true }))
 

@@ -3,6 +3,7 @@ import { spectrum } from '../lib/audio'
 import { calm } from '../lib/motion'
 import { player, usePlayer } from '../lib/player'
 import { change, CROSSFADE_MAX, EQ_BANDS, EQ_MAX, EQ_PRESETS, presetName, useSettings } from '../lib/settings'
+import { comma, tr } from '../lib/i18n'
 
 export function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return <button className="toggle" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><i /></button>
@@ -22,8 +23,8 @@ function curve(bands: number[]) {
     return `${d} C${m.toFixed(1)} ${oy.toFixed(1)} ${m.toFixed(1)} ${py.toFixed(1)} ${px.toFixed(1)} ${py.toFixed(1)}`
   }, `M0 ${pts[0]![1].toFixed(1)}`)
 }
-const hz = (f: number) => (f >= 1000 ? `${String(f / 1000).replace('.', ',')} kHz` : `${f} Hz`)
-const dbText = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1).replace('.', ',').replace(',0', '')} dB`
+const hz = (f: number) => (f >= 1000 ? `${comma(f / 1000)} kHz` : tr('{0} Hz', f))
+const dbText = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${comma(Math.abs(v).toFixed(1).replace('.0', ''))} dB`
 
 /** Gleitet zu neuen Werten, statt zu springen. Beim Ziehen folgt die Kurve sofort. */
 function useGlide(target: number[], instant: boolean) {
@@ -110,10 +111,10 @@ export function Equalizer() {
         ))}
       </div>
       <div className="eq-labels" aria-hidden="true">{EQ_BANDS.map((f) => <span key={f}>{hz(f)}</span>)}</div>
-      <div className="presets" role="group" aria-label="Voreinstellungen">
-        {name === 'Eigene Einstellung' && <button className="chip" aria-pressed>{name}</button>}
+      <div className="presets" role="group" aria-label={tr('Voreinstellungen')}>
+        {name === tr('Eigene Einstellung') && <button className="chip" aria-pressed>{name}</button>}
         {Object.entries(EQ_PRESETS).map(([k, bands]) => (
-          <button key={k} className="chip" aria-pressed={k === name} onClick={() => change({ eq: true, eqBands: bands })}>{k}</button>
+          <button key={k} className="chip" aria-pressed={k === name} onClick={() => change({ eq: true, eqBands: bands })}>{tr(k)}</button>
         ))}
       </div>
     </div>
@@ -131,7 +132,7 @@ export function CrossfadeView({ seconds }: { seconds: number }) {
         <path d={a} style={{ d: `path("${a}")` } as CSSProperties} fill="var(--accent)" fillOpacity=".75" />
         <path d={b} style={{ d: `path("${b}")` } as CSSProperties} fill="#fff" fillOpacity=".42" />
       </svg>
-      <i /><span>Song 1</span><span>Song 2</span>
+      <i /><span>{tr('Song 1')}</span><span>{tr('Song 2')}</span>
     </div>
   )
 }
@@ -149,14 +150,14 @@ export function SleepTimer() {
   const left = typeof sleep === 'number' ? Math.max(0, Math.round((sleep - Date.now()) / 1000)) : 0
   return (
     <div className="sleep">
-      <div className="presets" role="group" aria-label="Sleep-Timer">
-        <button className="chip" aria-pressed={sleep === null} onClick={() => player.setSleep(null)}>Aus</button>
+      <div className="presets" role="group" aria-label={tr('Sleep-Timer')}>
+        <button className="chip" aria-pressed={sleep === null} onClick={() => player.setSleep(null)}>{tr('Aus')}</button>
         {TIMES.map((m) => (
-          <button key={m} className="chip" aria-pressed={typeof sleep === 'number' && picked === m} onClick={() => { setPicked(m); player.setSleep(m) }}>{m} Min.</button>
+          <button key={m} className="chip" aria-pressed={typeof sleep === 'number' && picked === m} onClick={() => { setPicked(m); player.setSleep(m) }}>{tr('{0} Min.', m)}</button>
         ))}
-        <button className="chip" aria-pressed={sleep === 'song'} onClick={() => player.setSleep('song')}>Ende des Songs</button>
+        <button className="chip" aria-pressed={sleep === 'song'} onClick={() => player.setSleep('song')}>{tr('Ende des Songs')}</button>
       </div>
-      {sleep !== null && <p className="muted" role="status">{sleep === 'song' ? 'Stoppt nach diesem Song.' : `Stoppt in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}. Die letzten Sekunden werden leiser.`}</p>}
+      {sleep !== null && <p className="muted" role="status">{sleep === 'song' ? tr('Stoppt nach diesem Song.') : tr('Stoppt in {0}:{1}. Die letzten Sekunden werden leiser.', Math.floor(left / 60), String(left % 60).padStart(2, '0'))}</p>}
     </div>
   )
 }

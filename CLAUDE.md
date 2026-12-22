@@ -1,6 +1,6 @@
 # Sonocrate
 
-Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Antworten und Oberfläche auf Deutsch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
+Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Antworten auf Deutsch, Oberfläche auf Deutsch und Englisch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
 ## Befehle
 
@@ -37,6 +37,8 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `web/src/lib/quality.ts`: Tonqualität „Automatisch“. `measure()` in `player.ts` misst vor jedem Songwechsel mit einem Probestück (`buffered` taugt dafür nicht, Chrome zeigt immer nur 1,5 s). Die Wiedergabe geht beim Stocken im laufenden Song tiefer und erst beim nächsten Song wieder höher
 - `CrashLog.java`: Grund des letzten Absturzes, steht in der App unter Einstellungen. `MainActivity` baut die Oberfläche neu auf, wenn ihr Prozess wegbricht
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
+- `web/src/lib/i18n.ts`: Sprachen. Jeder sichtbare Text läuft durch `tr('Deutscher Text {0}', wert)`, der deutsche Text ist der Schlüssel, die Übersetzung steht in `web/src/lang/en.ts`. Der Server antwortet immer deutsch, `trServer()` übersetzt in `api.ts`. `tests/i18n.test.ts` meldet fehlende Übersetzungen. Beim Wechsel lädt die Seite neu, deshalb darf `tr()` auch in Konstanten stehen
+- `web/src/pages/Setup.tsx`: Einrichtung nach dem ersten Start (`/einrichtung`), solange `wizard` in `/api/me` steht. Benutzt dieselben Karten wie die Server-Seite. Schritt 1, das Konto, steht in `Login.tsx`
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
 - `web/src/lib/offline.ts`: Downloads in IndexedDB (Listen, Musik, Cover), Warteschlange und Abgleich. `net.ts`: ob der Server zu erreichen ist (`isOffline()`). Offline laden `fetchAlbum`, `fetchPlaylist` und `fetchStarred` aus den Downloads, `player.ts` überspringt alles andere. Decks warten bei lokalen Songs auf `deck.ready`
 - `web/src/lib/live.ts`: hält eine Verbindung zu `/api/events` und lädt Ansichten neu, sobald sich `library.version` ändert (`touch()`)
@@ -77,7 +79,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Akzentfarbe nur für Abspielen, aktive Zustände und Freigaben.
 - Handy zuerst prüfen (390 px), dann 900 px und 1440 px. Umbruch bei 760 px. Tippflächen auf dem Handy mindestens 40 px.
 - Jede Ansicht braucht Lade-, Fehler- und Leerzustand (`Loading`, `ErrorNote`, `Empty`).
-- Texte kurz und in Du-Form.
+- Texte kurz und in Du-Form. Neue Texte immer mit `tr()` und gleich auf Englisch dazu.
 
 ## Bewegung
 

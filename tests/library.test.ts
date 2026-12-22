@@ -64,12 +64,22 @@ describe('Einrichtung und Nutzer', () => {
     expect(ok.json()).toMatchObject({ isAdmin: true, source: 'eigen', canImport: true })
     expect((await post('/api/setup', { username: 'fremd', password: 'geheim-genug' })).statusCode).toBe(409)
   })
+  it('merkt sich Sprache und offene Einrichtung', async () => {
+    const put = (payload: object, headers = admin) => app.inject({ method: 'PUT', url: '/api/server', headers, payload })
+    expect((await get('/api/me', admin)).json().wizard).toBe(true)
+    expect((await put({ language: 'xx' })).statusCode).toBe(400)
+    expect((await put({ language: 'en' }, {} as typeof admin)).statusCode).toBe(401)
+    expect((await put({ language: 'en', wizard: false })).json()).toEqual({ language: 'en', wizard: false })
+    expect((await get('/api/info', {})).json().language).toBe('en')
+    expect((await get('/api/me', admin)).json().wizard).toBeUndefined()
+  })
   it('trennt Admins und Gäste', async () => {
     expect((await post('/api/users', { username: 'Gast', password: 'gast-passwort' }, admin)).statusCode).toBe(201)
     expect((await post('/api/users', { username: 'gast', password: 'gast-passwort' }, admin)).statusCode).toBe(400)
     guest = cookieOf(await post('/api/login', { username: 'gast', password: 'gast-passwort' }))
     for (const url of ['/api/library', '/api/users']) expect((await get(url, guest)).statusCode).toBe(403)
     expect((await post('/api/users/Gast', { isAdmin: true }, guest)).statusCode).toBe(403)
+    expect((await app.inject({ method: 'PUT', url: '/api/server', headers: guest, payload: { wizard: true } })).statusCode).toBe(403)
   })
   it('meldet andere Geräte beim Passwortwechsel ab', async () => {
     const other = cookieOf(await post('/api/login', { username: 'Gast', password: 'gast-passwort' }))

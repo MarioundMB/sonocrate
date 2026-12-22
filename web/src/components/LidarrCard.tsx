@@ -5,6 +5,7 @@ import { queryClient } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
 import { ErrorNote, Loading } from './bits'
 import { Toggle } from './Sound'
+import { tr } from '../lib/i18n'
 
 /** Lidarr verbinden, ändern oder trennen. Der Schlüssel geht nur zum Server, nie zurück. */
 export function LidarrCard() {
@@ -35,36 +36,36 @@ function Form({ config }: { config: LidarrConfig }) {
       }))
     },
   })
-  const save = useMutation({ mutationFn: () => api.put('/api/lidarr/config', v), onSuccess: () => { toast('Lidarr verbunden'); done() } })
-  const drop = useMutation({ mutationFn: () => api.del('/api/lidarr/config'), onSuccess: () => { toast('Lidarr getrennt'); done() }, onError: toastError })
+  const save = useMutation({ mutationFn: () => api.put('/api/lidarr/config', v), onSuccess: () => { toast(tr('Lidarr verbunden')); done() } })
+  const drop = useMutation({ mutationFn: () => api.del('/api/lidarr/config'), onSuccess: () => { toast(tr('Lidarr getrennt')); done() }, onError: toastError })
   const failed = test.error ?? save.error
   return (
     <section className="set-card">
       <div className="set-head">
         <h2>Lidarr</h2>
-        {config.connected && <button className="pill" disabled={drop.isPending} onClick={() => { if (confirm('Lidarr trennen? Suche und Anfragen verschwinden für alle Nutzer. In Lidarr selbst ändert sich nichts.')) drop.mutate() }}>Trennen</button>}
+        {config.connected && <button className="pill" disabled={drop.isPending} onClick={() => { if (confirm(tr('Lidarr trennen? Suche und Anfragen verschwinden für alle Nutzer. In Lidarr selbst ändert sich nichts.'))) drop.mutate() }}>{tr('Trennen')}</button>}
       </div>
-      <p className="muted">{config.connected ? `Verbunden${config.fromEnv ? ' über die .env. Was du hier speicherst, geht vor.' : '.'}` : 'Optional. Damit können Nutzer fehlende Musik anfragen. Ohne Lidarr taucht davon nichts auf.'}</p>
+      <p className="muted">{config.connected ? tr('Verbunden{0}', config.fromEnv ? tr(' über die .env. Was du hier speicherst, geht vor.') : '.') : tr('Optional. Damit können Nutzer fehlende Musik anfragen. Ohne Lidarr taucht davon nichts auf.')}</p>
       {config.hidesSingles && !options && <SinglesHint />}
-      {config.connected && <p className="muted">{config.knowsDeezer ? 'Deezer ist in Lidarr aktiv. Sonocrate kann damit auch Alben anfragen, die MusicBrainz nicht kennt.' : 'Lidarr kennt nur, was bei MusicBrainz steht. Mit dem Plugin Tubifarry (Deezer und MetaMix eingeschaltet) kann Sonocrate auch Alben und Singles von Deezer anfragen.'}</p>}
+      {config.connected && <p className="muted">{config.knowsDeezer ? tr('Deezer ist in Lidarr aktiv. Sonocrate kann damit auch Alben anfragen, die MusicBrainz nicht kennt.') : tr('Lidarr kennt nur, was bei MusicBrainz steht. Mit dem Plugin Tubifarry (Deezer und MetaMix eingeschaltet) kann Sonocrate auch Alben und Singles von Deezer anfragen.')}</p>}
       <form className="set-form" onSubmit={(e) => { e.preventDefault(); save.reset(); test.mutate() }}>
-        <label>Adresse<input value={v.url} onChange={(e) => { change({ url: e.target.value }); setOptions(undefined) }} inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="http://192.168.0.10:8686" required /></label>
-        <label>API-Key<input value={v.apiKey} onChange={(e) => { change({ apiKey: e.target.value }); setOptions(undefined) }} type="password" autoComplete="off" placeholder={config.connected ? 'gespeichert' : ''} required={!config.connected} /></label>
-        <button className="pill solid" disabled={test.isPending}>{test.isPending ? 'Prüfe…' : 'Prüfen'}</button>
+        <label>{tr('Adresse')}<input value={v.url} onChange={(e) => { change({ url: e.target.value }); setOptions(undefined) }} inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="http://192.168.0.10:8686" required /></label>
+        <label>{tr('API-Key')}<input value={v.apiKey} onChange={(e) => { change({ apiKey: e.target.value }); setOptions(undefined) }} type="password" autoComplete="off" placeholder={config.connected ? tr('gespeichert') : ''} required={!config.connected} /></label>
+        <button className="pill solid" disabled={test.isPending}>{test.isPending ? tr('Prüfe…') : tr('Prüfen')}</button>
       </form>
-      <p className="muted">Den API-Key findest du in Lidarr unter Settings, General, Security.</p>
+      <p className="muted">{tr('Den API-Key findest du in Lidarr unter Settings, General, Security.')}</p>
       {failed && <p className="form-error" role="alert">{failed.message}</p>}
       {options && (
         <>
-          <p role="status">Lidarr {options.version} gefunden.</p>
+          <p role="status">{tr('Lidarr {0} gefunden.', options.version)}</p>
           <div>
-            <Pick label="Musikordner" value={v.rootFolder} list={options.rootFolders.map((f) => [f, f])} onChange={(rootFolder) => change({ rootFolder })} />
-            <Pick label="Qualität" value={String(v.qualityProfileId ?? '')} list={options.qualityProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ qualityProfileId: Number(id) })} />
-            <Pick label="Metadaten" value={String(v.metadataProfileId ?? '')} list={options.metadataProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ metadataProfileId: Number(id) })} />
+            <Pick label={tr('Musikordner')} value={v.rootFolder} list={options.rootFolders.map((f) => [f, f])} onChange={(rootFolder) => change({ rootFolder })} />
+            <Pick label={tr('Qualität')} value={String(v.qualityProfileId ?? '')} list={options.qualityProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ qualityProfileId: Number(id) })} />
+            <Pick label={tr('Metadaten')} value={String(v.metadataProfileId ?? '')} list={options.metadataProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ metadataProfileId: Number(id) })} />
             {v.metadataProfileId !== null && options.withoutSingles.includes(v.metadataProfileId) && <SinglesHint />}
-            <div className="set-row pick-row"><span><b>Ohne Freigabe</b><small>Anfragen aller Nutzer gehen sofort an Lidarr.</small></span><Toggle on={v.autoApprove} label="Ohne Freigabe" onChange={(autoApprove) => change({ autoApprove })} /></div>
+            <div className="set-row pick-row"><span><b>{tr('Ohne Freigabe')}</b><small>{tr('Anfragen aller Nutzer gehen sofort an Lidarr.')}</small></span><Toggle on={v.autoApprove} label={tr('Ohne Freigabe')} onChange={(autoApprove) => change({ autoApprove })} /></div>
           </div>
-          <button className="pill accent" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Verbinde…' : 'Speichern und verbinden'}</button>
+          <button className="pill accent" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? tr('Verbinde…') : tr('Speichern und verbinden')}</button>
         </>
       )}
     </section>
@@ -72,7 +73,7 @@ function Form({ config }: { config: LidarrConfig }) {
 }
 
 const SinglesHint = () => (
-  <p className="hint" role="note"><b>Lidarr blendet Singles und EPs aus.</b> Dann fehlen viele Songs, wenn du einen ganzen Künstler anfragst. Schalte sie in Lidarr ein: Settings, Profiles, Metadata Profiles, dein Profil öffnen, „Single“ und „EP“ anhaken.</p>
+  <p className="hint" role="note"><b>{tr('Lidarr blendet Singles und EPs aus.')}</b> {tr('Dann fehlen viele Songs, wenn du einen ganzen Künstler anfragst. Schalte sie in Lidarr ein: Settings, Profiles, Metadata Profiles, dein Profil öffnen, „Single“ und „EP“ anhaken.')}</p>
 )
 
 const Pick = ({ label, value, list, onChange }: { label: string; value: string; list: [string, string][]; onChange: (v: string) => void }) => (

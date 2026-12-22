@@ -6,6 +6,7 @@ import { player, usePlayer } from '../lib/player'
 import { morph, preloadCover, useOverflow } from '../lib/motion'
 import { fetchAlbum, prefetchPage, queryClient } from '../lib/queries'
 import { setStar, toastError, useUi, type StarKind } from '../lib/ui'
+import { tr } from '../lib/i18n'
 
 /** Die Platten in der Kiste tanzen, solange Musik läuft. */
 export function Logo({ size = 32, intro }: { size?: number; intro?: boolean }) {
@@ -45,7 +46,7 @@ export function StarButton({ kind, id, starred, size = 18 }: { kind: StarKind; i
   return (
     <button
       className={`icon-btn star ${on ? 'on' : ''}`} aria-pressed={on}
-      aria-label={on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
+      aria-label={on ? tr('Aus Favoriten entfernen') : tr('Zu Favoriten hinzufügen')}
       onClick={async (e) => {
         e.stopPropagation()
         if (!on) setBurst((n) => n + 1)
@@ -67,7 +68,7 @@ export function PlayButton({ source, load, className = '', size = 24 }: {
   const playing = usePlayer((s) => s.playing) && active
   return (
     <button
-      className={`play-btn ${playing ? 'playing' : ''} ${className}`} aria-label={playing ? 'Pause' : 'Abspielen'}
+      className={`play-btn ${playing ? 'playing' : ''} ${className}`} aria-label={playing ? tr('Pause') : tr('Abspielen')}
       onClick={async (e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -141,7 +142,7 @@ export const AlbumCard = ({ album, showYear }: { album: Album; showYear?: boolea
   />
 )
 export const ArtistCard = ({ artist }: { artist: Artist }) => (
-  <Card to={`/artist/${artist.id}`} title={artist.name} sub="Künstler" coverId={artist.coverArt} round />
+  <Card to={`/artist/${artist.id}`} title={artist.name} sub={tr('Künstler')} coverId={artist.coverArt} round />
 )
 
 export const Shelf = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -153,10 +154,10 @@ export const Grid = ({ title, children }: { title?: string; children: ReactNode 
 
 /** Platzhalter in der Form dessen, was gleich kommt. */
 export function Loading({ as = 'dots' }: { as?: 'dots' | 'hero' | 'list' | 'cards' }) {
-  if (as === 'dots') return <div className="loading" role="status" aria-label="Lädt"><i /><i /><i /></div>
+  if (as === 'dots') return <div className="loading" role="status" aria-label={tr('Lädt')}><i /><i /><i /></div>
   const rows = <div className="sk-rows">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
   return (
-    <div className="page skeleton" role="status" aria-label="Lädt">
+    <div className="page skeleton" role="status" aria-label={tr('Lädt')}>
       {as === 'hero' && <><div className="sk-hero"><i /><div><i /><i /></div></div>{rows}</>}
       {as === 'list' && rows}
       {as === 'cards' && <><div className="sk-tiles">{Array.from({ length: 8 }, (_, i) => <i key={i} />)}</div><div className="sk-cards">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></>}
@@ -166,8 +167,8 @@ export function Loading({ as = 'dots' }: { as?: 'dots' | 'hero' | 'list' | 'card
 export function ErrorNote({ error, retry }: { error: unknown; retry?: () => void }) {
   return (
     <div className="note" role="alert">
-      <p>{error instanceof Error ? error.message : 'Das hat nicht geklappt'}</p>
-      {retry && <button className="pill" onClick={retry}>Noch einmal versuchen</button>}
+      <p>{error instanceof Error ? error.message : tr('Das hat nicht geklappt')}</p>
+      {retry && <button className="pill" onClick={retry}>{tr('Noch einmal versuchen')}</button>}
     </div>
   )
 }

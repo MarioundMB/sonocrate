@@ -5,10 +5,11 @@ import { Cover, Empty, ErrorNote, Loading } from '../components/bits'
 import { api, type MusicRequest, type RequestStatus } from '../lib/api'
 import { queryClient, useMe, useRequests } from '../lib/queries'
 import { toastError } from '../lib/ui'
+import { tr } from '../lib/i18n'
 
 const STATUS: Record<RequestStatus, string> = {
-  pending: 'Wartet auf Freigabe', declined: 'Abgelehnt', failed: 'Fehlgeschlagen', missing: 'Nicht mehr in Lidarr',
-  searching: 'Wird gesucht', downloading: 'Lädt herunter', partial: 'Teilweise da', available: 'Verfügbar',
+  pending: tr('Wartet auf Freigabe'), declined: tr('Abgelehnt'), failed: tr('Fehlgeschlagen'), missing: tr('Nicht mehr in Lidarr'),
+  searching: tr('Wird gesucht'), downloading: tr('Lädt herunter'), partial: tr('Teilweise da'), available: tr('Verfügbar'),
 }
 
 export function RequestsPage() {
@@ -16,13 +17,13 @@ export function RequestsPage() {
   const { data, isPending, error, refetch } = useRequests()
   return (
     <div className="page">
-      <h1 className="page-title">Anfragen</h1>
+      <h1 className="page-title">{tr('Anfragen')}</h1>
       {error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : (
         <>
-          {data.warning && <p className="form-error">{data.warning}. Der Stand kann veraltet sein.</p>}
+          {data.warning && <p className="form-error">{tr('{0}. Der Stand kann veraltet sein.', data.warning)}</p>}
           {data.items.length
             ? <div className="request-list">{data.items.map((r) => <Row key={r.id} request={r} admin={!!me?.isAdmin} />)}</div>
-            : <Empty title="Noch keine Anfragen"><p>Such nach einem Album, das dir fehlt, und frag es direkt aus der Suche an.</p><Link className="pill solid" to="/suche">Zur Suche</Link></Empty>}
+            : <Empty title={tr('Noch keine Anfragen')}><p>{tr('Such nach einem Album, das dir fehlt, und frag es direkt aus der Suche an.')}</p><Link className="pill solid" to="/suche">{tr('Zur Suche')}</Link></Empty>}
         </>
       )}
     </div>
@@ -37,7 +38,7 @@ function Row({ request: r, admin }: { request: MusicRequest; admin: boolean }) {
     onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: ['requests'] }), queryClient.invalidateQueries({ queryKey: ['lidarr'] })]),
   })
   const retry = r.status === 'failed' || r.status === 'declined'
-  const sub = [r.kind === 'artist' ? 'Künstler, alle Alben' : r.artist, r.year, admin && `von ${r.username}`].filter(Boolean).join(' · ')
+  const sub = [r.kind === 'artist' ? tr('Künstler, alle Alben') : r.artist, r.year, admin && tr('von {0}', r.username)].filter(Boolean).join(' · ')
   return (
     <div className="request-row">
       <Cover src={r.cover} round={r.kind === 'artist'} />
@@ -46,13 +47,13 @@ function Row({ request: r, admin }: { request: MusicRequest; admin: boolean }) {
       <span className="row-actions">
         {admin && r.status === 'pending' && (
           <>
-            <button className="pill accent" disabled={act.isPending} onClick={() => act.mutate('approve')}><Check size={16} />Freigeben</button>
+            <button className="pill accent" disabled={act.isPending} onClick={() => act.mutate('approve')}><Check size={16} />{tr('Freigeben')}</button>
             <button className="icon-btn" disabled={act.isPending} aria-label={`${r.title} ablehnen`} onClick={() => act.mutate('decline')}><X size={20} /></button>
           </>
         )}
-        {admin && retry && <button className="icon-btn" disabled={act.isPending} aria-label={`${r.title} doch an Lidarr schicken`} onClick={() => act.mutate('approve')}><RotateCw size={18} /></button>}
+        {admin && retry && <button className="icon-btn" disabled={act.isPending} aria-label={tr('{0} doch an Lidarr schicken', r.title)} onClick={() => act.mutate('approve')}><RotateCw size={18} /></button>}
         {(admin ? r.status !== 'pending' : r.status === 'pending') && (
-          <button className="icon-btn" disabled={act.isPending} aria-label={admin ? `${r.title} aus der Liste entfernen` : `${r.title} zurückziehen`} onClick={() => act.mutate('delete')}><Trash2 size={18} /></button>
+          <button className="icon-btn" disabled={act.isPending} aria-label={admin ? tr('{0} aus der Liste entfernen', r.title) : tr('{0} zurückziehen', r.title)} onClick={() => act.mutate('delete')}><Trash2 size={18} /></button>
         )}
       </span>
     </div>

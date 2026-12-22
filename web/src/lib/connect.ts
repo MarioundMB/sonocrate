@@ -3,6 +3,7 @@ import { api, ApiError, type Song } from './api'
 import { adopt, far, isBusy, isRemote, mirror, obey, player, returnHome, snapshot, usePlayer, type Session } from './player'
 import { apiHeaders, apiUrl, isApp } from './server'
 import { toast, toastError } from './ui'
+import { tr, trServer } from './i18n'
 
 /**
  * Abspielen auf anderen Geräten. Ein Gerät spielt, die anderen zeigen seinen Stand und schicken Befehle.
@@ -27,10 +28,10 @@ const touch = matchMedia('(pointer: coarse)').matches
 export const isPhone = isApp || touch
 function guessName(): string {
   const ua = navigator.userAgent
-  const system = /iPhone|iPad/.exec(ua)?.[0] ?? (/Android/.test(ua) ? /Android[^;]*; ([^;)]+?)(?: Build|\)|;)/.exec(ua)?.[1]?.replace(/^K$/, 'Android') ?? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Gerät')
+  const system = /iPhone|iPad/.exec(ua)?.[0] ?? (/Android/.test(ua) ? /Android[^;]*; ([^;)]+?)(?: Build|\)|;)/.exec(ua)?.[1]?.replace(/^K$/, 'Android') ?? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : tr('Gerät'))
   if (isApp) return system
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
-  return `${browser} auf ${system}`
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : tr('Browser')
+  return tr('{0} auf {1}', browser, system)
 }
 const savedName = () => { try { return localStorage.getItem(NAME) } catch { return null } }
 
@@ -125,8 +126,8 @@ async function refresh(id: string): Promise<boolean> {
 function onState(id: string, state: Omit<Session, 'queue'> & { rev: number; error?: string }) {
   const { target } = get()
   if (target?.id !== id) return
-  if (state.blocked && !usePlayer.getState().blocked) toast(`Tippe auf „${target.name}“ einmal auf Abspielen. Vorher erlaubt der Browser dort keinen Ton.`)
-  if (state.error) toast(state.error)
+  if (state.blocked && !usePlayer.getState().blocked) toast(tr('Tippe auf „{0}“ einmal auf Abspielen. Vorher erlaubt der Browser dort keinen Ton.', target.name))
+  if (state.error) toast(trServer(state.error))
   if (state.rev === knownRev) { asked++; mirror(state) } else void refresh(id).catch(() => {})
 }
 export function onDeviceEvent(e: any) {
@@ -139,7 +140,7 @@ export function onDeviceEvent(e: any) {
   set({ devices: e.items, ...(now && { target: now }) })
   if (!before) soon()
   if (target && !now) {
-    if (usePlayer.getState().playing) toast(`„${target.name}“ ist nicht mehr da`)
+    if (usePlayer.getState().playing) toast(tr('„{0}“ ist nicht mehr da', target.name))
     leave(true)
   }
   watchAlong()
@@ -202,7 +203,7 @@ export function leave(keep = false) {
 export async function choose(d: Device) {
   const { target, moving } = get()
   if (moving || d.id === (target?.id ?? selfId)) return
-  if (d.busy && !confirm(`Auf „${d.name}“ hört gerade jemand anderes. Trotzdem übernehmen?`)) return
+  if (d.busy && !confirm(tr('Auf „{0}“ hört gerade jemand anderes. Trotzdem übernehmen?', d.name))) return
   set({ moving: d.id })
   try {
     const s = snapshot()
@@ -224,7 +225,7 @@ export async function choose(d: Device) {
     }
     await follow(d)
   } catch (err) {
-    toastError(err instanceof ApiError && err.status === 404 ? new Error(`„${d.name}“ ist nicht mehr da`) : err)
+    toastError(err instanceof ApiError && err.status === 404 ? new Error(tr('„{0}“ ist nicht mehr da', d.name)) : err)
   } finally { set({ moving: null }) }
 }
 export type { Song }

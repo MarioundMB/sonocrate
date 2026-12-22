@@ -7,11 +7,12 @@ import { toast } from '../lib/ui'
 import { ArtistIdentity } from './ArtistIdentity'
 import { ArtistNames } from './ArtistNames'
 import { Empty, ErrorNote, Loading } from './bits'
+import { tr } from '../lib/i18n'
 
 const readBase64 = (file: File) => new Promise<string>((ok, fail) => {
   const reader = new FileReader()
   reader.onload = () => ok(String(reader.result).split(',')[1] ?? '')
-  reader.onerror = () => fail(new Error('Das Bild ließ sich nicht lesen'))
+  reader.onerror = () => fail(new Error(tr('Das Bild ließ sich nicht lesen')))
   reader.readAsDataURL(file)
 })
 /** Bilder hängen an fast jeder Ansicht, deshalb alles neu holen. */
@@ -24,7 +25,7 @@ export function CoverButton({ id, name, coverArt, round }: { id: string; name: s
   const me = useMe().data
   const [open, setOpen] = useState(false)
   if (!me?.isAdmin || me.source !== 'eigen') return null
-  const label = round ? 'Künstler bearbeiten' : 'Cover ändern'
+  const label = round ? tr('Künstler bearbeiten') : tr('Cover ändern')
   return (
     <>
       <button className="icon-btn" aria-label={label} title={label} onClick={() => setOpen(true)}>{round ? <Pencil size={24} /> : <ImagePlus size={26} />}</button>
@@ -51,7 +52,7 @@ export function CoverPicker({ id, name, round, changed, close, start = 'bild', o
     },
     onSuccess: (_r, what) => {
       void refreshCovers()
-      toast(what ? 'Bild geändert' : 'Ursprüngliches Bild ist zurück')
+      toast(what ? tr('Bild geändert') : tr('Ursprüngliches Bild ist zurück'))
       close()
     },
   })
@@ -60,33 +61,33 @@ export function CoverPicker({ id, name, round, changed, close, start = 'bild', o
   return (
     <dialog ref={box} className="picker" aria-label={`${name} bearbeiten`} onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="picker-body">
-        <header><h2>{name}</h2><button className="icon-btn" aria-label="Schließen" onClick={close}><X size={24} /></button></header>
+        <header><h2>{name}</h2><button className="icon-btn" aria-label={tr('Schließen')} onClick={close}><X size={24} /></button></header>
         {round && (
           <div className="chips">
-            <button className="chip" aria-pressed={tab === 'bild'} onClick={() => setTab('bild')}>Bild</button>
-            <button className="chip" aria-pressed={tab === 'wer'} onClick={() => setTab('wer')}>Zuordnen</button>
-            <button className="chip" aria-pressed={tab === 'namen'} onClick={() => setTab('namen')}>Andere Namen</button>
+            <button className="chip" aria-pressed={tab === 'bild'} onClick={() => setTab('bild')}>{tr('Bild')}</button>
+            <button className="chip" aria-pressed={tab === 'wer'} onClick={() => setTab('wer')}>{tr('Zuordnen')}</button>
+            <button className="chip" aria-pressed={tab === 'namen'} onClick={() => setTab('namen')}>{tr('Andere Namen')}</button>
           </div>
         )}
         {tab === 'namen' ? <ArtistNames id={id} close={close} /> : tab === 'wer' ? <ArtistIdentity id={id} done={(chosen) => { close(); onIdentity?.(chosen) }} /> : <>
         <form className="picker-search" onSubmit={(e) => { e.preventDefault(); setQuery(String(new FormData(e.currentTarget).get('q')).trim()) }}>
-          <input name="q" type="search" enterKeyHint="search" aria-label="Andere Suche" placeholder={round ? 'Anderer Name' : 'Künstler und Album'} />
-          <button className="pill" aria-label="Suchen"><Search size={18} /></button>
+          <input name="q" type="search" enterKeyHint="search" aria-label={tr('Andere Suche')} placeholder={round ? tr('Anderer Name') : tr('Künstler und Album')} />
+          <button className="pill" aria-label={tr('Suchen')}><Search size={18} /></button>
         </form>
         <div className="picker-own">
-          <button className="pill" disabled={save.isPending} onClick={() => file.current?.click()}><ImageUp size={16} />Eigenes Bild</button>
-          {changed && <button className="pill" disabled={save.isPending} onClick={() => save.mutate(null)}><RotateCcw size={16} />Ursprüngliches</button>}
+          <button className="pill" disabled={save.isPending} onClick={() => file.current?.click()}><ImageUp size={16} />{tr('Eigenes Bild')}</button>
+          {changed && <button className="pill" disabled={save.isPending} onClick={() => save.mutate(null)}><RotateCcw size={16} />{tr('Ursprüngliches')}</button>}
           <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) save.mutate({ file: f }) }} />
         </div>
         {save.error && <p className="form-error" role="alert">{save.error.message}</p>}
         {found.error ? <ErrorNote error={found.error} retry={() => found.refetch()} />
-          : found.isPending ? <><Loading /><p className="muted center">Suche passende Bilder. Das kann ein paar Sekunden dauern.</p></>
-          : !items.length ? <Empty title="Nichts gefunden"><p>Such mit anderen Worten oder nimm ein eigenes Bild.</p></Empty>
+          : found.isPending ? <><Loading /><p className="muted center">{tr('Suche passende Bilder. Das kann ein paar Sekunden dauern.')}</p></>
+          : !items.length ? <Empty title={tr('Nichts gefunden')}><p>{tr('Such mit anderen Worten oder nimm ein eigenes Bild.')}</p></Empty>
           : <div className="picker-grid">{items.map((o) => (
             <button key={o.key} disabled={save.isPending} className={busy === o.key ? 'is-busy' : ''} onClick={() => save.mutate({ key: o.key })}>
               <span className={`cover ${round ? 'round' : ''}`}><img src={o.image} alt="" loading="lazy" referrerPolicy="no-referrer"
                 ref={(el) => { if (el?.complete) el.classList.add('in') }} onLoad={(e) => e.currentTarget.classList.add('in')} onError={() => setBroken((s) => new Set(s).add(o.key))} /></span>
-              <b>{o.title}</b><small>{busy === o.key ? 'Lädt…' : o.note}</small>
+              <b>{o.title}</b><small>{busy === o.key ? tr('Lädt…') : o.note}</small>
             </button>
           ))}</div>}
         </>}

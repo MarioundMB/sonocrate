@@ -13,6 +13,7 @@ import { Controls, Progress } from './PlayerBar'
 import { SleepTimer } from './Sound'
 import { DeviceButton } from './DevicePicker'
 import { ArtistLink } from './TrackList'
+import { tr } from '../lib/i18n'
 
 type View = 'cover' | 'queue' | 'lyrics' | 'sleep'
 
@@ -41,19 +42,19 @@ export function NowPlaying() {
     <button className={`icon-btn ${lit ? 'on' : ''}`} aria-pressed={view === v} aria-label={label} onClick={() => flip(v)}>{icon}</button>
   )
   return (
-    <div ref={box} className={`now ${playing ? 'is-playing' : ''}`} role="dialog" aria-modal="true" aria-label="Player" style={{ '--tint': color } as CSSProperties}>
+    <div ref={box} className={`now ${playing ? 'is-playing' : ''}`} role="dialog" aria-modal="true" aria-label={tr('Player')} style={{ '--tint': color } as CSSProperties}>
       <div className="aura" aria-hidden="true"><i /><i /><i /></div>
       <header>
-        <button className="icon-btn" aria-label="Player schließen" onClick={close}><ChevronDown size={28} /></button>
-        <span>{target ? `Spielt auf ${target.name}` : fading ? 'Überblendung' : song.album}</span>
-        <button className="icon-btn" aria-label="Mehr" onClick={(e) => openMenu(e, [song])}><MoreHorizontal size={24} /></button>
+        <button className="icon-btn" aria-label={tr('Player schließen')} onClick={close}><ChevronDown size={28} /></button>
+        <span>{target ? tr('Spielt auf {0}', target.name) : fading ? tr('Überblendung') : song.album}</span>
+        <button className="icon-btn" aria-label={tr('Mehr')} onClick={(e) => openMenu(e, [song])}><MoreHorizontal size={24} /></button>
       </header>
       <div className="now-body" key={view}>
         {view === 'cover' ? (
           <div className="now-art" {...swipe}>
             <span key={song.id} className={direction > 0 ? 'from-right' : 'from-left'}><Record id={song.coverArt} on={playing} /></span>
           </div>
-        ) : view === 'queue' ? <Queue /> : view === 'lyrics' ? <Lyrics /> : <div className="now-sleep"><h2>Sleep-Timer</h2><SleepTimer /></div>}
+        ) : view === 'queue' ? <Queue /> : view === 'lyrics' ? <Lyrics /> : <div className="now-sleep"><h2>{tr('Sleep-Timer')}</h2><SleepTimer /></div>}
       </div>
       <div className="now-song">
         <span className="text"><Marquee text={song.title} /><ArtistLink song={song} /></span>
@@ -62,11 +63,11 @@ export function NowPlaying() {
       <Progress />
       <Controls big />
       <footer>
-        {tab('lyrics', 'Songtext', <MicVocal size={22} />)}
-        {tab('sleep', 'Sleep-Timer', <Moon size={22} />, view === 'sleep' || sleep !== null)}
-        <Link className="icon-btn" to="/einstellungen" aria-label="Klang und Equalizer" onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
+        {tab('lyrics', tr('Songtext'), <MicVocal size={22} />)}
+        {tab('sleep', tr('Sleep-Timer'), <Moon size={22} />, view === 'sleep' || sleep !== null)}
+        <Link className="icon-btn" to="/einstellungen" aria-label={tr('Klang und Equalizer')} onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
         <DeviceButton size={22} />
-        {tab('queue', 'Warteschlange', <ListMusic size={22} />)}
+        {tab('queue', tr('Warteschlange'), <ListMusic size={22} />)}
       </footer>
     </div>
   )

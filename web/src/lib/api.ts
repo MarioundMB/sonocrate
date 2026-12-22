@@ -1,5 +1,6 @@
 import { isOffline, probe } from './net'
 import { apiHeaders, apiUrl, mediaUrl } from './server'
+import { language, tr, trServer, type Language } from './i18n'
 
 export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
@@ -23,10 +24,10 @@ export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
   coverArt?: string; entry?: Song[]
 }
-export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean; demo: boolean }
+export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean; demo: boolean; /** Die Einrichtung ist noch offen */ wizard?: boolean }
 /** Die Token bekommt nur die Handy-App. */
 export type LoginResult = Me & { token?: string; mediaToken?: string }
-export interface ServerInfo { app: string; source: Me['source']; setup: boolean; demo: { username: string; password: string } | null }
+export interface ServerInfo { app: string; source: Me['source']; setup: boolean; /** Sprache für alle, die auf ihrem Gerät nichts gewählt haben */ language: Language | null; demo: { username: string; password: string } | null }
 export interface LidarrConfig {
   connected: boolean; url: string; fromEnv: boolean; autoApprove: boolean; demo: boolean
   /** Plugin mit Deezer aktiv. `hidesSingles`: Das Profil lässt Singles oder EPs weg */
@@ -109,8 +110,11 @@ export class ApiError extends Error {
 /** Wird gerufen, wenn der Server die Sitzung nicht mehr kennt. */
 export const session = { onExpired: () => {} }
 
+/** Meldungen und Platzhalter, die der Server auf Deutsch schickt */
+const translate = (key: string, v: unknown) => (typeof v !== 'string' ? v : ['error', 'reason', 'note'].includes(key) ? trServer(v) : ['Unbekannter Künstler', 'Unbekanntes Album', 'Verschiedene Künstler'].includes(v) ? tr(v) : v)
+
 async function request<T>(method: string, url: string, body?: unknown, timeout?: number): Promise<T> {
-  if (isOffline()) throw new ApiError(0, 'Du bist offline')
+  if (isOffline()) throw new ApiError(0, tr('Du bist offline'))
   let res: Response
   try {
     res = await fetch(apiUrl(url), {
@@ -121,12 +125,12 @@ async function request<T>(method: string, url: string, body?: unknown, timeout?:
     })
   } catch {
     void probe()
-    throw new ApiError(0, 'Keine Verbindung zum Server')
+    throw new ApiError(0, tr('Keine Verbindung zum Server'))
   }
-  const data = await res.json().catch(() => null)
+  const data = await res.text().then((s) => JSON.parse(s, language === 'de' ? undefined : translate)).catch(() => null)
   if (!res.ok) {
     if (res.status === 401 && url !== '/api/login') session.onExpired()
-    throw new ApiError(res.status, data?.error ?? `Fehler ${res.status}`)
+    throw new ApiError(res.status, data?.error ?? tr('Fehler {0}', res.status))
   }
   return data as T
 }
@@ -140,9 +144,9 @@ export const api = {
 
 /** Offene Verbindung zum Server. `onVersion` bekommt den Stand der Bibliothek, erst den jetzigen, dann jeden neuen. */
 export async function listen(signal: AbortSignal, onVersion: (version: string) => void, onBeat: () => void, join = '', onEvent: (event: unknown) => void = () => {}): Promise<void> {
-  if (isOffline()) throw new ApiError(0, 'Du bist offline')
+  if (isOffline()) throw new ApiError(0, tr('Du bist offline'))
   const res = await fetch(apiUrl(`/api/events${join}`), { headers: apiHeaders(), signal, cache: 'no-store' })
-  if (!res.ok || !res.body) throw new ApiError(res.status, 'Keine Verbindung zum Server')
+  if (!res.ok || !res.body) throw new ApiError(res.status, tr('Keine Verbindung zum Server'))
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let rest = ''
   let kind = ''
@@ -191,6 +195,7 @@ export const fmtTime = (s: number) => {
 }
 export const fmtTotal = (s: number) => {
   const min = Math.round(s / 60)
-  return min >= 60 ? `${Math.floor(min / 60)} Std. ${min % 60} Min.` : `${min} Min.`
+  return min >= 60 ? tr('{0} Std. {1} Min.', Math.floor(min / 60), min % 60) : tr('{0} Min.', min)
 }
-export const songCount = (n: number) => `${n} ${n === 1 ? 'Song' : 'Songs'}`
+export const songCount = (n: number) => n === 1 ? tr('1 Song') : tr('{0} Songs', n)
+export const albumCount = (n: number) => (n === 1 ? tr('1 Album') : tr('{0} Alben', n))

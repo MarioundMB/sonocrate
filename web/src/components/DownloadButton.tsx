@@ -1,5 +1,6 @@
 import { ArrowDownToLine, CircleCheck } from 'lucide-react'
 import { download, remove, useDownloads, type DownloadList } from '../lib/offline'
+import { tr } from '../lib/i18n'
 
 /** Lädt eine Liste aufs Gerät, zeigt den Fortschritt und entfernt sie wieder. */
 export function DownloadButton({ list }: { list: Omit<DownloadList, 'at'> }) {
@@ -12,10 +13,10 @@ export function DownloadButton({ list }: { list: Omit<DownloadList, 'at'> }) {
   return (
     <button
       className={`icon-btn download ${complete ? 'on' : ''}`}
-      aria-label={complete ? 'Heruntergeladen. Tippen zum Entfernen' : saved ? `Lädt herunter, ${done} von ${list.songs.length}. Tippen zum Abbrechen` : 'Herunterladen'}
+      aria-label={complete ? tr('Heruntergeladen. Tippen zum Entfernen') : saved ? tr('Lädt herunter, {0} von {1}. Tippen zum Abbrechen', done, list.songs.length) : tr('Herunterladen')}
       onClick={() => {
         if (!saved) return void download(list)
-        if (confirm(complete ? `„${list.title}“ vom Gerät entfernen? Auf dem Server bleibt alles.` : `Herunterladen von „${list.title}“ abbrechen?`)) void remove(list.key)
+        if (confirm(complete ? tr('„{0}“ vom Gerät entfernen? Auf dem Server bleibt alles.', list.title) : tr('Herunterladen von „{0}“ abbrechen?', list.title))) void remove(list.key)
       }}
     >
       {saved && !complete

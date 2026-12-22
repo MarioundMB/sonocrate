@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 /** Mit welchem Server die Oberfläche spricht. Im Browser immer der eigene, in der Handy-App frei wählbar. */
 export const isApp = import.meta.env.VITE_APP === '1'
 
@@ -115,7 +116,7 @@ const isLocal = (host: string) =>
  */
 export async function findServer(input: string): Promise<string> {
   const text = input.trim().replace(/\/+$/, '')
-  if (!text) throw new Error('Gib die Adresse deines Servers ein')
+  if (!text) throw new Error(tr('Gib die Adresse deines Servers ein'))
   const candidates: string[] = []
   if (/^https?:\/\//i.test(text)) candidates.push(text)
   else {
@@ -129,11 +130,11 @@ export async function findServer(input: string): Promise<string> {
   const probe = async (url: string) => {
     const base = new URL(url)
     const res = await fetch(`${base.origin}/api/info`, { signal: AbortSignal.timeout(6000) })
-    if ((await res.json())?.app !== 'sonocrate') throw new Error('anderer Dienst')
+    if ((await res.json())?.app !== 'sonocrate') throw new Error(tr('anderer Dienst'))
     return base.origin
   }
   const results = await Promise.allSettled(candidates.map(probe))
   const hit = results.find((r) => r.status === 'fulfilled')
   if (hit) return hit.value
-  throw new Error('Unter dieser Adresse antwortet kein Sonocrate-Server')
+  throw new Error(tr('Unter dieser Adresse antwortet kein Sonocrate-Server'))
 }

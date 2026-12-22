@@ -118,11 +118,11 @@ public class OutputsPlugin extends Plugin {
     }
 
     private String name(AudioDeviceInfo device, String type) {
-        if (type.equals("geraet")) return "Lautsprecher am Handy";
+        if (type.equals("geraet")) return Words.of("Lautsprecher am Handy", "Phone speaker");
         CharSequence product = device.getProductName();
         // Ohne eigenen Namen steht hier der des Handys.
         boolean own = product != null && product.length() > 0 && !product.toString().equals(Build.MODEL);
-        return own ? product.toString() : type.equals("kabel") ? "Kabel" : "Bluetooth";
+        return own ? product.toString() : type.equals("kabel") ? Words.of("Kabel", "Cable") : "Bluetooth";
     }
 
     /** Seit Android 13 verrät das System, wohin Musik geht. Davor gilt die übliche Reihenfolge. */

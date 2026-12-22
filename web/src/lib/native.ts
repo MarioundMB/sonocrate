@@ -7,6 +7,7 @@ import { useOutputs } from './outputs'
 import { isRemote, placeKey, placeSavers, player, takePlace, usePlayer } from './player'
 import { useCrash, type Crash } from './outputs'
 import { toast, useUi } from './ui'
+import { tr } from './i18n'
 
 interface PlaybackPlugin {
   update(state: { title: string; artist: string; album: string; artwork: string; playing: boolean; position: number; duration: number }): Promise<void>
@@ -36,7 +37,7 @@ void Playback.crash().then((c) => {
   const seen = Number(localStorage.getItem('sonocrate.absturz') ?? 0)
   if (c.time <= seen || Date.now() - c.time > 3 * 86_400_000) return
   localStorage.setItem('sonocrate.absturz', String(c.time))
-  toast('Sonocrate ist zuletzt abgestürzt. Den Grund findest du in den Einstellungen.')
+  toast(tr('Sonocrate ist zuletzt abgestürzt. Den Grund findest du in den Einstellungen.'))
 }, () => {})
 
 let shown = false

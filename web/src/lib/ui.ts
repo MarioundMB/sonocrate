@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react'
 import { create } from 'zustand'
 import { ndWrite, type Song } from './api'
+import { tr } from './i18n'
 
 export interface MenuState {
   x: number; y: number
@@ -29,7 +30,7 @@ export function toast(text: string) {
   useUi.setState((s) => ({ toasts: [...s.toasts.slice(-2), { id, text }] }))
   setTimeout(() => useUi.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3500)
 }
-export const toastError = (err: unknown) => toast(err instanceof Error ? err.message : 'Das hat nicht geklappt')
+export const toastError = (err: unknown) => toast(err instanceof Error ? err.message : tr('Das hat nicht geklappt'))
 
 export function openMenu(e: MouseEvent, songs: Song[], playlist?: MenuState['playlist']) {
   e.preventDefault()

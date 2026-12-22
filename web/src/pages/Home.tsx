@@ -4,10 +4,11 @@ import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf, useOpen
 import { AccountMenu } from '../components/Navigation'
 import { nd, type Album, type Playlist, type Song } from '../lib/api'
 import { fetchAlbum, useAlbums, useMe, usePlaylists, useStarred } from '../lib/queries'
+import { tr } from '../lib/i18n'
 
 const greeting = () => {
   const h = new Date().getHours()
-  return h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend'
+  return h < 5 ? tr('Gute Nacht') : h < 11 ? tr('Guten Morgen') : h < 18 ? tr('Guten Tag') : tr('Guten Abend')
 }
 
 export function HomePage() {
@@ -40,14 +41,14 @@ export function HomePage() {
         ? <NoMusic />
         : (
           <div className="tiles">
-            <Tile to="/lieblingssongs" title="Lieblingssongs" load={() => starred} liked />
+            <Tile to="/lieblingssongs" title={tr('Lieblingssongs')} load={() => starred} liked />
             {tiles.map((t) => <Tile key={t.to} {...t} />)}
           </div>
         )}
-      {shelf('Zuletzt gehört', recent.data)}
-      {shelf('Neu in Sonocrate', newest.data)}
-      {shelf('Das hörst du oft', frequent.data)}
-      {shelf('Mal wieder reinhören', random.data)}
+      {shelf(tr('Zuletzt gehört'), recent.data)}
+      {shelf(tr('Neu in Sonocrate'), newest.data)}
+      {shelf(tr('Das hörst du oft'), frequent.data)}
+      {shelf(tr('Mal wieder reinhören'), random.data)}
     </div>
   )
 }
@@ -55,10 +56,10 @@ export function HomePage() {
 function NoMusic() {
   const me = useMe().data
   return (
-    <Empty title="Noch keine Musik">
-      <p>{me?.source === 'navidrome' ? 'Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.'
-        : me?.isAdmin ? 'Wähle auf der Server-Seite aus, wo deine Musik liegt. Dort siehst du auch, wie weit das Einlesen ist.' : 'Der Server hat noch keine Musik eingelesen.'}</p>
-      {me?.isAdmin && me.source === 'eigen' && <Link className="pill solid" to="/server">Musikordner wählen</Link>}
+    <Empty title={tr('Noch keine Musik')}>
+      <p>{me?.source === 'navidrome' ? tr('Navidrome hat noch keine Alben gefunden. Prüfe dort den Musikordner und den Scan.')
+        : me?.isAdmin ? tr('Wähle auf der Server-Seite aus, wo deine Musik liegt. Dort siehst du auch, wie weit das Einlesen ist.') : tr('Der Server hat noch keine Musik eingelesen.')}</p>
+      {me?.isAdmin && me.source === 'eigen' && <Link className="pill solid" to="/server">{tr('Musikordner wählen')}</Link>}
     </Empty>
   )
 }

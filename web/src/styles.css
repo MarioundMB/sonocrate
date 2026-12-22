@@ -329,6 +329,13 @@ button.artist { padding: 0; text-align: left; overflow: hidden; text-overflow: e
 .login input { height: 48px; padding: 0 14px; border-radius: 4px; border: 1px solid #7c7c7c; background: #121212; font-size: 1rem; }
 .login .pill { height: 48px; font-size: 1rem; margin-top: 8px; }
 .login .pill + .pill { margin-top: -4px; }
+.languages { justify-self: center; } .languages button { min-height: 40px; padding: 0 18px; }
+.setup { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: linear-gradient(#3a2608, #000 45%); padding-top: var(--safe-top); }
+.setup-body { overflow-y: auto; overscroll-behavior: contain; } .setup-body > div { width: min(620px, 100%); margin: 0 auto; padding: 24px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.setup-body h1 { font-size: 1.9rem; letter-spacing: -.03em; line-height: 1.15; } .setup-body .set-card { margin: 0; } .setup-head { display: flex; align-items: center; gap: 16px; } .setup-head .steps { flex: 1; } .setup-body > div > .form-error { margin: 0; }
+.setup-foot { border-top: 1px solid #ffffff1f; background: #000; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); } .setup-foot > div { width: min(588px, 100%); margin: 0 auto; display: flex; justify-content: space-between; gap: 12px; } .setup-foot .pill { min-height: 48px; padding: 0 24px; font-size: 1rem; }
+.steps { display: grid; gap: 8px; font-size: .85rem; color: var(--muted); } .steps > i { display: block; height: 4px; border-radius: 2px; background: #ffffff2e; overflow: hidden; } .steps > i > i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .5s var(--ease); }
+.setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .setup-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; } .setup-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .setup-list small { display: block; color: var(--muted); } .setup-list .icon-btn, .setup-list .pill { flex: none; } .setup-list .ok { color: var(--accent); }
 .servers { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; } .servers li { display: flex; align-items: center; gap: 4px; }
 .server { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border-radius: 8px; background: var(--raise); text-align: left; } .server:active { background: var(--raise-hi); }
 .server span { flex: 1; min-width: 0; display: grid; } .server b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .server small { color: var(--muted); }

@@ -67,7 +67,7 @@ public class PlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
-            new NotificationChannel(CHANNEL, "Wiedergabe", NotificationManager.IMPORTANCE_LOW)
+            new NotificationChannel(CHANNEL, Words.of("Wiedergabe", "Playback"), NotificationManager.IMPORTANCE_LOW)
         );
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sonocrate:playback");
         awake.setReferenceCounted(false);
@@ -199,13 +199,13 @@ public class PlaybackService extends Service {
             .setContentText(now.artist)
             .setLargeIcon(cover)
             .setOngoing(now.playing)
-            .addAction(android.R.drawable.ic_media_previous, "Zurück", button(PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS))
+            .addAction(android.R.drawable.ic_media_previous, Words.of("Zurück", "Back"), button(PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS))
             .addAction(
                 now.playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                now.playing ? "Pause" : "Abspielen",
+                now.playing ? "Pause" : Words.of("Abspielen", "Play"),
                 button(PlaybackStateCompat.ACTION_PLAY_PAUSE)
             )
-            .addAction(android.R.drawable.ic_media_next, "Weiter", button(PlaybackStateCompat.ACTION_SKIP_TO_NEXT))
+            .addAction(android.R.drawable.ic_media_next, Words.of("Weiter", "Next"), button(PlaybackStateCompat.ACTION_SKIP_TO_NEXT))
             .setStyle(new MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
             .build();
     }

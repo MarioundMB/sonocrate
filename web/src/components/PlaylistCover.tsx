@@ -6,13 +6,14 @@ import { draw, loadCovers, PALETTES, PATTERNS, type Art, type Pattern } from '..
 import { toast, toastError } from '../lib/ui'
 import { refreshCovers } from './CoverPicker'
 import { Toggle } from './Sound'
+import { tr } from '../lib/i18n'
 
 /** Eigenes Bild für eine eigene Playlist */
 export function PlaylistCoverButton({ list }: { list: Playlist }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button className="icon-btn" aria-label="Playlist-Bild ändern" title="Playlist-Bild ändern" onClick={() => setOpen(true)}><ImagePlus size={24} /></button>
+      <button className="icon-btn" aria-label={tr('Playlist-Bild ändern')} title={tr('Playlist-Bild ändern')} onClick={() => setOpen(true)}><ImagePlus size={24} /></button>
       {open && <Editor list={list} close={() => setOpen(false)} />}
     </>
   )
@@ -50,37 +51,37 @@ function Editor({ list, close }: { list: Playlist; close: () => void }) {
     },
     onSuccess: (_r, reset) => {
       void refreshCovers()
-      toast(reset ? 'Bild zurückgesetzt' : 'Bild gespeichert')
+      toast(reset ? tr('Bild zurückgesetzt') : tr('Bild gespeichert'))
       close()
     },
   })
   const patterns = (Object.keys(PATTERNS) as Pattern[]).filter((p) => (p === 'cover' ? art.covers.length > 0 : p === 'foto' ? !!art.photo : true))
   const colors = art.pattern !== 'cover' && art.pattern !== 'foto'
   return (
-    <dialog ref={box} className="picker cover-editor" aria-label={`Bild für ${list.name}`} onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+    <dialog ref={box} className="picker cover-editor" aria-label={tr('Bild für {0}', list.name)} onClose={close} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="picker-body">
-        <header><h2>Playlist-Bild</h2><button className="icon-btn" aria-label="Schließen" onClick={close}><X size={24} /></button></header>
-        <canvas ref={canvas} width={1000} height={1000} role="img" aria-label="Vorschau" />
+        <header><h2>{tr('Playlist-Bild')}</h2><button className="icon-btn" aria-label={tr('Schließen')} onClick={close}><X size={24} /></button></header>
+        <canvas ref={canvas} width={1000} height={1000} role="img" aria-label={tr('Vorschau')} />
         <div className="picker-own">
-          <button className="pill" onClick={() => file.current?.click()}><ImageUp size={16} />Eigenes Foto</button>
+          <button className="pill" onClick={() => file.current?.click()}><ImageUp size={16} />{tr('Eigenes Foto')}</button>
           <button className="pill" onClick={() => {
             const free = patterns.filter((p) => p !== 'foto')
             change({ pattern: free[any(free.length)]!, palette: any(PALETTES.length), seed: any(1e9) })
-          }}><Dices size={16} />Überrasch mich</button>
+          }}><Dices size={16} />{tr('Überrasch mich')}</button>
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
             const f = e.target.files?.[0]
             e.target.value = ''
-            if (f) createImageBitmap(f).then((photo) => { change({ photo, pattern: 'foto' }); setWritten(false) }, () => toastError(new Error('Dieses Bild lässt sich nicht öffnen')))
+            if (f) createImageBitmap(f).then((photo) => { change({ photo, pattern: 'foto' }); setWritten(false) }, () => toastError(new Error(tr('Dieses Bild lässt sich nicht öffnen'))))
           }} />
         </div>
-        <div className="chips" role="group" aria-label="Motiv">{patterns.map((p) => <button key={p} className="chip" aria-pressed={art.pattern === p} onClick={() => change({ pattern: p, seed: art.pattern === p ? any(1e9) : art.seed })}>{PATTERNS[p]}</button>)}</div>
-        {colors && <div className="swatches" role="group" aria-label="Farbe">{PALETTES.map((p, i) => <button key={p.name} aria-label={p.name} aria-pressed={art.palette === i} style={{ background: `linear-gradient(135deg, ${p.a}, ${p.b})` }} onClick={() => change({ palette: i })} />)}</div>}
-        <div className="set-row"><span><b>Schrift</b></span><Toggle on={written} label="Schrift" onChange={setWritten} /></div>
-        {written && <div className="picker-search"><input value={title} maxLength={60} aria-label="Text auf dem Bild" onChange={(e) => setTitle(e.target.value)} /></div>}
+        <div className="chips" role="group" aria-label={tr('Motiv')}>{patterns.map((p) => <button key={p} className="chip" aria-pressed={art.pattern === p} onClick={() => change({ pattern: p, seed: art.pattern === p ? any(1e9) : art.seed })}>{PATTERNS[p]}</button>)}</div>
+        {colors && <div className="swatches" role="group" aria-label={tr('Farbe')}>{PALETTES.map((p, i) => <button key={p.name} aria-label={p.name} aria-pressed={art.palette === i} style={{ background: `linear-gradient(135deg, ${p.a}, ${p.b})` }} onClick={() => change({ palette: i })} />)}</div>}
+        <div className="set-row"><span><b>{tr('Schrift')}</b></span><Toggle on={written} label={tr('Schrift')} onChange={setWritten} /></div>
+        {written && <div className="picker-search"><input value={title} maxLength={60} aria-label={tr('Text auf dem Bild')} onChange={(e) => setTitle(e.target.value)} /></div>}
         {save.error && <p className="form-error" role="alert">{save.error.message}</p>}
         <div className="cover-save">
-          {list.coverArt?.startsWith(`${list.id}~`) && <button className="pill" disabled={save.isPending} onClick={() => save.mutate(true)}><RotateCcw size={16} />Zurücksetzen</button>}
-          <button className="pill solid" disabled={save.isPending} onClick={() => save.mutate(false)}>{save.isPending ? 'Speichere…' : 'Speichern'}</button>
+          {list.coverArt?.startsWith(`${list.id}~`) && <button className="pill" disabled={save.isPending} onClick={() => save.mutate(true)}><RotateCcw size={16} />{tr('Zurücksetzen')}</button>}
+          <button className="pill solid" disabled={save.isPending} onClick={() => save.mutate(false)}>{save.isPending ? tr('Speichere…') : tr('Speichern')}</button>
         </div>
       </div>
     </dialog>

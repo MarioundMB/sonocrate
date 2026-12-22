@@ -30,9 +30,11 @@ import { ConnectPage } from './pages/Connect'
 import { LoginPage } from './pages/Login'
 import { RequestsPage } from './pages/Requests'
 import { SearchPage } from './pages/Search'
+import { SetupPage } from './pages/Setup'
 import { ServerPage } from './pages/Server'
 import { TransferDetailPage, TransferPage } from './pages/Transfer'
 import { SettingsPage } from './pages/Settings'
+import { tr } from './lib/i18n'
 
 session.onExpired = endSession
 
@@ -41,11 +43,14 @@ export const App = () => (isApp && !activeServer() ? <ConnectPage /> : <Main />)
 
 function Main() {
   const me = useMe()
+  const path = useLocation().pathname
   useMotionFlag()
   if (me.isPending) return <div className="splash"><Logo size={56} intro /></div>
   return (
     <>
-      {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>Anderer Server</button>}</div>
+      {me.isError ? <div className="splash"><ErrorNote error={me.error} retry={() => me.refetch()} />{isApp && <button className="pill" onClick={disconnect}>{tr('Anderer Server')}</button>}</div>
+        : me.data?.isAdmin && me.data.source === 'eigen' && path === '/einrichtung' ? <SetupPage />
+        : me.data?.wizard ? <Navigate to="/einrichtung" replace />
         : me.data ? <Shell user={me.data.username} own={me.data.source === 'eigen'} connect={!me.data.demo || me.data.isAdmin} lidarr={me.data.lidarr} server={me.data.isAdmin} /> : <LoginPage />}
       <Toasts />
     </>
@@ -87,8 +92,8 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
       <Sidebar />
       <main ref={main} className="main">
         {offline && (
-          <p className="offline-bar" role="status"><WifiOff size={16} /><span>{forced ? 'Offline-Modus' : 'Keine Verbindung'}</span>
-            <button className="pill" disabled={trying} onClick={() => { if (forced) change({ offline: false }); setTrying(true); void probe().finally(() => setTrying(false)) }}>{trying ? 'Prüfe…' : forced ? 'Beenden' : 'Erneut versuchen'}</button></p>
+          <p className="offline-bar" role="status"><WifiOff size={16} /><span>{forced ? tr('Offline-Modus') : tr('Keine Verbindung')}</span>
+            <button className="pill" disabled={trying} onClick={() => { if (forced) change({ offline: false }); setTrying(true); void probe().finally(() => setTrying(false)) }}>{trying ? tr('Prüfe…') : forced ? tr('Beenden') : tr('Erneut versuchen')}</button></p>
         )}
         {offline ? (
           <Routes key={`offline${pathname}`}>

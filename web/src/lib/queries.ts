@@ -61,6 +61,8 @@ export const useLibraryStatus = (enabled: boolean) =>
     queryKey: ['library'], enabled, staleTime: 0, refetchInterval: (q) => (q.state.data?.scanning || q.state.data?.artwork?.running ? 1000 : 30_000),
     queryFn: () => api.get<LibraryStatus>('/api/library'),
   })
+/** Adresse im Heimnetz. `byHand` bekommt nur ein Admin. */
+export const useLocal = () => useQuery({ queryKey: ['local'], staleTime: 0, queryFn: () => api.get<{ address: string | null; byHand: boolean }>('/api/local') })
 export const useInbox = () =>
   useQuery({
     queryKey: ['inbox'], staleTime: 0, refetchInterval: (q) => (q.state.data?.running ? 1000 : 30_000),

@@ -4,9 +4,10 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ErrorNote, Loading } from '../components/bits'
 import { Toggle } from '../components/Sound'
-import { api, songCount } from '../lib/api'
+import { albumCount, api, songCount } from '../lib/api'
 import { queryClient, useMe, useTransfer, useTransfers } from '../lib/queries'
 import { toast, toastError } from '../lib/ui'
+import { tr } from '../lib/i18n'
 
 const SERVICES = [
   ['Spotify', 'https://exportify.app', 'Exportify'], ['Apple Music', 'https://www.tunemymusic.com/transfer/apple-music-to-file', 'TuneMyMusic'],
@@ -34,7 +35,7 @@ export function TransferPage() {
       return ids
     },
     onSuccess: (ids) => {
-      toast(ids.length === 1 ? 'Playlist angelegt' : `${ids.length} Playlists angelegt`)
+      toast(ids.length === 1 ? tr('Playlist angelegt') : tr('{0} Playlists angelegt', ids.length))
       if (ids.length === 1) navigate(`/uebertragen/${ids[0]}`)
       setText('')
     },
@@ -42,10 +43,10 @@ export function TransferPage() {
   })
   return (
     <div className="page settings">
-      <h1 className="page-title">Playlists übertragen</h1>
+      <h1 className="page-title">{tr('Playlists übertragen')}</h1>
       <section className="set-card">
-        <h2>1. Playlist exportieren</h2>
-        <p className="muted">Hol dir deine Playlists als CSV-Datei. Diese Seiten machen das im Browser, du meldest dich dort bei deinem Dienst an.</p>
+        <h2>{tr('1. Playlist exportieren')}</h2>
+        <p className="muted">{tr('Hol dir deine Playlists als CSV-Datei. Diese Seiten machen das im Browser, du meldest dich dort bei deinem Dienst an.')}</p>
         <div>
           {SERVICES.map(([name, url, site]) => (
             <div className="set-row user-row" key={name}><span><b>{name}</b></span><a className="pill" href={url} target="_blank" rel="noreferrer"><Download size={16} />{site}</a></div>
@@ -53,26 +54,26 @@ export function TransferPage() {
         </div>
       </section>
       <section className="set-card">
-        <h2>2. Datei auswählen</h2>
+        <h2>{tr('2. Datei auswählen')}</h2>
         <input ref={picker} type="file" multiple hidden accept=".csv,.txt,.tsv,.m3u,.m3u8,text/*" onChange={async (e) => {
           const files = [...(e.target.files ?? [])]
           e.target.value = ''
           if (files.length) send.mutate(await Promise.all(files.map(async (f) => ({ name: f.name.replace(/\.\w+$/, '').replaceAll('_', ' '), text: await readText(f) }))))
         }} />
         {me?.lidarr && <AutoRow on={auto} admin={me.isAdmin} onChange={setAuto} />}
-        <button className="pill accent" disabled={send.isPending} onClick={() => picker.current?.click()}><FileUp size={18} />{send.isPending ? 'Lese…' : 'Dateien auswählen'}</button>
-        <details className="set-details"><summary>Oder Liste einfügen</summary>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={'Künstler - Titel\nKünstler - Titel'} aria-label="Songliste" />
-          <button className="pill solid" disabled={!text.trim() || send.isPending} onClick={() => send.mutate([{ name: 'Übertragene Playlist', text }])}>Übernehmen</button>
+        <button className="pill accent" disabled={send.isPending} onClick={() => picker.current?.click()}><FileUp size={18} />{send.isPending ? tr('Lese…') : tr('Dateien auswählen')}</button>
+        <details className="set-details"><summary>{tr('Oder Liste einfügen')}</summary>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={tr('Künstler - Titel\nKünstler - Titel')} aria-label={tr('Songliste')} />
+          <button className="pill solid" disabled={!text.trim() || send.isPending} onClick={() => send.mutate([{ name: tr('Übertragene Playlist'), text }])}>{tr('Übernehmen')}</button>
         </details>
         {send.error && <p className="form-error" role="alert">{send.error.message}</p>}
       </section>
       {old.length > 0 && (
         <section className="set-card">
-          <h2>Schon übertragen</h2>
+          <h2>{tr('Schon übertragen')}</h2>
           <div>
             {old.map((t) => (
-              <Link className="set-row user-row" key={t.id} to={`/uebertragen/${t.id}`}><span><b>{t.name}</b><small>{t.found} von {t.total} Songs da</small></span>{t.found === t.total && <Check size={18} />}</Link>
+              <Link className="set-row user-row" key={t.id} to={`/uebertragen/${t.id}`}><span><b>{t.name}</b><small>{tr('{0} von {1} Songs da', t.found, t.total)}</small></span>{t.found === t.total && <Check size={18} />}</Link>
             ))}
           </div>
         </section>
@@ -82,8 +83,8 @@ export function TransferPage() {
 }
 
 const AutoRow = ({ on, admin, onChange }: { on: boolean; admin: boolean; onChange: (on: boolean) => void }) => (
-  <div className="set-row"><span><b>Fehlende Alben gleich suchen</b><small>{admin ? 'Sonocrate fragt sie von selbst an, und Lidarr sucht sofort danach.' : 'Sonocrate fragt sie von selbst an. Ein Admin gibt sie frei.'} Es kommt immer das ganze Album, das kann viel Speicherplatz brauchen.</small></span>
-    <Toggle on={on} label="Fehlende Alben gleich suchen" onChange={onChange} /></div>
+  <div className="set-row"><span><b>{tr('Fehlende Alben gleich suchen')}</b><small>{tr('{0} Es kommt immer das ganze Album, das kann viel Speicherplatz brauchen.', admin ? tr('Sonocrate fragt sie von selbst an, und Lidarr sucht sofort danach.') : tr('Sonocrate fragt sie von selbst an. Ein Admin gibt sie frei.'))}</small></span>
+    <Toggle on={on} label={tr('Fehlende Alben gleich suchen')} onChange={onChange} /></div>
 )
 
 export function TransferDetailPage() {
@@ -115,30 +116,30 @@ export function TransferDetailPage() {
     <div className="page settings">
       <h1 className="page-title">{t.name}</h1>
       <section className="set-card">
-        <div className="set-head"><h2>{t.found} von {t.total} Songs sind da</h2><Link className="pill" to={`/playlist/${t.id}`}><ListMusic size={16} />Playlist öffnen</Link></div>
-        <div className="scan" role="progressbar" aria-label="Vorhandene Songs" aria-valuemin={0} aria-valuemax={t.total} aria-valuenow={t.found}><i style={{ transform: `scaleX(${t.found / t.total})` }} /><span>{missing ? `${songCount(missing)} ${missing === 1 ? 'fehlt' : 'fehlen'} noch` : 'Alles da'}</span></div>
-        {missing > 0 && <p className="muted">Fehlende Songs rutschen von selbst an ihren Platz, sobald sie auf dem Server liegen.</p>}
-        {me?.lidarr && t.searching > 0 && <p className="muted" role="status">Suche die Alben heraus, noch {songCount(t.searching)}. Das dauert etwa eine Sekunde je Song und läuft auch weiter, wenn du die Seite schließt.</p>}
+        <div className="set-head"><h2>{tr('{0} von {1} Songs sind da', t.found, t.total)}</h2><Link className="pill" to={`/playlist/${t.id}`}><ListMusic size={16} />{tr('Playlist öffnen')}</Link></div>
+        <div className="scan" role="progressbar" aria-label={tr('Vorhandene Songs')} aria-valuemin={0} aria-valuemax={t.total} aria-valuenow={t.found}><i style={{ transform: `scaleX(${t.found / t.total})` }} /><span>{missing ? tr('{0} {1} noch', songCount(missing), missing === 1 ? tr('fehlt') : tr('fehlen')) : tr('Alles da')}</span></div>
+        {missing > 0 && <p className="muted">{tr('Fehlende Songs rutschen von selbst an ihren Platz, sobald sie auf dem Server liegen.')}</p>}
+        {me?.lidarr && t.searching > 0 && <p className="muted" role="status">{tr('Suche die Alben heraus, noch {0}. Das dauert etwa eine Sekunde je Song und läuft auch weiter, wenn du die Seite schließt.', songCount(t.searching))}</p>}
         {me?.lidarr && missing > 0 && <AutoRow on={auto.isPending ? auto.variables : t.auto} admin={me.isAdmin} onChange={(on) => auto.mutate(on)} />}
       </section>
       {me?.lidarr && t.albums.length > 0 && (
         <section className="set-card">
-          <h2>Fehlende Alben</h2>
+          <h2>{tr('Fehlende Alben')}</h2>
           {open.length > 0 && (
             <>
-              <p className="muted">Angefragt wird immer das ganze Album. {me.isAdmin ? 'Es geht direkt an Lidarr.' : 'Ein Admin gibt die Anfragen frei.'}</p>
+              <p className="muted">{tr('Angefragt wird immer das ganze Album. {0}', me.isAdmin ? tr('Es geht direkt an Lidarr.') : tr('Ein Admin gibt die Anfragen frei.'))}</p>
               <button className="pill accent" disabled={busy || !chosen.length} onClick={() => {
-                if (chosen.length < 10 || confirm(`${chosen.length} Alben anfragen? Das kann viel Speicherplatz brauchen.`)) ask.mutate(chosen.map((a) => a.id))
-              }}>{busy ? `Frage an… ${t.asking?.running ? `${t.asking.done} von ${t.asking.total}` : ''}` : `${chosen.length} ${chosen.length === 1 ? 'Album' : 'Alben'} anfragen`}</button>
+                if (chosen.length < 10 || confirm(tr('{0} Alben anfragen? Das kann viel Speicherplatz brauchen.', chosen.length))) ask.mutate(chosen.map((a) => a.id))
+              }}>{busy ? tr('Frage an… {0}', t.asking?.running ? tr('{0} von {1}', t.asking.done, t.asking.total) : '') : tr('{0} anfragen', albumCount(chosen.length))}</button>
             </>
           )}
-          {t.asking?.error && <p className="form-error" role="alert">Nicht alles hat geklappt: {t.asking.error}</p>}
+          {t.asking?.error && <p className="form-error" role="alert">{tr('Nicht alles hat geklappt: {0}', t.asking.error)}</p>}
           <div>
             {t.albums.map((a) => (
               <div className="set-row user-row" key={a.id}>
-                <Link to={`/entdecken/album/${a.id}`} className="text"><b>{a.title}</b><small>{a.artist} · {songCount(a.songs)} aus der Playlist</small></Link>
-                {a.requested ? <span className="done"><Check size={16} />{a.requested === 'failed' ? 'Fehlgeschlagen' : 'Angefragt'}</span>
-                  : <input type="checkbox" checked={!off.has(a.id)} disabled={busy} aria-label={`${a.title} anfragen`} onChange={(e) => {
+                <Link to={`/entdecken/album/${a.id}`} className="text"><b>{a.title}</b><small>{tr('{0} · {1} aus der Playlist', a.artist, songCount(a.songs))}</small></Link>
+                {a.requested ? <span className="done"><Check size={16} />{a.requested === 'failed' ? tr('Fehlgeschlagen') : tr('Angefragt')}</span>
+                  : <input type="checkbox" checked={!off.has(a.id)} disabled={busy} aria-label={tr('{0} anfragen', a.title)} onChange={(e) => {
                       const next = new Set(off)
                       if (e.target.checked) next.delete(a.id)
                       else next.add(a.id)
@@ -150,20 +151,20 @@ export function TransferDetailPage() {
         </section>
       )}
       {t.unknown.length > 0 && (
-        <section className="set-card"><details className="set-details"><summary>{songCount(t.unknown.length)} kann Lidarr nicht laden</summary>
+        <section className="set-card"><details className="set-details"><summary>{tr('{0} kann Lidarr nicht laden', songCount(t.unknown.length))}</summary>
           {onlyDeezer.length > 0 && (
             <>
-              <p className="muted">{songCount(onlyDeezer.length)} gibt es bei Deezer, aber nicht bei MusicBrainz. {me?.isAdmin && !t.plugin ? 'Mit dem Lidarr-Plugin Tubifarry (Deezer und MetaMix an) kann Lidarr auch das laden. Oder tippe auf den Song, um ihn bei MusicBrainz einzutragen.' : 'Tippe auf den Song, um ihn bei MusicBrainz einzutragen.'}</p>
+              <p className="muted">{tr('{0} gibt es bei Deezer, aber nicht bei MusicBrainz. {1}', songCount(onlyDeezer.length), me?.isAdmin && !t.plugin ? tr('Mit dem Lidarr-Plugin Tubifarry (Deezer und MetaMix an) kann Lidarr auch das laden. Oder tippe auf den Song, um ihn bei MusicBrainz einzutragen.') : tr('Tippe auf den Song, um ihn bei MusicBrainz einzutragen.'))}</p>
               <ul>{onlyDeezer.map((s, i) => <li key={i}><Link to={`/entdecken/album/${s.deezer}`}>{s.artist} – {s.title}</Link></li>)}</ul>
             </>
           )}
           {nowhere.length > 0 && (
             <>
-              <p className="muted">{songCount(nowhere.length)} {nowhere.length === 1 ? 'steht' : 'stehen'} weder bei MusicBrainz noch bei Deezer unter diesem Namen. Tippe darauf, um selbst zu suchen. Oder leg die Datei in deinen Download- oder Musikordner, dann kommt der Song von allein an seinen Platz.</p>
+              <p className="muted">{tr('{0} {1} weder bei MusicBrainz noch bei Deezer unter diesem Namen. Tippe darauf, um selbst zu suchen. Oder leg die Datei in deinen Download- oder Musikordner, dann kommt der Song von allein an seinen Platz.', songCount(nowhere.length), nowhere.length === 1 ? tr('steht') : tr('stehen'))}</p>
               <ul>{nowhere.map((s, i) => <li key={i}><Link to={`/suche?q=${encodeURIComponent(`${s.artist} ${s.title}`)}`}>{s.artist} – {s.title}</Link></li>)}</ul>
             </>
           )}
-          {me?.lidarr && <button className="pill" disabled={again.isPending || t.searching > 0} onClick={() => again.mutate()}><RotateCw size={16} />Nochmal suchen</button>}</details></section>
+          {me?.lidarr && <button className="pill" disabled={again.isPending || t.searching > 0} onClick={() => again.mutate()}><RotateCw size={16} />{tr('Nochmal suchen')}</button>}</details></section>
       )}
     </div>
   )

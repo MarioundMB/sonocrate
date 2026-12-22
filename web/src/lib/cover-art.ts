@@ -1,11 +1,12 @@
+import { tr } from './i18n'
 /** Zeichnet Playlist-Bilder. Alles entsteht auf dem Gerät, zum Server geht nur das fertige Bild. */
 
 export const PALETTES = [
-  { name: 'Glut', a: '#ff8a1f', b: '#8c1c2e' }, { name: 'Abend', a: '#ff5d73', b: '#3b1d6e' }, { name: 'Nacht', a: '#3d6bff', b: '#0c1033' },
-  { name: 'Meer', a: '#19c3b2', b: '#0b3a5e' }, { name: 'Wald', a: '#8bc34a', b: '#12392b' }, { name: 'Flieder', a: '#c58bff', b: '#3a2470' },
-  { name: 'Beton', a: '#8f98a3', b: '#22262b' }, { name: 'Tinte', a: '#3a3a3a', b: '#050505' },
+  { name: tr('Glut'), a: '#ff8a1f', b: '#8c1c2e' }, { name: tr('Abend'), a: '#ff5d73', b: '#3b1d6e' }, { name: tr('Nacht'), a: '#3d6bff', b: '#0c1033' },
+  { name: tr('Meer'), a: '#19c3b2', b: '#0b3a5e' }, { name: tr('Wald'), a: '#8bc34a', b: '#12392b' }, { name: tr('Flieder'), a: '#c58bff', b: '#3a2470' },
+  { name: tr('Beton'), a: '#8f98a3', b: '#22262b' }, { name: tr('Tinte'), a: '#3a3a3a', b: '#050505' },
 ] as const
-export const PATTERNS = { verlauf: 'Verlauf', rillen: 'Schallplatte', wellen: 'Wellen', balken: 'Pegel', punkte: 'Punkte', cover: 'Cover', foto: 'Foto' } as const
+export const PATTERNS = { verlauf: tr('Verlauf'), rillen: tr('Schallplatte'), wellen: tr('Wellen'), balken: tr('Pegel'), punkte: tr('Punkte'), cover: tr('Cover'), foto: tr('Foto') } as const
 export type Pattern = keyof typeof PATTERNS
 
 export interface Art { pattern: Pattern; palette: number; seed: number; text: string; covers: HTMLImageElement[]; photo: ImageBitmap | null }

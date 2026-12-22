@@ -8,12 +8,13 @@ import { queryClient } from '../lib/queries'
 import { openMenu, setStar, toast, useUi } from '../lib/ui'
 import { Cover, StarButton } from './bits'
 import { SwipeRow } from './SwipeRow'
+import { tr } from '../lib/i18n'
 
 const touch = () => matchMedia('(hover: none)').matches
 
 async function like(song: Song) {
   const on = !(useUi.getState().stars[song.id] ?? !!song.starred)
-  toast(on ? 'Zu Lieblingssongs hinzugefügt' : 'Aus Lieblingssongs entfernt')
+  toast(on ? tr('Zu Lieblingssongs hinzugefügt') : tr('Aus Lieblingssongs entfernt'))
   await setStar('song', song.id, on)
   void queryClient.invalidateQueries({ queryKey: ['starred'] })
 }
@@ -32,9 +33,9 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
     <div className={`tracks ${album ? 'is-album' : ''}`} role="table">
       {header && (
         <div className="track head" role="row">
-          <span role="columnheader">#</span><span role="columnheader">Titel</span>
-          {!album && <span role="columnheader" className="col-album">Album</span>}
-          <span /><span role="columnheader" aria-label="Dauer"><Clock3 size={16} /></span><span />
+          <span role="columnheader">#</span><span role="columnheader">{tr('Titel')}</span>
+          {!album && <span role="columnheader" className="col-album">{tr('Album')}</span>}
+          <span /><span role="columnheader" aria-label={tr('Dauer')}><Clock3 size={16} /></span><span />
         </div>
       )}
       {songs.map((song, i) => {
@@ -43,7 +44,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
         const newDisc = discs && song.discNumber !== songs[i - 1]?.discNumber
         return (
           <div key={`${song.id}-${i}`} role="rowgroup">
-            {newDisc && <p className="disc-no">CD {song.discNumber ?? 1}</p>}
+            {newDisc && <p className="disc-no">{tr('CD {0}', song.discNumber ?? 1)}</p>}
             <SwipeRow
               right={{ icon: <ListEnd size={22} />, run: () => player.enqueue([song]) }}
               left={{ icon: <Heart size={22} fill="currentColor" />, run: () => void like(song) }}
@@ -55,7 +56,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
               <span className="num" role="cell">
                 <span>{active && playing ? <span className="bars" aria-hidden="true"><i /><i /><i /></span> : album ? song.track : i + 1}</span>
                 <button
-                  aria-label={`${song.title} ${active && playing ? 'pausieren' : 'abspielen'}`}
+                  aria-label={`${song.title} ${active && playing ? tr('pausieren') : tr('abspielen')}`}
                   onClick={(e) => { e.stopPropagation(); start() }} onDoubleClick={(e) => e.stopPropagation()}
                 >
                   {active && playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
@@ -65,13 +66,13 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
                 {!album && <Cover id={song.coverArt} size={96} />}
                 <span>
                   <b>{song.title}</b>
-                  <span className="by">{have.has(song.id) && <CircleArrowDown className="saved" size={14} aria-label="Heruntergeladen" />}<ArtistLink song={song} /></span>
+                  <span className="by">{have.has(song.id) && <CircleArrowDown className="saved" size={14} aria-label={tr('Heruntergeladen')} />}<ArtistLink song={song} /></span>
                 </span>
               </span>
               {!album && <span className="col-album" role="cell"><Link to={`/album/${song.albumId}`}>{song.album}</Link></span>}
               <span role="cell"><StarButton kind="song" id={song.id} starred={song.starred} /></span>
               <span className="time" role="cell">{fmtTime(song.duration)}</span>
-              <button className="icon-btn" aria-label={`Mehr zu ${song.title}`} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}>
+              <button className="icon-btn" aria-label={tr('Mehr zu {0}', song.title)} onClick={(e) => openMenu(e, [song], playlistId ? { id: playlistId, index: song.index ?? i } : undefined)}>
                 <MoreHorizontal size={20} />
               </button>
             </div></SwipeRow>
@@ -85,7 +86,7 @@ export function TrackList({ songs, source, album, header = true, playlistId }: {
 /** Bei mehreren Künstlern öffnet sich eine Auswahl, sonst gleich die Seite. */
 export const ArtistLink = ({ song }: { song: Song }) =>
   song.artists && song.artists.length > 1
-    ? <button className="artist" aria-haspopup="dialog" aria-label={`Künstler auswählen: ${song.artist}`} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); useUi.setState({ people: song }) }}>{song.artist}</button>
+    ? <button className="artist" aria-haspopup="dialog" aria-label={tr('Künstler auswählen: {0}', song.artist)} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); useUi.setState({ people: song }) }}>{song.artist}</button>
     // Ist die Seite dahinter schon offen, ändert sich die Adresse nicht. Der Player muss trotzdem zugehen.
     : song.artistId
     ? <Link className="artist" to={`/artist/${song.artistId}`} onClick={(e) => { e.stopPropagation(); useUi.setState({ fullscreen: false }) }}>{song.artist}</Link>

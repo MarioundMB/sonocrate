@@ -7,6 +7,7 @@ import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio
 import { AUTO, choose, lower, Meter, need } from './quality'
 import { settings } from './settings'
 import { toast, toastError } from './ui'
+import { tr } from './i18n'
 
 /** `key` unterscheidet denselben Song an zwei Stellen der Warteschlange. */
 export interface QueueItem {
@@ -433,7 +434,7 @@ function failed(d: Deck, song: Song) {
     return void start()
   }
   set({ playing: false })
-  toast(`„${song.title}“ lässt sich nicht abspielen`)
+  toast(tr('„{0}“ lässt sich nicht abspielen', song.title))
   if (++errors < 3 && upcoming() >= 0) void advance(false)
 }
 
@@ -500,7 +501,7 @@ const local = {
     if (isOffline()) {
       const first = songs[start]
       songs = songs.filter((s) => hasLocal(s.id))
-      if (!songs.length) return toast('Offline geht nur, was du heruntergeladen hast')
+      if (!songs.length) return toast(tr('Offline geht nur, was du heruntergeladen hast'))
       start = Math.max(0, songs.indexOf(first!))
     }
     unlock()
@@ -526,7 +527,7 @@ const local = {
       const similar = (r.similarSongs2.song ?? []).filter((s) => s.id !== song.id)
       set({ shuffle: false })
       local.play([song, ...similar])
-      toast(similar.length ? `Radio zu „${song.title}“` : 'Navidrome kennt dazu keine ähnlichen Songs')
+      toast(similar.length ? tr('Radio zu „{0}“', song.title) : tr('Navidrome kennt dazu keine ähnlichen Songs'))
     } catch (err) { toastError(err) }
   },
   toggle() {
@@ -560,7 +561,7 @@ const local = {
     go(before())
   },
   jump(index: number) {
-    if (!playable(index)) return toast('Dieser Song ist nicht heruntergeladen')
+    if (!playable(index)) return toast(tr('Dieser Song ist nicht heruntergeladen'))
     unlock()
     go(index)
   },
@@ -587,7 +588,7 @@ const local = {
     queue.splice(get().index + 1, 0, ...wrap(songs))
     set({ queue })
     persist()
-    toast('Kommt als Nächstes')
+    toast(tr('Kommt als Nächstes'))
   },
   enqueue(songs: Song[]) {
     if (!current()) return local.play(songs)
@@ -595,7 +596,7 @@ const local = {
     queue.splice(afterQueued(), 0, ...wrap(songs).map((q) => ({ ...q, queued: true })))
     set({ queue })
     persist()
-    toast('Zur Warteschlange hinzugefügt')
+    toast(tr('Zur Warteschlange hinzugefügt'))
   },
   remove(key: number) {
     const { queue, index } = get()
@@ -767,7 +768,7 @@ const away: Partial<typeof local> = {
       const r = await nd<{ similarSongs2: { song?: Song[] } }>('getSimilarSongs2', { id: song.artistId ?? song.id, count: 40 })
       set({ shuffle: false })
       player.play([song, ...(r.similarSongs2.song ?? []).filter((s) => s.id !== song.id)])
-      toast(`Radio zu „${song.title}“`)
+      toast(tr('Radio zu „{0}“', song.title))
     } catch (err) { toastError(err) }
   },
   toggle() { const { playing } = get(); moment({ playing: !playing }); tell(playing ? 'pause' : 'resume') },
@@ -777,8 +778,8 @@ const away: Partial<typeof local> = {
   back() { tell('back') },
   jump(index) { const q = get().queue[index]; if (q) tell('jump', q.key) },
   seek(time) { const t = Math.max(0, time); moment({ time: t }); tell('seek', t) },
-  playNext(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), true); toast('Kommt als Nächstes') },
-  enqueue(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), false); toast('Zur Warteschlange hinzugefügt') },
+  playNext(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), true); toast(tr('Kommt als Nächstes')) },
+  enqueue(songs) { if (!current()) return away.play!(songs); tell('add', songs.slice(0, TRAVEL), false); toast(tr('Zur Warteschlange hinzugefügt')) },
   remove(key) { tell('remove', key) },
   move(from, to) { const q = get().queue[from]; if (q) tell('move', q.key, to) },
   setVolume(volume) { set({ volume }); tell('volume', volume) },
