@@ -45,7 +45,7 @@ volumes:
 
 Then open `http://your-server:4600` **right away** and create the admin account. A short setup takes you through music folders, downloads, Lidarr, users and sound. Until that account exists, anyone on your network could create it, so only expose Sonocrate to the internet afterwards.
 
-The image runs on PCs and ARM boards (amd64 and arm64). It is also on Docker Hub as [`marioundmb/sonocrate`](https://hub.docker.com/r/marioundmb/sonocrate). `latest` is always the newest state, fixed versions look like `1.0.0` or `1.0`.
+The image runs on PCs and ARM boards (amd64 and arm64). It is also on Docker Hub as [`marioundmb/sonocrate`](https://hub.docker.com/r/marioundmb/sonocrate). `latest` is always the newest state, fixed versions look like `1.0.1` or `1.0`.
 
 | Setting | |
 | --- | --- |

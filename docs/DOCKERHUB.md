@@ -51,7 +51,7 @@ Then open `http://your-server:4600` **right away** and create the admin account.
 ## Tags
 
 - `latest`: newest state, rebuilt every week with security updates
-- `1.0.0`, `1.0`: fixed versions
+- `1.0.1`, `1.0`: fixed versions
 
 Available for amd64 and arm64. The same image is on GitHub as `ghcr.io/marioundmb/sonocrate`.
 

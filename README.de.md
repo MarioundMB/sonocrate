@@ -23,7 +23,7 @@ Wohin die Reise geht: [Plan für Server und Apps](docs/VISION.md).
 
 **Mit Hearth:** App Store öffnen, bei Sonocrate auf Install, die Platte mit deiner Musik angeben. Den Ordner darin wählst du danach in Sonocrate.
 
-**Als fertiges Image:** `ghcr.io/marioundmb/sonocrate:latest` für PC und ARM. `latest` ist immer der neueste Stand, feste Versionen heißen zum Beispiel `1.0.0` oder `1.0`. Daten nach `/data` (der Ordner muss der Nutzer-ID 1000 gehören), Port 4600, dazu die Platte mit deiner Musik, etwa nach `/media`. Den Musikordner darin wählst du in der App. Mitgelieferte Software anderer: [Übersicht](docs/DRITTSOFTWARE.md).
+**Als fertiges Image:** `ghcr.io/marioundmb/sonocrate:latest` für PC und ARM. `latest` ist immer der neueste Stand, feste Versionen heißen zum Beispiel `1.0.1` oder `1.0`. Daten nach `/data` (der Ordner muss der Nutzer-ID 1000 gehören), Port 4600, dazu die Platte mit deiner Musik, etwa nach `/media`. Den Musikordner darin wählst du in der App. Mitgelieferte Software anderer: [Übersicht](docs/DRITTSOFTWARE.md).
 
 **Selbst bauen:**
 
