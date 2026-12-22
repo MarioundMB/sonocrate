@@ -672,6 +672,8 @@ export interface Session {
 /** So viele Songs wandern höchstens mit. */
 const TRAVEL = 300
 export const isRemote = () => !!remote
+/** Spielt hier etwas oder lädt es gerade dafür? */
+export const isBusy = () => !remote && (get().playing || !deck().el.paused || !!deck().ready)
 let home: Pick<PlayerState, 'queue' | 'index' | 'time' | 'volume' | 'shuffle' | 'repeat' | 'source'> | null = null
 /** Letzte Meldung des anderen Geräts. Dazwischen zählen wir selbst weiter. */
 let heard = { time: 0, at: 0 }

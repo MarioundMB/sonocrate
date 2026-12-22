@@ -106,6 +106,10 @@ describe('Geräte und Lautsprecher', () => {
     expect(phone.devices()[1]).toMatchObject({ output: { name: 'JBL Flip', type: 'bluetooth' }, song: { title: songs[1].title } })
     expect((await call('GET', `/api/devices/${id(2)}`)).json().state.queue).toHaveLength(3)
 
+    // Zwischen zwei Meldungen läuft die Zeit weiter.
+    await new Promise((r) => setTimeout(r, 1100))
+    expect((await call('GET', `/api/devices/${id(2)}`)).json().state.time).toBeGreaterThan(1)
+
     // Andere Nutzer kommen weder an Stand noch an Befehle.
     for (const res of [await call('GET', `/api/devices/${id(2)}`, undefined, guest), await call('PUT', `/api/devices/${id(2)}`, { name: 'x' }, guest), await call('POST', `/api/devices/${id(2)}/command`, { type: 'pause' }, guest)]) expect(res.statusCode).toBe(404)
     expect((await call('POST', `/api/devices/${id(2)}/command`, { type: 'eval' })).statusCode).toBe(400)

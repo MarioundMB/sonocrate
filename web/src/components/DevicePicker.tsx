@@ -1,7 +1,7 @@
 import { Bluetooth, Cable, Check, MonitorSpeaker, Pencil, Smartphone, Speaker, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { choose, elsewhere, leave, others, rename, selfId, useConnect, type Device } from '../lib/connect'
+import { choose, decline, elsewhere, others, rename, selfId, useConnect, type Device } from '../lib/connect'
 import { useOutputs } from '../lib/outputs'
 import { useMe } from '../lib/queries'
 import { useUi } from '../lib/ui'
@@ -87,7 +87,7 @@ export function DevicePicker() {
           </form>
         ) : (
           <div className="picker-own">
-            {target && <button className="pill" onClick={() => { leave(); close() }}>Nicht mehr steuern</button>}
+            {target && <button className="pill" onClick={() => { decline(); close() }}>Nicht mehr steuern</button>}
             <button className="pill" onClick={() => setNaming(true)}><Pencil size={16} />Dieses Gerät umbenennen</button>
             {admin && <Link className="pill" to="/server#lautsprecher" onClick={close}><Speaker size={16} />WLAN-Lautsprecher</Link>}
           </div>

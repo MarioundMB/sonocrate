@@ -120,7 +120,8 @@ public class PlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        stopSelf();
+        // Mit Nummer: Startet die App gerade schon wieder, bleibt der Dienst für den neuen Start am Leben.
+        stopSelf(lastStart);
     }
 
     @Override

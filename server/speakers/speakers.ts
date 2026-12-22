@@ -30,7 +30,7 @@ class Speaker implements SpeakerDevice {
   private loaded = false
   private offset = 0
   private converted = false
-  private at = 0
+  at = 0
   private counted = false
   private privat = false
   private errors = 0

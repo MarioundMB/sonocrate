@@ -23,6 +23,8 @@ export type Command = { type: string; args: unknown[] }
 /** Was ein Lautsprecher können muss, damit er hier als Gerät auftaucht */
 export interface SpeakerDevice {
   id: string; name: string; owner: string | null; state: PlayState | null
+  /** Wann `state` zuletzt stimmte */
+  at: number
   run(user: string, command: Command): Promise<void>
 }
 
@@ -139,6 +141,7 @@ export class Devices {
     if (body?.output !== undefined) d.output = output(body.output)
     if (body?.state !== undefined) {
       d.state = cleanState(body.state, d.state)
+      d.at = Date.now()
       this.tellState(user, id, d.state)
     }
     if (JSON.stringify(this.list(user)) !== before) this.tell(user)
@@ -150,8 +153,12 @@ export class Devices {
   }
   state(user: string, id: string): PlayState | null {
     const speaker = this.speakers().find((s) => s.id === id)
-    if (speaker) return speaker.owner === user ? speaker.state : null
-    return this.need(user, id).state
+    const from = speaker ? (speaker.owner === user ? speaker : null) : this.need(user, id)
+    if (!from?.state) return null
+    // Gemeldet wird nur ab und zu. Seitdem ist der Song weitergelaufen.
+    const { state, at } = from
+    const length = Number(state.queue[state.index]?.song.duration) || 1e6
+    return state.playing ? { ...state, time: Math.min(length, state.time + (Date.now() - at) / 1000) } : state
   }
   async command(user: string, id: string, command: { type?: unknown; args?: unknown }): Promise<void> {
     if (typeof command?.type !== 'string' || !COMMANDS.has(command.type)) throw new DeviceError('Unbekannter Befehl', 400)

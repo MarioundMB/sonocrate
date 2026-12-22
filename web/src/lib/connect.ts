@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, type Song } from './api'
-import { adopt, far, isRemote, mirror, obey, player, returnHome, snapshot, usePlayer, type Session } from './player'
+import { adopt, far, isBusy, isRemote, mirror, obey, player, returnHome, snapshot, usePlayer, type Session } from './player'
 import { apiHeaders, apiUrl, isApp } from './server'
 import { toast, toastError } from './ui'
 
@@ -89,6 +89,25 @@ export function rename(name: string) {
   void report({ name: clean })
 }
 
+// --- Von selbst mitlesen --------------------------------------------------------
+
+/** So lange muss es hier still sein. Wer nur kurz pausiert, will nicht plötzlich etwas anderes sehen. */
+const QUIET = 60_000
+let quietSince = 0
+/** Bei diesem Gerät hat jemand „Nicht mehr steuern“ gewählt. Gilt, bis dort Schluss ist. */
+let declined: string | null = null
+usePlayer.subscribe((s, old) => { if (!isRemote() && s.playing !== old.playing) quietSince = Date.now() })
+/** Läuft woanders Musik und hier nicht, zeigt der Player, was dort spielt. */
+function watchAlong() {
+  const s = get()
+  if (declined && !s.devices.some((d) => d.id === declined && d.playing)) declined = null
+  const d = elsewhere(s)
+  if (!s.on || !d || s.moving || document.hidden || d.id === declined || isBusy() || Date.now() - quietSince < QUIET) return
+  void follow(d).catch(() => leave())
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) watchAlong() })
+setInterval(watchAlong, 10_000)
+
 // --- Meldungen vom Server -----------------------------------------------------
 
 /** Bis zu welcher Warteschlange des anderen Geräts wir auf Stand sind */
@@ -120,9 +139,10 @@ export function onDeviceEvent(e: any) {
   set({ devices: e.items, ...(now && { target: now }) })
   if (!before) soon()
   if (target && !now) {
-    toast(`„${target.name}“ ist nicht mehr da`)
+    if (usePlayer.getState().playing) toast(`„${target.name}“ ist nicht mehr da`)
     leave(true)
   }
+  watchAlong()
 }
 /** Die Leitung steht wieder. Was dazwischen war, haben beide Seiten verpasst. */
 export function onJoined() {
@@ -162,6 +182,11 @@ async function follow(d: Device) {
   set({ target: d })
   if (!(await refresh(d.id))) leave(false)
 }
+/** „Nicht mehr steuern“: zurück zu dem, was hier vorher war */
+export function decline() {
+  declined = get().target?.id ?? null
+  leave()
+}
 /** Zurück zu diesem Gerät. `keep`: Die Warteschlange des anderen hier behalten, aber nicht losspielen. */
 export function leave(keep = false) {
   if (!get().target) return
@@ -183,6 +208,7 @@ export async function choose(d: Device) {
     const s = snapshot()
     if (d.id === selfId) {
       const from = target!.id
+      quietSince = Date.now()
       set({ target: null })
       asked++
       returnHome()
