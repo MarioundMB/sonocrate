@@ -23,7 +23,7 @@
 ```yaml
 services:
   sonocrate:
-    image: DEINNAME/sonocrate:latest
+    image: marioundmb/sonocrate:latest
     container_name: sonocrate
     restart: unless-stopped
     ports:
