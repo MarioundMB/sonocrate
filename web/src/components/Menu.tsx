@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Radio, Trash2, User } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ChevronRight, Disc3, ListEnd, ListPlus, ListStart, Plus, Radio, Trash2, User, Users } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ndWrite } from '../lib/api'
@@ -94,7 +94,9 @@ function MenuBody({ menu }: { menu: MenuState }) {
             {all && loose && <button onClick={run(() => removeSongs(ids))}><Trash2 size={18} />Vom Gerät entfernen</button>}
             {single && <button onClick={run(() => player.radio(single))}><Radio size={18} />Song-Radio starten</button>}
             {single && <hr />}
-            {single?.artistId && <button onClick={run(() => navigate(`/artist/${single.artistId}`))}><User size={18} />Zum Künstler</button>}
+            {single && (single.artists && single.artists.length > 1 ? single.artists.slice(0, 4) : single.artistId ? [{ id: single.artistId, name: '' }] : [])
+              .map((a) => <button key={a.id} onClick={run(() => navigate(`/artist/${a.id}`))}><User size={18} /><span className="cut">{a.name ? `Zu ${a.name}` : 'Zum Künstler'}</span></button>)}
+            {single && me?.source === 'eigen' && <button onClick={() => { closeMenu(); useUi.setState({ credits: single }) }}><Users size={18} />Mitwirkende</button>}
             {single && <button onClick={run(() => navigate(`/album/${single.albumId}`))}><Disc3 size={18} />Zum Album</button>}
           </>
         )}

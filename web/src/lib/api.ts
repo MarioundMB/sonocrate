@@ -3,6 +3,8 @@ import { apiHeaders, apiUrl, mediaUrl } from './server'
 
 export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId?: string
+  /** Alle Künstler, wenn es mehrere sind. `join` steht zwischen diesem und dem nächsten. */
+  artists?: { id: string; name: string; join?: string }[]
   track?: number; discNumber?: number; duration: number; coverArt?: string; starred?: string
   suffix?: string; bitRate?: number
   /** Platz in der Playlist, falls der Server ihn mitschickt */
@@ -15,7 +17,7 @@ export interface Album {
   /** Lizenz- und Rechteangaben aus den Dateien */
   copyright?: string[]
 }
-export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[]; /** Andere Namen, unter denen er in den Dateien steht */ aliases?: string[] }
+export interface Artist { id: string; name: string; coverArt?: string; albumCount?: number; starred?: string; album?: Album[]; /** Alben anderer, auf denen er dabei ist */ appearsOn?: Album[]; /** Andere Namen, unter denen er in den Dateien steht */ aliases?: string[] }
 export interface ArtistNames { name: string; aliases: { id: string; name: string }[]; suggestions: { id: string; name: string; albums: number; sure: boolean }[] }
 export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
@@ -37,7 +39,8 @@ export interface LidarrOptions {
 }
 export interface MusicFolder { path: string; songs: number; writable: boolean; error: string | null }
 export interface BrowseResult { path: string | null; parent: string | null; folders: string[]; songs: string[]; songCount: number }
-export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean; fixCovers: boolean }
+export interface OnlineOptions { images: boolean; saveImages: boolean; lyrics: boolean; fixCovers: boolean; credits: boolean }
+export interface SongCredits { title: string; source: string | null; failed: boolean; items: { name: string; role: string; note?: string; artistId: string | null }[] }
 /** Ein Bild zur Auswahl. Der Server holt es selbst, der Browser nennt nur den Schlüssel. */
 export interface CoverOption { key: string; title: string; note: string; image: string }
 export interface InboxStatus {
@@ -49,6 +52,8 @@ export interface InboxStatus {
 export interface LibraryStatus {
   /** `null`: mit ONLINE=false abgeschaltet */
   online: OnlineOptions | null
+  /** Nachschlagen der Mitwirkenden */
+  credits?: { running: boolean; done: number; total: number; error: string | null }
   artwork: { running: boolean; done: number; total: number; found: number; saved: number; fixed: number; error: string | null } | null
   /** Cover, die Sonocrate selbst berichtigt hat */
   fixed: { id: string; title: string; artist: string; coverArt: string }[]

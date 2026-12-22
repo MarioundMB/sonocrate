@@ -40,6 +40,13 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
     return file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${file}?width=1000` : null
   }
   return {
+    async credits(q) {
+      // Ein Remix hat andere Beteiligte als das Original.
+      const kind = (s: string) => /\b(remix|live|acoustic|instrumental|cover|karaoke)\b/i.exec(s)?.[1]?.toLowerCase()
+      const sameTitle = (a: string, b: string) => plainTitle(a) === plainTitle(b) && kind(a) === kind(b)
+      // Bei kleinen Veröffentlichungen kennt Deezer oft wenigstens die Künstler.
+      return (await mb.credits(q, sameTitle)) ?? (await deezer?.credits(q, sameTitle).catch(nothing)) ?? null
+    },
     async albumImage({ title, artist, names, mbid, missing }) {
       const id = mbid ?? (await mb.findAlbum(title, names ?? [artist], same).catch(nothing))
       const official = id ? await image(`${urls.coverart}/release-group/${id}/front-1200`) : null

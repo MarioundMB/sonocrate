@@ -128,6 +128,18 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
   if (version < 5) db.exec("DELETE FROM inbox_files WHERE state = 'problem'; PRAGMA user_version = 5")
   // Seit Deezer dazugekommen ist, lohnt sich ein neuer Versuch für alles ohne Bild.
   if (version < 6) db.exec('DELETE FROM no_image; PRAGMA user_version = 6')
+  // Mitwirkende: Rollen aus den Dateien, was eine Datenbank dazu weiß (NULL: nichts), und alle Künstler je Song.
+  if (version < 7) transaction(db, () => db.exec(`
+    ALTER TABLE songs ADD COLUMN mbRecording TEXT; ALTER TABLE songs ADD COLUMN tagCredits TEXT; ALTER TABLE songs ADD COLUMN titled INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE song_credits (songId TEXT PRIMARY KEY REFERENCES songs ON DELETE CASCADE, data TEXT, at INTEGER NOT NULL);
+    CREATE TABLE song_artists (
+      songId TEXT NOT NULL REFERENCES songs ON DELETE CASCADE, ord INTEGER NOT NULL,
+      artistId TEXT NOT NULL, name TEXT NOT NULL, joiner TEXT NOT NULL, shown INTEGER NOT NULL,
+      PRIMARY KEY (songId, ord)
+    );
+    CREATE INDEX song_artists_artist ON song_artists (artistId);
+    UPDATE songs SET mtime = 0;
+    PRAGMA user_version = 7`))
   return db
 }
 

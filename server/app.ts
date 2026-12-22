@@ -59,7 +59,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
   const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
   const deezer = new Deezer(store, cfg.deezerUrl)
-  const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, ...JSON.parse(store.setting('online') ?? '{}') })
+  const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, credits: true, ...JSON.parse(store.setting('online') ?? '{}') })
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover, deezer) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
     find: async (q) => {
@@ -337,7 +337,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
 
   app.get('/api/library', async (req) => {
     await requireAdmin(req)
-    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null, fixed: needLibrary().fixedCovers() }
+    return { ...needLibrary().scanner.status, ...needLibrary().stats(), folders: await needLibrary().folderStats(), online: cfg.online ? onlineOptions() : null, artwork: needLibrary().online?.status ?? null, credits: needLibrary().credits.status, fixed: needLibrary().fixedCovers() }
   })
   // --- Neues sofort anzeigen --------------------------------------------------
 
@@ -431,6 +431,12 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     abort.abort()
     body?.destroy()
     return reply.send()
+  })
+
+  /** Wer an einem Song beteiligt ist: Künstler, Gäste, Producer, Songwriter */
+  app.get<{ Params: { id: string } }>('/api/songs/:id/credits', async (req) => {
+    await requireUser(req)
+    return needLibrary().songCredits(req.params.id)
   })
 
   // --- Cover berichtigen ----------------------------------------------------
@@ -565,9 +571,10 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     needLibrary()
     if (!cfg.online) throw new HttpError(409, 'Das ist mit ONLINE=false abgeschaltet')
     const next = onlineOptions()
-    for (const name of ['images', 'saveImages', 'lyrics', 'fixCovers'] as const) if (typeof req.body?.[name] === 'boolean') next[name] = req.body[name]
+    for (const name of ['images', 'saveImages', 'lyrics', 'fixCovers', 'credits'] as const) if (typeof req.body?.[name] === 'boolean') next[name] = req.body[name]
     store.setSetting('online', JSON.stringify(next))
     library!.online!.start()
+    library!.credits.start()
     return next
   })
   app.get<{ Querystring: { path?: string } }>('/api/library/browse', async (req) => {

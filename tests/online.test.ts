@@ -47,7 +47,7 @@ const open = () => { lib = new Library(root, dataDir, sources, () => options) }
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'pk-bilder-'))
   dataDir = mkdtempSync(join(tmpdir(), 'pk-bilder-data-'))
-  options = { images: true, saveImages: true, lyrics: true, fixCovers: false }
+  options = { images: true, saveImages: true, lyrics: true, fixCovers: false, credits: false }
   asked = []
   down = false
   open()
@@ -155,7 +155,7 @@ describe('Falsche Cover', () => {
   const idOf = (name: string) => lib.db.prepare('SELECT id FROM albums WHERE name = ?').get(name)!.id as string
 
   it('ersetzt nur eindeutig falsche, nie die Datei, und lässt sich zurücknehmen', async () => {
-    options = { images: false, saveImages: false, lyrics: false, fixCovers: true }
+    options = { images: false, saveImages: false, lyrics: false, fixCovers: true, credits: false }
     album('Karla/Falsch', 'Karla', 'Falsch')
     album('Karla/Richtig', 'Karla', 'Richtig')
     writeFileSync(join(root, 'Karla/Falsch/cover.jpg'), BLUE)

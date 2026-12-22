@@ -9,6 +9,7 @@ import { Chosen } from './chosen.ts'
 import { Folders } from './folders.ts'
 import { parseLyrics } from './lyrics.ts'
 import { Covers, original, transcode } from './media.ts'
+import { Credits, lineOf, type Credit } from './credits.ts'
 import { AUDIO } from './formats.ts'
 import { Scanner } from './scanner.ts'
 import { Inbox } from './inbox.ts'
@@ -35,6 +36,7 @@ export class Library implements Source {
   readonly folders: Folders
   readonly online?: Online
   readonly transfers: Transfers
+  readonly credits: Credits
   readonly chosen: Chosen
   readonly names: Names
   readonly inbox: Inbox
@@ -45,7 +47,7 @@ export class Library implements Source {
   private timer?: ReturnType<typeof setInterval>
   private inboxTimer?: ReturnType<typeof setInterval>
 
-  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false, fixCovers: false }), albums?: { find: FindAlbum; wanted: () => boolean }, settled?: number) {
+  constructor(musicDir: string | null, dataDir: string, sources?: OnlineSources, options: () => OnlineOptions = () => ({ images: false, saveImages: false, lyrics: false, fixCovers: false, credits: false }), albums?: { find: FindAlbum; wanted: () => boolean }, settled?: number) {
     this.db = openDb(dataDir, musicDir)
     this.folders = new Folders(this.db, dataDir)
     if (musicDir) this.folders.seed(musicDir)
@@ -58,10 +60,15 @@ export class Library implements Source {
       this.online = new Online(this.db, () => this.folders.list(), join(dataDir, 'bilder'), sources, options, this.chosen, (id) => this.covers.original(id), (name) => this.names.all(name), (id) => this.names.chosen(id))
     }
     this.transfers = new Transfers(this.db, this, albums?.find ?? null, albums?.wanted ?? (() => false))
+    this.credits = new Credits(this.db, sources?.credits ?? null, () => options().credits, (name) => this.names.all(name), async () => {
+      await this.scanner.regroup()
+      this.touch()
+    })
     this.scanner.onDone = (changed) => {
       if (changed) this.transfers.arrive()
       this.transfers.search()
       this.online?.afterScan(changed)
+      this.credits.start()
       if (changed) this.touch()
     }
     this.chosen.onChange = () => this.touch()
@@ -87,6 +94,7 @@ export class Library implements Source {
     clearInterval(this.inboxTimer)
     this.online?.stop()
     this.transfers.stop()
+    this.credits.stop()
     const inbox = this.inbox.stop()
     await this.scanner.stop()
     await inbox
@@ -100,7 +108,7 @@ export class Library implements Source {
     const s = this.db.prepare('SELECT count(*) AS songs, coalesce(sum(duration), 0) AS duration, coalesce(sum(size), 0) AS size FROM songs WHERE missing = 0').get() as Row
     const n = (table: string) => (this.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as Row).n as number
     const lost = (this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 1').get() as Row).n as number
-    return { ...s, albums: n('albums'), artists: n('artists'), missing: lost }
+    return { ...s, albums: n('albums'), artists: n('artists WHERE albumCount > 0'), missing: lost }
   }
   async folderStats() {
     const count = this.db.prepare('SELECT count(*) AS n FROM songs WHERE missing = 0 AND substr(path, 1, length(?1)) = ?1')
@@ -189,11 +197,14 @@ export class Library implements Source {
 
   private songs(user: string, tail: string, ...args: Value[]) {
     return (this.db.prepare(`
-      SELECT s.*, st.at AS starred, p.count AS playCount, p.last AS last FROM songs s
+      SELECT s.*, st.at AS starred, p.count AS playCount, p.last AS last,
+        (SELECT json_group_array(json_object('id', artistId, 'name', name, 'join', joiner)) FROM (SELECT * FROM song_artists WHERE songId = s.id AND shown = 1 ORDER BY ord)) AS line
+      FROM songs s
       LEFT JOIN stars st ON st.username = ? AND st.kind = 'song' AND st.itemId = s.id
       LEFT JOIN plays p ON p.username = ? AND p.songId = s.id
-      WHERE s.missing = 0 ${tail}`).all(user, user, ...args) as Row[]).map((s) => ({
-      id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: this.names.shown(s.artist), artistId: s.artistId,
+      WHERE s.missing = 0 ${tail}`).all(user, user, ...args) as Row[]).map((s) => ({ s, line: JSON.parse(s.line) as { id: string; name: string; join: string }[] })).map(({ s, line }) => ({
+      id: s.id, title: s.title, album: s.album, albumId: s.albumId, artist: line.length > 1 ? line.map((a, i) => a.name + (i < line.length - 1 ? a.join || ', ' : '')).join('') : this.names.shown(s.artist), artistId: s.artistId,
+      artists: line.length > 1 ? line : undefined,
       track: s.track ?? undefined, discNumber: s.disc ?? undefined, year: s.year ?? undefined, genre: s.genre ?? undefined,
       coverArt: this.chosen.coverId(s.albumId), duration: Math.round(s.duration), suffix: s.suffix, contentType: AUDIO[s.suffix], bitRate: s.bitRate ?? undefined,
       created: iso(s.created), playCount: s.playCount ?? 0, starred: s.starred ? iso(s.starred) : undefined,
@@ -317,6 +328,31 @@ export class Library implements Source {
     })
   }
 
+  /** Alle Beteiligten eines Songs. Fehlen die Angaben noch, wird kurz nachgeschlagen. */
+  async songCredits(id: string) {
+    const get = () => this.db.prepare('SELECT id, title, artist, mainArtist, tagCredits FROM songs WHERE id = ? AND missing = 0').get(id) as Row | undefined
+    if (!get()) throw missing('Song')
+    // Ist die Datenbank gerade weg, zeigen wir eben nur, was in der Datei steht.
+    const failed = await this.credits.now(id).then(() => false, () => true)
+    const song = get()
+    if (!song) throw missing('Song')
+    const data = this.credits.data(id)
+    const line = this.db.prepare('SELECT artistId, name, joiner, shown FROM song_artists WHERE songId = ? ORDER BY ord').all(id) as Row[]
+    const exists = this.db.prepare("SELECT 1 FROM artists WHERE id = ? AND name <> 'Verschiedene Künstler'")
+    const link = (name: string) => { const a = this.names.idOf(this.names.resolve(name)); return exists.get(a) ? a : null }
+    let guest = false
+    const artists = line.map((a) => {
+      const role = guest || !a.shown ? 'guest' : 'artist'
+      if (/feat|ft\b/i.test(a.joiner)) guest = true
+      return { name: a.name as string, role, artistId: a.artistId as string }
+    })
+    const others: Credit[] = lineOf(song as any, data, () => false).others
+    return {
+      title: song.title as string, source: data?.source ?? null, failed,
+      items: [...artists, ...others.map((o) => ({ ...o, name: this.names.resolve(o.name), artistId: link(o.name) }))],
+    }
+  }
+
   // --- Verteiler ----------------------------------------------------------------
 
   async call(method: string, session: Session, p: Params): Promise<object> {
@@ -345,7 +381,9 @@ export class Library implements Source {
         // Wer nur auf Samplern vorkommt, zeigt eben diese.
         const album = this.albums(user, `WHERE a.artistId = ? OR a.id IN (SELECT albumId FROM songs WHERE artistId = ? AND missing = 0) ORDER BY a.year DESC`, now, now)
         const aliases = this.names.aliases(now).map((a) => a.name)
-        return { artist: { ...artist, album, aliases: aliases.length ? aliases : undefined } }
+        const appearsOn = this.albums(user, `WHERE a.artistId <> ?1 AND a.id IN (SELECT s.albumId FROM songs s JOIN song_artists x ON x.songId = s.id WHERE x.artistId = ?1 AND s.missing = 0)
+          AND a.id NOT IN (SELECT albumId FROM songs WHERE artistId = ?1 AND missing = 0) ORDER BY a.year DESC LIMIT 100`.replaceAll('?1', '?'), now, now, now)
+        return { artist: { ...artist, album, appearsOn: appearsOn.length ? appearsOn : undefined, aliases: aliases.length ? aliases : undefined } }
       }
       case 'getArtistInfo2': {
         const genre = (this.db.prepare('SELECT genre FROM songs WHERE artistId = ? AND missing = 0 AND genre IS NOT NULL GROUP BY genre ORDER BY count(*) DESC LIMIT 1').get(id) as Row | undefined)?.genre
@@ -354,8 +392,8 @@ export class Library implements Source {
         return { artistInfo2: { similarArtist } }
       }
       case 'getTopSongs':
-        return { topSongs: { song: this.songs(user, `AND s.artistId IN (SELECT id FROM artists WHERE name = ?)
-          ORDER BY (SELECT sum(count) FROM plays WHERE songId = s.id) DESC NULLS LAST, s.year DESC, s.track LIMIT ?`, one(p.artist), int(p.count, 10, 50)) } }
+        return { topSongs: { song: this.songs(user, `AND s.id IN (SELECT songId FROM song_artists WHERE artistId IN (SELECT id FROM artists WHERE name = ?) UNION SELECT id FROM songs WHERE artistId IN (SELECT id FROM artists WHERE name = ?))
+          ORDER BY (SELECT sum(count) FROM plays WHERE songId = s.id) DESC NULLS LAST, s.year DESC, s.track LIMIT ?`, one(p.artist), one(p.artist), int(p.count, 10, 50)) } }
       case 'getSimilarSongs2': return { similarSongs2: { song: this.similar(user, id, int(p.count, 30, 100)) } }
       case 'getRandomSongs': return { randomSongs: { song: this.songs(user, 'ORDER BY random() LIMIT ?', int(p.size, 10)) } }
       case 'getSongsByGenre': return { songsByGenre: { song: this.songs(user, 'AND s.genre = ? ORDER BY random() LIMIT ?', one(p.genre), int(p.count, 10)) } }

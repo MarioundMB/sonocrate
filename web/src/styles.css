@@ -273,6 +273,10 @@ svg { display: block; flex: none; }
 .offline-bar ~ * { --top: calc(48px + var(--safe-top)); }
 .download .ring { transform: rotate(-90deg); } .ring circle { fill: none; stroke: #ffffff40; stroke-width: 2.5; } .ring circle + circle { stroke: var(--accent); } .ring rect { fill: currentColor; }
 .icon-btn.download.on::after { content: none; }
+.menu { max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.menu .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artist a:hover { text-decoration: underline; }
+.credit-list { display: grid; gap: 18px; margin: 0; } .credit-list dt { color: var(--muted); font-size: .85rem; } .credit-list dd { margin: 2px 0 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; } .credit-list dd a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; } .credit-list small { color: var(--muted); }
 .by { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; } .by .artist { min-width: 0; } .saved { color: var(--accent); }
 .track.away { opacity: .4; }
 .saved-tile { display: grid; place-items: center; background: #3a3a3a; } .saved-tile svg { width: 45%; height: 45%; }

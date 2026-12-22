@@ -1,4 +1,5 @@
 import { loose } from './library/db.ts'
+import type { CreditData } from './library/credits.ts'
 import type { LookupItem } from './lidarr.ts'
 import { DiscoverError, type DiscoverAlbum, type DiscoverArtist, type DiscoverGroup } from './musicbrainz.ts'
 import type { Store } from './store.ts'
@@ -120,6 +121,22 @@ export class Deezer {
       const { data = [] } = await this.get(`search/track?q=${encodeURIComponent(`${name} ${q.title}`)}&limit=25`)
       const hit = data.find((t: any) => same(t.title ?? '', q.title) && loose(t.artist?.name ?? '') === loose(name) && t.album?.id)
       if (hit) return { id: `dz-${hit.album.id}`, title: hit.album.title, artist: hit.artist.name }
+    }
+    return null
+  }
+  /** Alle Künstler eines Songs. Producer kennt Deezer hier nicht. */
+  async credits(q: { title: string; artists: string[]; seconds: number }, same: (a: string, b: string) => boolean): Promise<CreditData | null> {
+    for (const name of q.artists.slice(0, 2)) {
+      const { data = [] } = await this.get(`search/track?q=${encodeURIComponent(`${name} ${q.title}`)}&limit=25`)
+      const hit = data.find((t: any) => same(t.title ?? '', q.title) && loose(t.artist?.name ?? '') === loose(name) && Math.abs((t.duration ?? 0) - q.seconds) <= 5)
+      if (!hit) continue
+      const track = await this.get(`track/${hit.id}`)
+      const all = (track.contributors ?? []).filter((c: any) => c?.name) as { name: string; role?: string }[]
+      const guests = all.filter((c) => /feat/i.test(c.role ?? ''))
+      const main = all.filter((c) => !guests.includes(c))
+      if (!main.length) return null
+      const list = [...main, ...guests]
+      return { others: [], source: 'Deezer', main: list.map((c, i) => ({ name: c.name, join: i === list.length - 1 ? '' : i === main.length - 1 ? ' feat. ' : ', ' })) }
     }
     return null
   }

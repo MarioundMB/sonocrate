@@ -7,8 +7,9 @@ import { promisify } from 'node:util'
 import { parseFile, type ICommonTagsResult } from 'music-metadata'
 import { inside } from './folders.ts'
 import { AUDIO } from './formats.ts'
+import { lineOf, tagCredits, type CreditData } from './credits.ts'
 import type { Names } from './names.ts'
-import { makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
+import { loose, makeId, norm, sortKey, transaction, type Row, type Value } from './db.ts'
 
 export const VARIOUS = 'Verschiedene Künstler'
 const PARALLEL = 4
@@ -84,7 +85,7 @@ export async function readSong(f: Found): Promise<Row> {
   const title = c.title?.trim() || file.replace(/^\d{1,3}[\s._-]+/, '')
   const main = (c.artists?.[0] ?? artist).replace(/\s+[([]?(feat\.?|ft\.?|featuring)\s.*$/i, '').trim() || artist
   return {
-    path: f.path, mtime: f.mtime, size: f.size, title, titled: !!c.title?.trim(), artist, mainArtist: main,
+    path: f.path, mtime: f.mtime, size: f.size, title, titled: c.title?.trim() ? 1 : 0, artist, mainArtist: main,
     tagAlbum: c.album?.trim() || null,
     tagAlbumArtist: c.albumArtist?.trim() || (c.compilation ? VARIOUS : null),
     track: c.trackNumber ?? null, disc: c.discNumber ?? null, year: c.year ?? null, genre: c.genres?.[0]?.trim() || null,
@@ -94,13 +95,15 @@ export async function readSong(f: Found): Promise<Row> {
     hasCover: c.picture?.length ? 1 : 0, lyrics: lyricsText(c),
     copyright: [c.copyright, c.license].filter(Boolean).join(' ').trim().slice(0, 500) || null,
     mbAlbum: c.mbReleaseGroupId ?? null, mbArtist: c.mbArtistId?.[0] ?? null, mbAlbumArtist: c.mbAlbumArtistId?.[0] ?? null,
+    // Mit dem Deezer-Plugin schreibt Lidarr hier eigene IDs hinein.
+    mbRecording: /^[0-9a-f-]{36}$/i.test(c.mbRecordingId ?? '') ? c.mbRecordingId!.toLowerCase() : null, tagCredits: tagCredits(c),
   }
 }
 
 const COLUMNS = [
   'path', 'mtime', 'size', 'title', 'artist', 'mainArtist', 'tagAlbum', 'tagAlbumArtist', 'track', 'disc', 'year', 'genre',
   'duration', 'suffix', 'bitRate', 'gain', 'peak', 'hasCover', 'lyrics', 'copyright',
-  'mbAlbum', 'mbArtist', 'mbAlbumArtist',
+  'mbAlbum', 'mbArtist', 'mbAlbumArtist', 'mbRecording', 'tagCredits', 'titled',
 ]
 
 export class Scanner {
@@ -250,7 +253,7 @@ export class Scanner {
   /** Leitet Alben und Künstler neu aus den Songs ab. */
   private rebuild() {
     const songs = this.db.prepare(
-      'SELECT id, path, title, artist, mainArtist, tagAlbum, tagAlbumArtist, track, year, genre, duration, created FROM songs WHERE missing = 0',
+      'SELECT s.id, path, title, artist, mainArtist, tagAlbum, tagAlbumArtist, track, year, genre, duration, created, tagCredits, c.data AS credits FROM songs s LEFT JOIN song_credits c ON c.songId = s.id WHERE missing = 0',
     ).all() as Row[]
 
     // Ohne Albumkünstler im Tag entscheidet der Ordner: mehrere Künstler darin heißt Sampler.
@@ -293,6 +296,17 @@ export class Scanner {
       s.artistId = artistId(s.mainArtist)
       s.album = name
     }
+    // Wer irgendwo allein als Künstler steht, ist sicher einer. Danach richtet sich, ob „A & B“ zwei Leute sind.
+    const data = new Map<string, CreditData>()
+    for (const s of songs) if (s.credits) data.set(s.id, JSON.parse(s.credits))
+    const people = new Set([...songs.flatMap((s) => [s.mainArtist, s.tagAlbumArtist ?? '']), ...[...data.values()].flatMap((d) => d.main.map((m) => m.name))].filter(Boolean).map(loose))
+    const line = new Map<string, { id: string; name: string; join: string; shown: number }[]>()
+    for (const s of songs) {
+      const { main, hidden } = lineOf(s as any, data.get(s.id) ?? null, (n) => people.has(loose(n)))
+      const all = [...main.map((m) => ({ ...m, shown: 1 })), ...hidden.map((name) => ({ name, join: '', shown: 0 }))]
+      const seen = new Set<string>()
+      line.set(s.id, all.map((m) => ({ ...m, name: this.names.resolve(m.name), id: artistId(m.name) })).filter((m) => !seen.has(m.id) && seen.add(m.id)))
+    }
     const common = (values: any[]) => {
       const n = new Map<any, number>()
       for (const v of values) if (v) n.set(v, (n.get(v) ?? 0) + 1)
@@ -300,11 +314,14 @@ export class Scanner {
     }
 
     transaction(this.db, () => {
-      this.db.exec('DELETE FROM albums; DELETE FROM artists')
+      this.db.exec('DELETE FROM albums; DELETE FROM artists; DELETE FROM song_artists')
       const song = this.db.prepare('UPDATE songs SET albumId = ?, artistId = ?, album = ?, search = ? WHERE id = ?')
+      const credit = this.db.prepare('INSERT INTO song_artists VALUES (?, ?, ?, ?, ?, ?)')
       for (const s of songs) {
         const shown = this.names.shown(s.artist)
-        song.run(s.albumId, s.artistId, s.album, norm(`${s.title} ${s.artist} ${shown === s.artist ? '' : shown} ${s.tagAlbum ?? ''}`), s.id)
+        const all = line.get(s.id)!
+        song.run(s.albumId, s.artistId, s.album, norm(`${s.title} ${s.artist} ${shown === s.artist ? '' : shown} ${all.map((a) => a.name).filter((n) => !s.artist.includes(n)).join(' ')} ${s.tagAlbum ?? ''}`), s.id)
+        all.forEach((a, ord) => credit.run(s.id, ord, a.id, a.name, a.join, a.shown))
       }
       const album = this.db.prepare('INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       for (const a of albums.values()) {
@@ -316,7 +333,7 @@ export class Scanner {
       }
       const artist = this.db.prepare('INSERT INTO artists VALUES (?, ?, ?, ?, ?, ?)')
       const firstAlbum = new Map<string, string>()
-      for (const s of songs) if (!firstAlbum.has(s.artistId)) firstAlbum.set(s.artistId, s.albumId)
+      for (const s of songs) for (const id of [s.artistId, ...line.get(s.id)!.map((a) => a.id)]) if (!firstAlbum.has(id)) firstAlbum.set(id, s.albumId)
       for (const [id, a] of artists) artist.run(id, a.name, sortKey(a.name), norm(this.names.all(a.name).join(' ')), a.albums.length, a.albums[0]?.id ?? firstAlbum.get(id) ?? null)
     })
   }

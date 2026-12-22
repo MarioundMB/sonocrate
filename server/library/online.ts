@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { parseFile, selectCover } from 'music-metadata'
 import { norm, type Row } from './db.ts'
 import { inside } from './folders.ts'
+import type { FindCredits } from './credits.ts'
 import type { Chosen } from './chosen.ts'
 import { ALBUM_IMAGE, ARTIST_IMAGE, clearlyDifferent, imageType, toJpeg, withoutDisc } from './images.ts'
 
@@ -16,6 +17,8 @@ export interface OnlineOptions {
   lyrics: boolean
   /** Cover mit dem offiziellen vergleichen und eindeutig falsche ersetzen */
   fixCovers: boolean
+  /** Künstler, Producer und Songwriter zu den Songs nachschlagen */
+  credits: boolean
 }
 /** Ein Bild zur Auswahl. `key` sagt dem Server, woher er es holt. */
 export interface CoverOption { key: string; title: string; note: string; image: string }
@@ -26,6 +29,7 @@ export interface OnlineSources {
   /** `missing`: Es gibt noch gar kein Cover. Dann darf es auch aus einer weniger genauen Quelle kommen. */
   albumImage(q: { title: string; artist: string; names?: string[]; mbid?: string; missing?: boolean }): Promise<Uint8Array | null>
   artistImage(q: { name: string; names?: string[]; mbid?: string }): Promise<Uint8Array | null>
+  credits?: FindCredits
   lyrics(q: { title: string; artist: string; album?: string; seconds: number }): Promise<string | null>
 }
 export interface OnlineStatus { running: boolean; done: number; total: number; found: number; saved: number; fixed: number; error: string | null }

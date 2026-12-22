@@ -23,7 +23,7 @@ export function OnlineCard({ options, status }: { options: OnlineOptions; status
   const a = status.artwork
   return (
     <section className="set-card">
-      <h2>Bilder und Songtexte</h2>
+      <h2>Bilder, Songtexte und Mitwirkende</h2>
       {row('images', 'Fehlende Bilder laden', 'Cover und Künstlerbilder, nach jedem Einlesen neuer Musik.')}
       {row('saveImages', 'Bilder neben die Musik legen', 'Als cover.jpg und artist.jpg im Musikordner. Vorhandene Bilder bleiben, wie sie sind.')}
       {now.saveImages && locked.length > 0 && (
@@ -31,6 +31,8 @@ export function OnlineCard({ options, status }: { options: OnlineOptions; status
       )}
       {row('fixCovers', 'Falsche Cover berichtigen', 'Vergleicht jedes Cover einmal mit dem offiziellen und tauscht nur eindeutig falsche. Deine Dateien bleiben unverändert.')}
       {row('lyrics', 'Songtexte laden', 'Von LRCLIB, wenn in deinen Dateien keiner steckt.')}
+      {row('credits', 'Mitwirkende nachschlagen', 'Gäste, Producer und Songwriter, vor allem von MusicBrainz. Etwa ein bis zwei Sekunden je Song, läuft im Hintergrund.')}
+      {status.credits?.running && <p className="muted" role="status">Mitwirkende: {status.credits.done} von {status.credits.total} Songs geprüft</p>}
       {a?.running && a.total > 0 && (
         <div className="scan" role="progressbar" aria-label="Bilder suchen" aria-valuemin={0} aria-valuemax={a.total} aria-valuenow={a.done}>
           <i style={{ transform: `scaleX(${a.done / a.total})` }} /><span>Suche Bilder, {a.done} von {a.total}</span>

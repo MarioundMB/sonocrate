@@ -243,7 +243,7 @@ describe('Mehrere Musikordner', () => {
   it('übernimmt eine Datenbank mit alten, kurzen Pfaden', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-alt-'))
     const db = openDb(dir, root)
-    db.exec("INSERT INTO songs (id, path, mtime, size, title, artist, mainArtist, duration, suffix, created, search) VALUES ('so-alt', 'Sampler/01.mp3', 0, 0, 'x', 'x', 'x', 1, 'mp3', 0, 'x'); ALTER TABLE songs DROP COLUMN mbAlbum; ALTER TABLE songs DROP COLUMN mbArtist; ALTER TABLE songs DROP COLUMN mbAlbumArtist; DROP TABLE no_image; DROP TABLE online_lyrics; ALTER TABLE inbox DROP COLUMN remove; PRAGMA user_version = 1")
+    db.exec("INSERT INTO songs (id, path, mtime, size, title, artist, mainArtist, duration, suffix, created, search) VALUES ('so-alt', 'Sampler/01.mp3', 0, 0, 'x', 'x', 'x', 1, 'mp3', 0, 'x'); ALTER TABLE songs DROP COLUMN mbAlbum; ALTER TABLE songs DROP COLUMN mbArtist; ALTER TABLE songs DROP COLUMN mbAlbumArtist; DROP TABLE no_image; DROP TABLE online_lyrics; ALTER TABLE inbox DROP COLUMN remove; ALTER TABLE songs DROP COLUMN mbRecording; ALTER TABLE songs DROP COLUMN tagCredits; ALTER TABLE songs DROP COLUMN titled; DROP TABLE song_credits; DROP TABLE song_artists; PRAGMA user_version = 1")
     db.close()
     const again = openDb(dir, root)
     expect(again.prepare('SELECT path FROM songs').get()!.path).toBe(join(root, 'Sampler/01.mp3'))

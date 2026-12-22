@@ -1,4 +1,5 @@
 import { loose } from './library/db.ts'
+import type { Credit, CreditData } from './library/credits.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -134,6 +135,40 @@ export class MusicBrainz {
     const page = await this.get(`release-group?artist=${id}&inc=artist-credits&limit=100`)
     const credits = (page['release-groups'] ?? []).flatMap((g: any) => g['artist-credit'] ?? []).filter((c: any) => c.artist?.id === id).map((c: any) => c.name)
     return [...new Set<string>([a.name, ...(a.aliases ?? []).map((x: any) => x.name), ...credits].filter(Boolean))]
+  }
+
+  /**
+   * Wer an einer Aufnahme beteiligt ist. Ohne ID wird sie gesucht, dann müssen Titel, Künstler und Länge passen.
+   * Läuft am Zwischenspeicher vorbei, denn das Ergebnis merkt sich die Bibliothek selbst.
+   */
+  async credits(q: { title: string; artists: string[]; seconds: number; recording?: string }, same: (a: string, b: string) => boolean): Promise<CreditData | null> {
+    const lost = (err: unknown) => { if (err instanceof DiscoverError && err.status === 404) return null; throw err }
+    const load = (id: string) => this.queued(`recording/${id}?inc=artist-credits+artist-rels+work-rels+work-level-rels`).catch(lost)
+    let r = q.recording ? await load(q.recording) : null
+    if (!r) {
+      const names = q.artists.slice(0, 5)
+      const by = names.flatMap((n) => [`artist:${quote(n)}`, `artistname:${quote(n)}`, `creditname:${quote(n)}`]).join(' OR ')
+      const { recordings = [] } = await this.queued(`recording?query=${encodeURIComponent(`(${spellings(q.title).map((t) => `recording:${quote(t)}`).join(' OR ')}) AND (${by})`)}&limit=25`)
+      const near = (x: any) => (x.length ? Math.abs(x.length / 1000 - q.seconds) : 99)
+      const hit = recordings.filter((x: any) => same(x.title, q.title) && near(x) <= 5 && (x['artist-credit'] ?? []).some((c: any) => names.some((n) => same(c.name ?? '', n) || same(c.artist?.name ?? '', n))))
+        .sort((a: any, b: any) => near(a) - near(b))[0]
+      r = hit && (await load(hit.id))
+    }
+    if (!r) return null
+    // Wer sich umbenannt hat, behält den Namen, unter dem er in der Bibliothek steht.
+    const mine = (c: any) => q.artists.some((n) => [c.name, c.artist?.name].some((x) => loose(x ?? '') === loose(n)))
+    const main = (r['artist-credit'] ?? []).map((c: any) => ({ name: mine(c) ? q.artists[0]! : String(c.name ?? c.artist?.name ?? ''), join: String(c.joinphrase ?? '') })).filter((m: any) => m.name)
+    const people = (list: any[] = []) => list.filter((x) => x['target-type'] === 'artist' && x.artist?.name)
+    const relations = [...people(r.relations), ...(r.relations ?? []).filter((x: any) => x.work).flatMap((x: any) => people(x.work.relations))]
+    const others = new Map<string, Credit>()
+    for (const x of relations) {
+      const name = String(x['target-credit'] || x.artist.name)
+      const note = (x.attributes ?? []).join(', ') || undefined
+      const known = others.get(`${x.type}|${name}`)
+      if (known) known.note = [known.note, note].filter(Boolean).join(', ') || undefined
+      else others.set(`${x.type}|${name}`, { name, role: String(x.type), ...(note && { note }) })
+    }
+    return { main, others: [...others.values()].slice(0, 100), source: 'MusicBrainz' }
   }
 
   async findAlbum(title: string, artist: string | string[], same: (a: string, b: string) => boolean): Promise<string> {

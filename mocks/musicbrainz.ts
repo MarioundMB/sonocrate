@@ -14,6 +14,17 @@ const credits = (a: any) => [{ name: a.artistName, joinphrase: '', artist: { id:
 /** Früherer Name, der nur noch auf alten Veröffentlichungen steht, wie bei jemandem, der sich umbenannt hat */
 const FORMER = { name: 'TJ_Kante', now: 'Hafenkante' }
 
+/** Aufnahmen mit Rollen. Die erste passt zur Testmusik, bei der zweiten steht der Producer in der Datei als Künstler. */
+const person = (name: string) => ({ id: `p-${name}`, name })
+const rel = (type: string, name: string, attributes: string[] = []) => ({ type, attributes, 'target-type': 'artist', 'target-credit': '', artist: person(name) })
+export const RECORDINGS: Record<string, any> = {
+  '22222222-0000-4000-8000-000000000001': {
+    id: '22222222-0000-4000-8000-000000000001', title: 'Nachtschicht', length: 2000,
+    'artist-credit': [{ name: 'Kante', joinphrase: ' feat. ', artist: person('Kante') }, { name: 'Mira Sol', joinphrase: '', artist: person('Mira Sol') }],
+    relations: [rel('producer', 'Beatwerk'), rel('producer', 'Karla', ['co']), rel('mix', 'Ole Pult'), { type: 'performance', 'target-type': 'work', attributes: [], work: { title: 'Nachtschicht', relations: [rel('composer', 'Kante'), rel('lyricist', 'Kante')] } }],
+  },
+}
+
 export const mbCalls: { path: string; agent: string }[] = []
 /** Auf `true` antwortet alles mit 503, wie bei zu vielen Anfragen. */
 export const mbState = { busy: false }
@@ -55,7 +66,11 @@ export function startMusicBrainz(port: number): Promise<Server> {
       const [titles, names] = [all.filter(([f]) => f === 'releasegroup').map(([, v]) => v), all.filter(([f]) => f !== 'releasegroup').map(([, v]) => v)]
       return send({ 'release-groups': catalog.albums.filter((a) => titles.includes(a.title.toLowerCase()) && names.includes(a.artist.artistName.toLowerCase())).map((a) => ({ ...group(a), 'artist-credit': credits(a.artist) })) })
     }
+    if (kind === 'recording' && id) return RECORDINGS[id] ? send(RECORDINGS[id]) : send({ error: 'Not Found' }, 404)
     if (kind === 'recording') {
+      const asked = [...q.get('query')!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!)
+      const own = Object.values(RECORDINGS).filter((x: any) => asked.includes(x.title) && x['artist-credit'].some((c: any) => asked.includes(c.name)))
+      if (own.length) return send({ recordings: own.map((x: any) => ({ id: x.id, title: x.title, length: x.length, 'artist-credit': x['artist-credit'] })) })
       // Songs heißen hier „<Album>, Teil 3“
       const [title, ...names] = [...q.get('query')!.matchAll(/(?<!status):"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!)
       const a = catalog.albums.find((x) => title!.startsWith(`${x.title}, Teil`) && names.includes(x.artist.artistName))
