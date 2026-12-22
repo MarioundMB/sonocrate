@@ -321,8 +321,35 @@ describe('Ansehen vor dem Anfragen', () => {
     expect(mbCalls).toHaveLength(0)
     await get(h, 'match/dz-9001?fresh=1')
     expect(mbCalls.length).toBeGreaterThan(0)
-    // Lidarr versteht diese IDs nicht.
-    expect((await ask(h, 'dz-9001')).statusCode).toBe(400)
+    // Lidarr versteht diese IDs nicht, also geht so etwas nie an ihn.
+    calls.length = 0
+    expect((await ask(h, 'dz-9001')).statusCode).toBe(422)
+    expect((await ask(h, 'dz-501', 'artist')).statusCode).toBe(400)
+    expect(calls.filter((c) => c.path === '/album')).toHaveLength(0)
+  })
+  it('legt MusicBrainz und Deezer zusammen, ohne etwas doppelt zu zeigen', async () => {
+    const h = await login('gast')
+    const a = (await get(h, `artist/${artist('Hafenkante')}`)).json()
+    expect(a.deezer).toBe('dz-503')
+    expect(a.groups.filter((g: any) => g.title === 'Ebbe')).toHaveLength(1)
+    expect(a.groups.find((g: any) => g.title === 'Gezeiten (Deluxe)').id).toBe('dz-9005')
+    // Kein gemeinsames Album: vielleicht nur ein Namensvetter, dann bleibt er weg.
+    expect((await get(h, `artist/${artist('Marla Venn')}`)).json().deezer).toBeUndefined()
+  })
+  it('findet einzelne Songs und fragt Deezer-Treffer direkt aus der Suche an', async () => {
+    const fresh = await make()
+    const h = await login('demo', fresh)
+    const items = (await get(h, 'search?term=hafenkante%20teil%203', fresh)).json().items
+    expect(items).toMatchObject([
+      { kind: 'album', foreignId: 'dz-9004', title: 'Ebbe, Teil 3', albumType: 'Song', from: 'Ebbe', requested: null },
+      { kind: 'album', foreignId: 'dz-9005', title: 'Gezeiten (Deluxe), Teil 3', from: 'Gezeiten (Deluxe)' },
+    ])
+    const row = await ask(h, 'dz-9004', 'album', fresh)
+    expect(row.statusCode).toBe(201)
+    expect(row.json()).toMatchObject({ foreignId: album('Ebbe'), title: 'Ebbe' })
+    expect((await get(h, 'search?term=hafenkante%20teil%203', fresh)).json().items[0].requested).toBe('approved')
+    expect((await ask(h, 'dz-9004', 'album', fresh)).statusCode).toBe(409)
+    await fresh.close()
   })
   const bulk = async (h: object, id: string, kind: string) => {
     const res = await app.inject({ method: 'POST', url: `/api/discover/artist/${id}/request`, headers: h as any, payload: { kind } })
@@ -336,7 +363,7 @@ describe('Ansehen vor dem Anfragen', () => {
   it('fragt alle Alben oder Singles eines Künstlers auf einmal an', async () => {
     const h = await login('demo')
     const kante = artist('Hafenkante')
-    expect(await bulk(h, kante, 'album')).toMatchObject({ total: 2, added: 2, unknown: 0, error: null })
+    expect(await bulk(h, kante, 'album')).toMatchObject({ total: 3, added: 2, unknown: 0, error: null })
     expect((await bulk(h, kante, 'album')).statusCode).toBe(400)
     // Dieselben Alben über Deezer sind schon angefragt.
     await get(h, 'match/dz-9004')

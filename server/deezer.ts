@@ -64,10 +64,17 @@ export class Deezer {
 
   async search(text: string): Promise<LookupItem[]> {
     const q = encodeURIComponent(text)
-    const [artists, albums] = await Promise.all([this.get(`search/artist?q=${q}&limit=6`), this.get(`search/album?q=${q}&limit=18`)])
+    const [artists, albums, tracks] = await Promise.all([this.get(`search/artist?q=${q}&limit=6`), this.get(`search/album?q=${q}&limit=18`), this.get(`search/track?q=${q}&limit=25`)])
+    // Songs, deren Album nicht ohnehin dasteht, jeder nur einmal
+    const seen = new Set<string>((albums.data ?? []).map((a: any) => String(a.id)))
+    const songs = (tracks.data ?? []).filter((t: any) => {
+      const key = `${loose(t.artist?.name ?? '')}|${loose(t.title ?? '')}`
+      return t.album?.id && !seen.has(String(t.album.id)) && !seen.has(key) && seen.add(key) && seen.add(String(t.album.id))
+    }).slice(0, 10)
     return [
       ...(artists.data ?? []).map((a: any) => ({ kind: 'artist' as const, foreignId: `dz-${a.id}`, title: a.name, artist: a.name, cover: picture(a.picture_medium), inLidarr: false })),
       ...(albums.data ?? []).map((a: any) => ({ kind: 'album' as const, foreignId: `dz-${a.id}`, title: a.title, artist: a.artist?.name ?? '', albumType: TYPE[a.record_type], cover: picture(a.cover_medium), inLidarr: false })),
+      ...songs.map((t: any) => ({ kind: 'album' as const, foreignId: `dz-${t.album.id}`, title: t.title, artist: t.artist?.name ?? '', albumType: 'Song', from: loose(t.album.title ?? '') === loose(t.title) ? undefined : t.album.title, cover: picture(t.album.cover_medium), inLidarr: false })),
     ]
   }
 
@@ -103,6 +110,19 @@ export class Deezer {
     }
   }
 
+  /**
+   * Derselbe Künstler wie bei MusicBrainz. Der Name allein reicht nicht, Namensvettern sind häufig:
+   * Mindestens eine Veröffentlichung muss übereinstimmen.
+   */
+  async twin(name: string, titles: string[], same: (a: string, b: string) => boolean): Promise<(DiscoverArtist & { cover?: string }) | null> {
+    const { data = [] } = await this.get(`search/artist?q=${encodeURIComponent(name)}&limit=25`)
+    const near = data.filter((a: any) => loose(a.name) === loose(name)).sort((a: any, b: any) => (b.nb_fan ?? 0) - (a.nb_fan ?? 0)).slice(0, 3)
+    for (const a of near) {
+      const artist = await this.artist(String(a.id))
+      if (artist.groups.some((g) => titles.some((t) => same(g.title, t)))) return artist
+    }
+    return null
+  }
   /**
    * Der Künstler mit genau diesem Namen. Gleichnamige sind häufig, dann zählt der mit den meisten Fans.
    * `sure`: nur, wenn kein anderer in Frage kommt. Nötig, sobald ohne Nachfrage etwas übernommen wird.

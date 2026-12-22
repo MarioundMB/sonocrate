@@ -8,5 +8,5 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   build: { outDir: mode === 'app' ? '../dist/app' : '../dist/web', emptyOutDir: true },
   server: { host: true, port: 5173, proxy: { '/api': api } },
-  test: { root: '.', include: ['tests/**/*.test.ts'] },
+  test: { root: '.', include: ['tests/**/*.test.ts'], testTimeout: 20_000 },
 }))

@@ -11,6 +11,8 @@ export interface LookupItem {
   year?: number
   albumType?: string
   cover?: string
+  /** Bei einem einzelnen Song: das Album, das dafür geladen wird */
+  from?: string
   inLidarr: boolean
 }
 

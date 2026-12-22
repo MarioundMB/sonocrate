@@ -14,7 +14,7 @@ import { Deezer, deezerId } from './deezer.ts'
 import { DeviceError, Devices } from './devices.ts'
 import { NET, type Net } from './speakers/scan.ts'
 import { Speakers } from './speakers/speakers.ts'
-import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
+import { DiscoverError, MusicBrainz, type DiscoverArtist, type DiscoverGroup } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
 import { plainTitle } from './library/transfers.ts'
@@ -812,16 +812,30 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     if (!isMbid(id)) throw new HttpError(400, 'Ungültige Adresse')
     return id.toLowerCase()
   }
+  /** Ein Remix ist nicht das Original. */
+  const variant = (s: string) => /\b(remix|live|acoustic|instrumental|karaoke|sped up|slowed)\b/i.exec(s)?.[1]?.toLowerCase()
+  const sameRelease = (a: string, b: string) => plainTitle(a) === plainTitle(b) && variant(a) === variant(b)
+  /** Alles von einem Künstler: MusicBrainz, ergänzt um das, was nur Deezer kennt */
+  const everything = async (id: string): Promise<DiscoverArtist & { cover?: string; deezer?: string }> => {
+    const dz = deezerId(id)
+    if (dz) return deezer.artist(dz)
+    const artist = await musicbrainz.artist(mbid(id))
+    const twin = await Promise.race([
+      deezer.twin(artist.name, artist.groups.map((g) => g.title), sameRelease).catch(() => null),
+      // Ist Deezer langsam, zeigen wir lieber schon einmal den Rest.
+      new Promise<null>((r) => setTimeout(r, 6000, null).unref()),
+    ])
+    if (!twin) return artist
+    const short = (k: string) => k === 'single' || k === 'ep'
+    // Deezer nennt auch Livealben und Sammlungen einfach „Album“.
+    const known = (g: DiscoverGroup) => artist.groups.some((m) => sameRelease(m.title, g.title) && (m.kind === g.kind || !['album', 'ep', 'single'].includes(m.kind) || (short(m.kind) && short(g.kind))))
+    const groups = [...artist.groups, ...twin.groups.filter((g) => !known(g))].sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+    return { ...artist, groups, cover: twin.cover, deezer: twin.id }
+  }
   app.get<{ Params: { id: string } }>('/api/discover/artist/:id', async (req) => {
     await requireUser(req)
     needLidarr()
-    const dz = deezerId(req.params.id)
-    if (dz) {
-      const artist = await deezer.artist(dz)
-      const marks = await mark(req, artist.name, artist.id, artist.groups)
-      return { ...artist, requested: null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
-    }
-    const artist = await musicbrainz.artist(mbid(req.params.id))
+    const artist = await everything(req.params.id)
     const marks = await mark(req, artist.name, artist.id, artist.groups)
     return { ...artist, requested: store.byForeignId(artist.id)?.decision ?? null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
   })
@@ -843,7 +857,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     await requireUser(req)
     needLidarr()
     const term = String(req.query.term ?? '').trim().slice(0, 200)
-    return { items: term.length < 2 ? [] : (await deezer.search(term)).map((i) => ({ ...i, requested: null })) }
+    return { items: term.length < 2 ? [] : (await deezer.search(term)).map((i) => ({ ...i, requested: (i.kind === 'album' && requestedAs(i.foreignId)?.decision) || null })) }
   })
   /** Kann Lidarr dieses Deezer-Album laden, und unter welcher ID? */
   app.get<{ Params: { id: string }; Querystring: { fresh?: string } }>('/api/discover/match/:id', async (req) => {
@@ -924,6 +938,15 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const user = await requireUser(req)
     needLidarr()
     const { kind, foreignId } = req.body ?? {}
+    const dz = kind === 'album' && deezerId(foreignId)
+    if (dz) {
+      const id = await loadable(dz)
+      // 422 heißt für die Oberfläche: auf der Albumseite steht, wie es trotzdem geht.
+      if (!id) throw new HttpError(422, 'Lidarr kennt das Album noch nicht')
+      const row = await requestItem(user, 'album', id)
+      reply.code(201)
+      return present(row)
+    }
     if ((kind !== 'album' && kind !== 'artist') || !(isMbid(foreignId) || (kind === 'album' && isPluginId(foreignId)))) throw new HttpError(400, 'Ungültige Anfrage')
     const row = await requestItem(user, kind, foreignId)
     reply.code(201)
@@ -947,8 +970,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     needLidarr()
     const kind = BULK_KINDS.find((k) => k === req.body?.kind)
     if (!kind) throw new HttpError(400, 'Ungültige Anfrage')
-    const dz = deezerId(req.params.id)
-    const artist = dz ? await deezer.artist(dz) : await musicbrainz.artist(mbid(req.params.id))
+    const artist = await everything(req.params.id)
     const groups = artist.groups.filter((g) => g.kind === kind)
     const marks = await mark(req, artist.name, artist.id, groups)
     const todo = groups.filter((_, i) => !marks[i]!.libraryId && !marks[i]!.inLidarr && !marks[i]!.requested)

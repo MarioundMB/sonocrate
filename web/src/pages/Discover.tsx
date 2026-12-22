@@ -16,10 +16,10 @@ const FILTER = [
 ] as const
 
 const isDeezer = (id: string) => id.startsWith('dz-')
-const Source = ({ path, id }: { path: 'artist' | 'album'; id: string }) => isDeezer(id) ? (
+const Source = ({ path, id, deezer }: { path: 'artist' | 'album'; id: string; deezer?: string }) => isDeezer(id) ? (
   <p className="rights">Daten und Bilder von <a href={`https://www.deezer.com/${path}/${id.slice(3)}`} target="_blank" rel="noreferrer">Deezer</a></p>
 ) : (
-  <p className="rights">Daten von <a href={`https://musicbrainz.org/${path === 'album' ? 'release-group' : path}/${id}`} target="_blank" rel="noreferrer">MusicBrainz</a>, Cover aus dem Cover Art Archive</p>
+  <p className="rights">Daten von <a href={`https://musicbrainz.org/${path === 'album' ? 'release-group' : path}/${id}`} target="_blank" rel="noreferrer">MusicBrainz</a>{deezer && <> und <a href={`https://www.deezer.com/artist/${deezer.slice(3)}`} target="_blank" rel="noreferrer">Deezer</a></>}, Cover aus dem Cover Art Archive{deezer && ' und von Deezer'}</p>
 )
 const state = (g: DiscoverGroup) => (g.libraryId ? 'In deiner Bibliothek' : g.requested ? 'Angefragt' : g.inLidarr ? 'In Lidarr' : null)
 
@@ -69,8 +69,8 @@ export function DiscoverArtistPage() {
           {a.more && <p className="muted">Hier stehen die ersten {a.groups.length}. Weitere findest du über die Suche.</p>}
         </section>
       )}
-      {!isDeezer(a.id) && <MoreAtDeezer name={a.name} />}
-      <Source path="artist" id={a.id} />
+      {!isDeezer(a.id) && !a.deezer && <MoreAtDeezer name={a.name} />}
+      <Source path="artist" id={a.id} deezer={a.deezer} />
     </div>
   )
 }

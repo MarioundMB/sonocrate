@@ -66,6 +66,8 @@ export interface UserRow { username: string; isAdmin: boolean; created: number }
 export interface ImportResult { playlists: number; skipped: number; stars: number; plays: number; missing: string[] }
 export interface LookupItem {
   kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year?: number
+  /** Bei einem einzelnen Song: das Album, das dafür geladen wird */
+  from?: string
   albumType?: string; cover?: string; inLidarr: boolean; requested: string | null
 }
 export interface DiscoverGroup {
@@ -76,6 +78,8 @@ export interface DiscoverGroup {
 export interface DiscoverArtist {
   id: string; name: string; note?: string; type?: string; country?: string; from?: string; to?: string
   requested: string | null; more: boolean; groups: DiscoverGroup[]; cover?: string
+  /** Sein Eintrag bei Deezer, wenn dessen Veröffentlichungen mit dabei sind */
+  deezer?: string
 }
 export interface Bulk { done: number; total: number; added: number; unknown: number; error: string | null; running: boolean }
 export interface DiscoverAlbum extends DiscoverGroup {
