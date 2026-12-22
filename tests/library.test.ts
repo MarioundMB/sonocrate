@@ -44,7 +44,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'kaputt.flac'), 'das ist keine Musik')
   resetNavidrome()
   nd = await startNavidrome(0)
-  app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', NAVIDROME_URL: `http://127.0.0.1:${(nd.address() as AddressInfo).port}` }))
+  app = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', NAVIDROME_URL: `http://127.0.0.1:${(nd.address() as AddressInfo).port}` }))
 }, 60_000)
 afterAll(async () => {
   await app.close()
@@ -435,7 +435,7 @@ describe('Übernahme aus Navidrome', () => {
 describe('Demo-Server', () => {
   it('hat ein geschütztes Gastkonto und keine Anfragen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-demo-'))
-    const demo = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
+    const demo = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
     const info = (await demo.inject('/api/info')).json()
     expect(info).toMatchObject({ setup: true, demo: { username: 'demo' } })
     const boss = cookieOf(await demo.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))

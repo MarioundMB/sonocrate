@@ -31,7 +31,7 @@ const files = (dir = music): string[] => readdirSync(dir, { recursive: true, wit
 beforeAll(async () => {
   tag(join(music, 'Kante', 'Heute (2026)', '01 Neu.mp3'), { title: 'Neu', artist: 'Kante', album: 'Heute', track: '1', date: '2026' })
   tag(join(inbox, 'Uralt', '01.mp3'), { title: 'Uralt', artist: 'Opa', album: 'Früher' })
-  app = await buildApp(loadConfig({ MUSIC_DIR: music, DATA_DIR: data, SCAN_MINUTES: '0', INBOX_WAIT_MINUTES: '0', ONLINE: 'false' }))
+  app = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: music, DATA_DIR: data, SCAN_MINUTES: '0', INBOX_WAIT_MINUTES: '0', ONLINE: 'false' }))
   const cookie = (r: any) => ({ cookie: `${r.cookies[0].name}=${r.cookies[0].value}` })
   admin = cookie(await call('POST', '/api/setup', { username: 'chef', password: 'geheim-genug' }, {}))
   await call('POST', '/api/users', { username: 'gast', password: 'geheim-genug' })

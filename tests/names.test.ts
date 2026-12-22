@@ -29,7 +29,7 @@ describe('Künstler mit mehreren Namen', () => {
   const rest = async (path: string) => (await call('GET', `/api/rest/${path}`)).json()
   const artists = async () => (await rest('getArtists')).artists.index.flatMap((i: any) => i.artist) as any[]
   const id = async (name: string) => (await artists()).find((a) => a.name === name)?.id as string
-  const start = () => buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key' }))
+  const start = () => buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key' }))
   const scan = async () => {
     await call('POST', '/api/library/scan', {})
     while ((await call('GET', '/api/library')).json().scanning) await new Promise((r) => setTimeout(r, 30))

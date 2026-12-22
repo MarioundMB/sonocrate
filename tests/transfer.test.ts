@@ -99,7 +99,7 @@ describe('Playlists übertragen', () => {
     tag('Karla', 'Haus', 'Da 2')
     resetLidarr()
     servers = [await startLidarr(0), await startMusicBrainz(0)]
-    app = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, MAX_OPEN_REQUESTS: '1' }))
+    app = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: dataDir, SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, MAX_OPEN_REQUESTS: '1' }))
     const cookie = (r: any) => ({ cookie: `${r.cookies[0].name}=${r.cookies[0].value}` })
     admin = cookie(await app.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
     await call('POST', '/api/users', admin, { username: 'gast', password: 'geheim-genug' })
@@ -153,7 +153,7 @@ describe('Playlists übertragen', () => {
     expect((await call('POST', `/api/transfers/${id}/request`, guest, { albums })).statusCode).toBe(429)
   })
   it('fragt mit Haken von allein an und stößt die Suche an, die Lidarr bei neuen Künstlern auslässt', async () => {
-    const other = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-auto-')), SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', LIDARR_POLL_SECONDS: '0.1', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}` }))
+    const other = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-auto-')), SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', LIDARR_POLL_SECONDS: '0.1', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}` }))
     const ask = async (method: any, url: string, payload?: object, headers = h) => other.inject({ method, url, headers, payload })
     const h: Record<string, string> = {}
     const c = (await ask('POST', '/api/setup', { username: 'chef', password: 'geheim-genug' })).cookies[0]!
