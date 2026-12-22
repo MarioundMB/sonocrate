@@ -63,7 +63,7 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Falscher Künstler?** Unter „Bearbeiten“ und „Zuordnen“ legst du fest, wer gemeint ist. Danach stimmt auch „Was fehlt mir?“.
 
-**Zweite Datenbank:** Was MusicBrainz nicht kennt, zeigt die Suche unter „Mehr bei Deezer“, mit allen Alben und Titellisten. Von dort kommen auch fehlende Cover und Künstlerbilder. Laden kann Lidarr nur, was bei MusicBrainz steht. Fehlt ein Album dort, führt ein Knopf zum vorausgefüllten Eintrag.
+**Zweite Datenbank:** Was MusicBrainz nicht kennt, zeigt die Suche unter „Mehr bei Deezer“, mit allen Alben und Titellisten. Von dort kommen auch fehlende Cover und Künstlerbilder. Laden kann Lidarr nur, was bei MusicBrainz steht. Fehlt ein Album dort, führt ein Knopf zum vorausgefüllten Eintrag. Mit dem Lidarr-Plugin Tubifarry (Deezer und MetaMix eingeschaltet) gehen auch reine Deezer-Alben direkt. Auf jeder Künstlerseite lassen sich alle fehlenden Singles, EPs oder Alben auf einmal anfragen.
 
 **Playlist-Bilder:** Auf jeder eigenen Playlist gestaltest du ein Bild aus Mustern, Farben, Covern und Schrift oder lädst ein Foto hoch.
 

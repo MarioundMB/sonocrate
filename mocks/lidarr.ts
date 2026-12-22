@@ -25,6 +25,8 @@ for (const { artist, albums } of CATALOG) {
 
 /** Alles, was die App an Lidarr geschickt hat. Die Tests schauen hier hinein. */
 export const calls: { method: string; path: string; body: any }[] = []
+/** Schalter für die Tests: Plugin mit Deezer an, Singles im Profil erlaubt */
+export const lidarrState = { deezer: false, singles: false }
 let libArtists: any[] = []
 let libAlbums: any[] = []
 let queue: any[] = []
@@ -33,12 +35,13 @@ export function resetLidarr() {
   libArtists = []
   libAlbums = []
   queue = []
+  lidarrState.deezer = lidarrState.singles = false
 }
 
 const addArtist = (body: any) => {
   const found = libArtists.find((a) => a.foreignArtistId === body.foreignArtistId)
   if (found) return found
-  if (!body.rootFolderPath || !body.qualityProfileId || !body.metadataProfileId) return null
+  if (!(body.rootFolderPath || body.path) || !body.qualityProfileId || !body.metadataProfileId) return null
   const artist = { ...body, id: libArtists.length + 1, statistics: { trackFileCount: 0, percentOfTracks: 0 } }
   libArtists.push(artist)
   return artist
@@ -85,7 +88,8 @@ export function startLidarr(port: number): Promise<Server> {
       case 'GET /system/status': return send({ appName: 'Lidarr', version: '2.9.0' })
       case 'GET /rootfolder': return send([{ id: 1, path: '/music' }])
       case 'GET /qualityprofile': return send([{ id: 1, name: 'Lossless' }])
-      case 'GET /metadataprofile': return send([{ id: 1, name: 'Standard' }])
+      case 'GET /metadataprofile': return send([{ id: 1, name: 'Standard', primaryAlbumTypes: ['Album', 'EP', 'Single'].map((name) => ({ albumType: { name }, allowed: name === 'Album' || lidarrState.singles })) }])
+      case 'GET /metadata': return send([{ implementation: 'XbmcMetadata', implementationName: 'Kodi', enable: false }, ...(lidarrState.deezer ? [{ implementation: 'DeezerMetadataProxy', implementationName: 'Deezer', enable: true }, { implementation: 'MixedMetadataProxy', implementationName: 'MetaMix', enable: true }] : [])])
       case 'GET /queue': return send({ page: 1, records: queue })
       case 'GET /artist': return send(libArtists.filter((a) => !q.get('mbId') || a.foreignArtistId === q.get('mbId')))
       case 'GET /artist/:id': return send(libArtists.find((a) => a.id === Number(path.split('/')[2])))
@@ -97,6 +101,7 @@ export function startLidarr(port: number): Promise<Server> {
         return artist ? send(artist, 201) : send([{ errorMessage: 'Profil fehlt' }], 400)
       }
       case 'POST /album': {
+        if (body.foreignAlbumId.endsWith('@deezer') && !lidarrState.deezer) return send({ message: 'No proxy available' }, 500)
         const known = libArtists.some((a) => a.foreignArtistId === body.artist?.foreignArtistId)
         const artist = addArtist(body.artist)
         if (!artist) return send([{ errorMessage: 'Profil fehlt' }], 400)

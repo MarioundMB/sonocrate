@@ -21,6 +21,9 @@ export class LidarrError extends Error {}
 const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export const isMbid = (s: unknown): s is string => typeof s === 'string' && MBID.test(s)
 
+/** So heißen Alben aus Deezer in Lidarr, wenn das Plugin Tubifarry sie liefert. */
+export const isPluginId = (s: unknown): s is string => typeof s === 'string' && /^\d{1,12}@deezer$/.test(s)
+
 const cover = (r: any): string | undefined => {
   const images: any[] = r.images ?? []
   const pick = images.find((i) => ['cover', 'poster'].includes(i.coverType)) ?? images[0]
@@ -48,8 +51,11 @@ const artistItem = (a: any): LookupItem => ({
   inLidarr: !!a.id && !!a.monitored,
 })
 
+const hidesSingles = (profile: any) => ['Single', 'EP'].some((t) => (profile.primaryAlbumTypes ?? []).some((x: any) => x.albumType?.name === t && !x.allowed))
+
 export class Lidarr {
   constructor(private cfg: LidarrConfig) {}
+  private plugin: { at: number; on: Promise<boolean> } | null = null
 
   /** Prüft Adresse und Schlüssel und liefert, was man einstellen kann. */
   async options() {
@@ -59,7 +65,7 @@ export class Lidarr {
       this.req<any[]>('GET', '/rootfolder'), this.req<any[]>('GET', '/qualityprofile'), this.req<any[]>('GET', '/metadataprofile'),
     ])
     const pick = (list: any[]) => list.map((p) => ({ id: p.id as number, name: p.name as string }))
-    return { version: status?.version ?? '', rootFolders: roots.map((f) => f.path as string), qualityProfiles: pick(quality), metadataProfiles: pick(metadata) }
+    return { version: status?.version ?? '', withoutSingles: metadata.filter((p) => hidesSingles(p)).map((p) => p.id as number), rootFolders: roots.map((f) => f.path as string), qualityProfiles: pick(quality), metadataProfiles: pick(metadata) }
   }
 
   private async req<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -131,6 +137,48 @@ export class Lidarr {
     return { rootFolderPath, qualityProfileId, metadataProfileId }
   }
 
+  /** Kennt dieses Lidarr auch Deezer? Dazu müssen beide Teile des Plugins an sein: Deezer und MetaMix, das zwischen den Quellen verteilt. */
+  knowsDeezer(): Promise<boolean> {
+    if (this.plugin && Date.now() - this.plugin.at < 5 * 60_000) return this.plugin.on
+    const on = this.req<any[]>('GET', '/metadata').then((list) => {
+      const active = (list ?? []).filter((m) => m.enable).map((m) => `${m.implementation} ${m.implementationName}`)
+      return active.some((n) => /deezer/i.test(n)) && active.some((n) => /metamix|mixedmetadata/i.test(n))
+    }).catch(() => { this.plugin = null; return false })
+    this.plugin = { at: Date.now(), on }
+    return on
+  }
+  /** Blendet das benutzte Profil Singles oder EPs aus? `null`, wenn Lidarr nichts dazu sagt. */
+  async hidesSingles(): Promise<boolean | null> {
+    const list = await this.req<any[]>('GET', '/metadataprofile')
+    const mine = list.find((p) => p.id === this.cfg.metadataProfileId) ?? list[0]
+    return mine?.primaryAlbumTypes ? hidesSingles(mine) : null
+  }
+
+  /**
+   * Fügt ein Album hinzu, das nur das Plugin kennt. Über die Suche findet es IDs nicht zuverlässig,
+   * beim Hinzufügen holt es sich aber alles Weitere selbst.
+   */
+  async addFromDeezer(foreignId: string, album: { title: string; artist: string; artistId: string }): Promise<void> {
+    if (!(await this.knowsDeezer())) throw new LidarrError('Lidarr kennt Deezer nicht. Ist das Plugin noch an?')
+    const [existing] = await this.req<any[]>('GET', `/album?foreignAlbumId=${encodeURIComponent(foreignId)}`)
+    if (existing) return this.addAlbum(foreignId)
+    const { rootFolderPath, ...profiles } = await this.defaults()
+    const foreignArtistId = `${album.artistId}@deezer`
+    const artists = await this.req<any[]>('GET', '/artist')
+    // Steht derselbe Künstler schon über MusicBrainz in Lidarr, ist sein Ordner vergeben. Zwei dürfen sich keinen teilen.
+    const clash = !artists.some((a) => a.foreignArtistId === foreignArtistId) && artists.some((a) => a.artistName?.toLowerCase() === album.artist.toLowerCase())
+    const folder = album.artist.replace(/[<>:"/\\|?*\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '') || album.artistId
+    await this.req('POST', '/album', {
+      foreignAlbumId: foreignId, title: album.title, monitored: true, anyReleaseOk: true, images: [], releases: [],
+      addOptions: { searchForNewAlbum: true },
+      artist: {
+        foreignArtistId, artistName: album.artist, ...profiles, ...(clash ? { path: `${rootFolderPath.replace(/\/+$/, '')}/${folder} (Deezer)` } : { rootFolderPath }),
+        images: [], links: [], genres: [], tags: [], monitored: true, monitorNewItems: 'none',
+        addOptions: { monitor: 'none', albumsToMonitor: [foreignId], monitored: true, searchForMissingAlbums: false },
+      },
+    })
+  }
+
   async add(kind: Kind, foreignId: string): Promise<void> {
     return kind === 'album' ? this.addAlbum(foreignId) : this.addArtist(foreignId)
   }
@@ -140,7 +188,7 @@ export class Lidarr {
   }
 
   private async addAlbum(foreignId: string): Promise<void> {
-    const [existing] = await this.req<any[]>('GET', `/album?foreignAlbumId=${foreignId}`)
+    const [existing] = await this.req<any[]>('GET', `/album?foreignAlbumId=${encodeURIComponent(foreignId)}`)
     if (existing) {
       await this.monitorArtist(await this.req('GET', `/artist/${existing.artistId}`))
       await this.req('PUT', '/album/monitor', { albumIds: [existing.id], monitored: true })
@@ -203,7 +251,7 @@ export class Lidarr {
     const result = new Map<string, LidarrState>()
     await Promise.all(
       items.map(async ({ kind, foreignId }) => {
-        const path = kind === 'album' ? `/album?foreignAlbumId=${foreignId}` : `/artist?mbId=${foreignId}`
+        const path = kind === 'album' ? `/album?foreignAlbumId=${encodeURIComponent(foreignId)}` : `/artist?mbId=${foreignId}`
         const [hit] = await this.req<any[]>('GET', path)
         if (!hit) return void result.set(foreignId, 'missing')
         const queued = queue.records.some((r) => (kind === 'album' ? r.albumId : r.artistId) === hit.id)

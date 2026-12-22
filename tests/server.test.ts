@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { calls, catalog, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
+import { calls, catalog, lidarrState, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
 import { deezerAlbums, deezerCalls, deezerState, startDeezer } from '../mocks/deezer.ts'
 import { mbCalls, mbState, startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
@@ -323,6 +323,60 @@ describe('Ansehen vor dem Anfragen', () => {
     expect(mbCalls.length).toBeGreaterThan(0)
     // Lidarr versteht diese IDs nicht.
     expect((await ask(h, 'dz-9001')).statusCode).toBe(400)
+  })
+  const bulk = async (h: object, id: string, kind: string) => {
+    const res = await app.inject({ method: 'POST', url: `/api/discover/artist/${id}/request`, headers: h as any, payload: { kind } })
+    if (res.statusCode !== 202) return res
+    for (;;) {
+      const s = (await get(h, `artist/${id}/request`)).json()[kind]
+      if (!s.running) return s
+      await new Promise((r) => setTimeout(r, 20))
+    }
+  }
+  it('fragt alle Alben oder Singles eines Künstlers auf einmal an', async () => {
+    const h = await login('demo')
+    const kante = artist('Hafenkante')
+    expect(await bulk(h, kante, 'album')).toMatchObject({ total: 2, added: 2, unknown: 0, error: null })
+    expect((await bulk(h, kante, 'album')).statusCode).toBe(400)
+    // Dieselben Alben über Deezer sind schon angefragt.
+    await get(h, 'match/dz-9004')
+    expect((await get(h, 'artist/dz-503')).json().groups.find((g: any) => g.title === 'Ebbe').requested).toBe('approved')
+    // Ohne Plugin bleibt übrig, was MusicBrainz nicht kennt.
+    expect(await bulk(h, 'dz-501', 'single')).toMatchObject({ total: 1, added: 0, unknown: 1 })
+    expect((await bulk(h, 'dz-501', 'live')).statusCode).toBe(400)
+    expect((await bulk({}, 'dz-501', 'single')).statusCode).toBe(401)
+    // Gäste kommen nicht über ihre Obergrenze.
+    const small = await make({ MAX_OPEN_REQUESTS: '1' })
+    const g = await login('gast', small)
+    await small.inject({ method: 'POST', url: `/api/discover/artist/${artist('Velvet Antenna')}/request`, headers: g, payload: { kind: 'album' } })
+    await new Promise((r) => setTimeout(r, 300))
+    expect((await small.inject({ url: '/api/requests', headers: g })).json().items).toHaveLength(1)
+    await small.close()
+  })
+  it('gibt Deezer-Alben direkt an Lidarr, wenn dort das Plugin läuft', async () => {
+    const h = await login('demo')
+    expect((await ask(h, '9001@deezer')).statusCode).toBe(409)
+    lidarrState.deezer = true
+    const fresh = await make()
+    const d = await login('demo', fresh)
+    expect((await get(d, 'match/dz-9001', fresh)).json()).toEqual({ id: '9001@deezer', requested: null })
+    // Was MusicBrainz kennt, läuft weiter darüber.
+    expect((await get(d, 'match/dz-9004', fresh)).json().id).toBe(album('Ebbe'))
+    calls.length = 0
+    expect((await ask(d, '9001@deezer', 'album', fresh)).json()).toMatchObject({ title: 'Drumul spre casă', artist: 'Doina Lunca', year: 2021, status: 'searching' })
+    const post = calls.find((c) => c.path === '/album')!.body
+    expect(post).toMatchObject({ foreignAlbumId: '9001@deezer', monitored: true, artist: { foreignArtistId: '501@deezer', artistName: 'Doina Lunca', rootFolderPath: '/music', addOptions: { monitor: 'none', albumsToMonitor: ['9001@deezer'] } } })
+    expect((await get(d, 'artist/dz-501', fresh)).json().groups.find((g: any) => g.id === 'dz-9001').requested).toBe('approved')
+    // Steht der Künstler schon über MusicBrainz in Lidarr, bekommt der von Deezer einen eigenen Ordner.
+    await ask(d, album('Ebbe'), 'album', fresh)
+    calls.length = 0
+    await ask(d, '9005@deezer', 'album', fresh)
+    expect(calls.find((c) => c.path === '/album')!.body.artist).toMatchObject({ path: '/music/Hafenkante (Deezer)' })
+    for (const bad of ['9001@deezer/..', 'x@deezer', '@deezer']) expect((await ask(d, bad, 'album', fresh)).statusCode).toBe(400)
+    expect((await ask(d, '501@deezer', 'artist', fresh)).statusCode).toBe(400)
+    const config = (await fresh.inject({ url: '/api/lidarr/config', headers: d })).json()
+    expect(config).toMatchObject({ knowsDeezer: true, hidesSingles: true })
+    await fresh.close()
   })
   it('kommt mit Deezers Fehlern klar und bleibt höflich', async () => {
     const h = await login('gast')

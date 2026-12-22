@@ -114,6 +114,15 @@ export class Deezer {
     }
     return null
   }
+  /** Die Veröffentlichung zu einem Song, oft eine Single */
+  async songAlbum(q: { title: string; artists: string[] }, same: (a: string, b: string) => boolean): Promise<{ id: string; title: string; artist: string } | null> {
+    for (const name of q.artists.slice(0, 3)) {
+      const { data = [] } = await this.get(`search/track?q=${encodeURIComponent(`${name} ${q.title}`)}&limit=25`)
+      const hit = data.find((t: any) => same(t.title ?? '', q.title) && loose(t.artist?.name ?? '') === loose(name) && t.album?.id)
+      if (hit) return { id: `dz-${hit.album.id}`, title: hit.album.title, artist: hit.artist.name }
+    }
+    return null
+  }
   /** Cover zu einem Album, nur wenn Titel und Künstler stimmen */
   async albumCover(title: string, names: string[]): Promise<string | null> {
     for (const name of names.slice(0, 3)) {

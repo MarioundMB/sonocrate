@@ -5,7 +5,7 @@ import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
-import { isMbid, Lidarr, LidarrError, type Kind, type LidarrConfig, type LidarrState } from './lidarr.ts'
+import { isMbid, isPluginId, Lidarr, LidarrError, type Kind, type LidarrConfig, type LidarrState, type LookupItem } from './lidarr.ts'
 import { importNavidrome } from './library/import.ts'
 import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
@@ -25,6 +25,9 @@ import { Navidrome } from './navidrome.ts'
 import { COOKIE, decrypt, encrypt, loadKey, MAX_AGE_S, open, seal, type Session } from './session.ts'
 import { MEDIA, READ, SourceError, WRITE, type Params, type Source, type User } from './source.ts'
 import { Store, type RequestRow } from './store.ts'
+
+/** „dz-123“ heißt in Lidarr „123@deezer“ */
+const pluginId = (dz: string) => `${dz.slice(3)}@deezer`
 
 /** Vergleicht Albumtitel über Auflagen hinweg: „OK Computer (Remastered)“ ist „OK Computer“. */
 const albumKey = (s: string) => norm(s.replace(/\s*[([][^)\]]*(remaster|deluxe|edition|expanded|anniversary|bonus)[^)\]]*[)\]]/gi, '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || norm(s)
@@ -59,7 +62,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, ...JSON.parse(store.setting('online') ?? '{}') })
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover, deezer) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
-    find: (q) => musicbrainz.albumOf(q, (a, b) => plainTitle(a) === plainTitle(b)), wanted: () => !!lidarr,
+    find: async (q) => {
+      const sameTitle = (a: string, b: string) => plainTitle(a) === plainTitle(b)
+      const known = await musicbrainz.albumOf(q, sameTitle)
+      if (known || !(await lidarr?.knowsDeezer())) return known
+      const other = await deezer.songAlbum(q, sameTitle)
+      return other && { ...other, id: pluginId(other.id) }
+    }, wanted: () => !!lidarr,
   }, cfg.inboxWaitMinutes * 60_000) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
@@ -98,6 +107,10 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   const lookForFinished = async () => {
     const client = lidarr
     if (!client || !library) return
+    // Kommt Deezer in Lidarr neu dazu, haben Playlists mit unbekannten Songs wieder eine Chance.
+    const plugin = await client.knowsDeezer()
+    if (plugin && store.setting('lidarrDeezer') !== '1') library.transfers.retry()
+    store.setSetting('lidarrDeezer', plugin ? '1' : '0')
     const open = store.list().filter((r) => r.decision === 'approved' && !finished.has(r.foreignId) && Date.now() - r.createdAt < 14 * 86_400_000)
     if (!open.length) { firstLook = false; return }
     const idle: [string, number][] = []
@@ -682,8 +695,10 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   app.get('/api/lidarr/config', async (req) => {
     await requireAdmin(req)
     const c = lidarrConfig()
+    const [knowsDeezer, hidesSingles] = await Promise.all([lidarr?.knowsDeezer() ?? false, lidarr?.hidesSingles().catch(() => null) ?? null])
     // Den Schlüssel bekommt der Browser nie zurück.
     return {
+      knowsDeezer, hidesSingles,
       connected: !!c, url: c?.url ?? '', fromEnv: !!c && !savedLidarr(), autoApprove, demo: !!cfg.demo,
       rootFolder: c?.rootFolder ?? '', qualityProfileId: c?.qualityProfileId ?? null, metadataProfileId: c?.metadataProfileId ?? null,
     }
@@ -726,10 +741,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
 
   const forward = async (row: RequestRow) => {
     try {
-      await needLidarr().add(row.kind, row.foreignId)
+      if (isPluginId(row.foreignId)) {
+        const album = await deezer.album(parseInt(row.foreignId, 10).toString())
+        await needLidarr().addFromDeezer(row.foreignId, { title: album.title, artist: album.artist, artistId: album.artistId?.slice(3) ?? '' })
+      } else await needLidarr().add(row.kind, row.foreignId)
       return store.decide(row.id, 'approved')
     } catch (err) {
-      if (!(err instanceof LidarrError)) throw err
+      if (!(err instanceof LidarrError || err instanceof DiscoverError)) throw err
       return store.decide(row.id, 'failed', err.message)
     }
   }
@@ -760,6 +778,19 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const pages = (await Promise.all([...ids].map((id) => (source.call('getArtist', session, { id }) as Promise<any>).catch(() => null)))).filter(Boolean)
     return new Map(pages.flatMap((p: any) => p.artist.album ?? []).map((a: any) => [albumKey(a.name), a.id]))
   }
+  /** Ein Deezer-Album ist unter seiner MusicBrainz- oder Plugin-ID angefragt. Welche das war, steht im Zwischenspeicher. */
+  const requestedAs = (id: string) => {
+    if (!deezerId(id)) return store.byForeignId(id)
+    const known = store.cached(`match:${id}`)?.data
+    return store.byForeignId(pluginId(id)) ?? (typeof known === 'string' ? store.byForeignId(known) : undefined)
+  }
+  /** Unter welcher ID Lidarr ein Deezer-Album laden kann: am liebsten über MusicBrainz, sonst über das Plugin */
+  const loadable = async (dz: string, fresh = false): Promise<string | null> => {
+    const album = await deezer.album(dz)
+    const id = await musicbrainz.match({ title: album.title, artists: album.artists, kind: album.kind, barcode: album.barcode }, (a, b) => plainTitle(a) === plainTitle(b), fresh)
+    if (id) store.cache(`match:dz-${dz}`, id)
+    return id ?? ((await needLidarr().knowsDeezer()) ? pluginId(`dz-${dz}`) : null)
+  }
   const mark = async (req: FastifyRequest, artist: string, artistId: string | undefined, ids: { id: string; title: string }[]) => {
     const [have, watched] = await Promise.all([
       owned(requireSession(req), artist, artistId).catch(() => new Map<string, string>()),
@@ -767,7 +798,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
       artistId && !deezerId(artistId) ? needLidarr().monitored(artistId).catch(() => new Set<string>()) : new Set<string>(),
     ])
     return ids.map((g) => ({
-      libraryId: have.get(albumKey(g.title)) ?? null, inLidarr: watched.has(g.id), requested: store.byForeignId(g.id)?.decision ?? null,
+      libraryId: have.get(albumKey(g.title)) ?? null, inLidarr: watched.has(g.id), requested: requestedAs(g.id)?.decision ?? null,
     }))
   }
   const mbid = (id: string) => {
@@ -807,14 +838,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const term = String(req.query.term ?? '').trim().slice(0, 200)
     return { items: term.length < 2 ? [] : (await deezer.search(term)).map((i) => ({ ...i, requested: null })) }
   })
-  /** Kennt MusicBrainz dieses Deezer-Album auch? Nur dann kann Lidarr es laden. */
+  /** Kann Lidarr dieses Deezer-Album laden, und unter welcher ID? */
   app.get<{ Params: { id: string }; Querystring: { fresh?: string } }>('/api/discover/match/:id', async (req) => {
     await requireUser(req)
     needLidarr()
     const dz = deezerId(req.params.id)
     if (!dz) throw new HttpError(400, 'Ungültige Adresse')
-    const album = await deezer.album(dz)
-    const id = await musicbrainz.match({ title: album.title, artists: album.artists, kind: album.kind, barcode: album.barcode }, (a, b) => plainTitle(a) === plainTitle(b), req.query.fresh === '1')
+    const id = await loadable(dz, req.query.fresh === '1')
     return { id, requested: (id && store.byForeignId(id)?.decision) || null }
   })
   const findArtist = async (name: string) => {
@@ -872,7 +902,12 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     if (store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     if (!user.isAdmin && store.countPending(user.username) >= cfg.maxOpenRequests)
       throw new HttpError(429, 'Du hast schon zu viele offene Anfragen')
-    const item = await needLidarr().describe(kind, foreignId)
+    let item: LookupItem
+    if (isPluginId(foreignId)) {
+      if (!(await needLidarr().knowsDeezer())) throw new HttpError(409, 'Dafür braucht Lidarr das Plugin mit Deezer')
+      const album = await deezer.album(parseInt(foreignId, 10).toString())
+      item = { kind: 'album', foreignId, title: album.title, artist: album.artist, year: album.year, cover: album.cover || undefined, inLidarr: false }
+    } else item = await needLidarr().describe(kind, foreignId)
     // describe() dauert. In der Zwischenzeit kann ein zweiter Klick angekommen sein.
     if (closing || store.byForeignId(foreignId)) throw new HttpError(409, 'Wurde schon angefragt')
     const row = store.add(item, user.username)
@@ -882,10 +917,64 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const user = await requireUser(req)
     needLidarr()
     const { kind, foreignId } = req.body ?? {}
-    if ((kind !== 'album' && kind !== 'artist') || !isMbid(foreignId)) throw new HttpError(400, 'Ungültige Anfrage')
+    if ((kind !== 'album' && kind !== 'artist') || !(isMbid(foreignId) || (kind === 'album' && isPluginId(foreignId)))) throw new HttpError(400, 'Ungültige Anfrage')
     const row = await requestItem(user, kind, foreignId)
     reply.code(201)
     return present(row)
+  })
+
+  // --- Alle Singles, EPs oder Alben eines Künstlers -------------------------------
+
+  /** Gerade die Musik mancher Länder gibt es fast nur als Singles. Einzeln wäre das mühsam. */
+  interface Bulk { done: number; total: number; added: number; unknown: number; error: string | null; running: boolean }
+  const bulks = new Map<string, Bulk>()
+  const bulkKey = (user: User, artist: string, kind: string) => `${user.username}|${artist}|${kind}`
+  const BULK_KINDS = ['album', 'ep', 'single'] as const
+  app.get<{ Params: { id: string } }>('/api/discover/artist/:id/request', async (req) => {
+    const user = await requireUser(req)
+    needLidarr()
+    return Object.fromEntries(BULK_KINDS.map((k) => [k, bulks.get(bulkKey(user, req.params.id, k)) ?? null]))
+  })
+  app.post<{ Params: { id: string }; Body: { kind?: unknown } }>('/api/discover/artist/:id/request', async (req, reply) => {
+    const user = await requireUser(req)
+    needLidarr()
+    const kind = BULK_KINDS.find((k) => k === req.body?.kind)
+    if (!kind) throw new HttpError(400, 'Ungültige Anfrage')
+    const dz = deezerId(req.params.id)
+    const artist = dz ? await deezer.artist(dz) : await musicbrainz.artist(mbid(req.params.id))
+    const groups = artist.groups.filter((g) => g.kind === kind)
+    const marks = await mark(req, artist.name, artist.id, groups)
+    const todo = groups.filter((_, i) => !marks[i]!.libraryId && !marks[i]!.inLidarr && !marks[i]!.requested)
+    const id = bulkKey(user, req.params.id, kind)
+    if (bulks.get(id)?.running) throw new HttpError(409, 'Die Anfragen laufen schon')
+    if (!todo.length) throw new HttpError(400, 'Es ist nichts mehr anzufragen')
+    const state: Bulk = { done: 0, total: todo.length, added: 0, unknown: 0, error: null, running: true }
+    if (bulks.size > 200) bulks.clear()
+    bulks.set(id, state)
+    void (async () => {
+      let failures = 0
+      for (const g of todo) {
+        if (closing || !lidarr) break
+        try {
+          const number = deezerId(g.id)
+          const foreignId = number ? await loadable(number) : g.id
+          if (!foreignId) state.unknown++
+          else if (!store.byForeignId(foreignId)) {
+            const row = await requestItem(user, 'album', foreignId)
+            if (row.decision === 'failed') state.error = row.error
+            else state.added++
+          }
+          failures = 0
+        } catch (err) {
+          state.error = (err as Error).message
+          // Die eigene Obergrenze ist erreicht, mehr geht jetzt nicht.
+          if (err instanceof HttpError && err.statusCode === 429) break
+          if (!(err instanceof HttpError) && ++failures >= 3) break
+        }
+        state.done++
+      }
+    })().catch(() => {}).finally(() => { state.running = false })
+    return reply.code(202).send({ count: todo.length })
   })
 
   // --- Playlists von anderen Diensten ---------------------------------------

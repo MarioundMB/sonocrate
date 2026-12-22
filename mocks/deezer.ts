@@ -36,6 +36,8 @@ export function startDeezer(port: number): Promise<Server> {
     const page = (list: any[]) => send({ data: list, total: list.length })
     if (kind === 'search' && id === 'artist') return page(deezerArtists.filter((a) => has(a.name)))
     if (kind === 'search' && id === 'album') return page(deezerAlbums.filter((a) => has(`${a.artist.name} ${a.title}`)).map(({ upc: _u, label: _l, release_date: _r, ...a }) => a))
+    if (kind === 'search' && id === 'track') return page(deezerAlbums.flatMap((a) => (a.record_type === 'single' ? [a.title] : [1, 2, 3, 4].map((n) => `${a.title}, Teil ${n}`))
+      .filter((t) => has(`${a.artist.name} ${t}`)).map((title) => ({ title, artist: a.artist, album: { id: a.id, title: a.title } }))))
     const none = { error: { type: 'DataException', message: 'no data', code: 800 } }
     if (kind === 'artist' && sub === 'albums') return page(deezerAlbums.filter((a) => a.artist.id === Number(id)).slice(Number(url.searchParams.get('index'))))
     if (kind === 'artist') return send(deezerArtists.find((a) => a.id === Number(id)) ?? none)

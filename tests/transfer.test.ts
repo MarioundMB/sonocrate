@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { calls, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
+import { startDeezer } from '../mocks/deezer.ts'
+import { calls, lidarrState, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
 import { startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
@@ -177,6 +178,24 @@ describe('Playlists übertragen', () => {
     expect(searches()).toEqual([{ name: 'AlbumSearch', albumIds: [1] }])
     expect(calls.filter((x) => x.path === '/album')).toHaveLength(2)
     await other.close()
+  })
+  it('findet mit dem Deezer-Plugin auch Songs, die MusicBrainz nicht kennt', async () => {
+    const deezer = await startDeezer(0)
+    resetLidarr()
+    const other = await buildApp(loadConfig({ MUSIC_DIR: root, DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-dz-')), SCAN_MINUTES: '0', ONLINE: 'false', LIDARR_URL: `http://127.0.0.1:${port(servers[0]!)}`, LIDARR_API_KEY: 'mock-key', LIDARR_POLL_SECONDS: '0.1', MUSICBRAINZ_URL: `http://127.0.0.1:${port(servers[1]!)}`, DEEZER_URL: `http://127.0.0.1:${port(deezer)}` }))
+    const c = (await other.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } })).cookies[0]!
+    const headers = { cookie: `${c.name}=${c.value}` }
+    const { ids } = (await other.inject({ method: 'POST', url: '/api/transfers', headers, payload: { name: 'RO', text: 'Doina Lunca - Lună plină' } })).json()
+    expect(ids).toHaveLength(1)
+    const read = async () => (await other.inject({ url: `/api/transfers/${ids[0]}`, headers })).json()
+    expect((await until(read, (x) => !x.searching)).unknown).toHaveLength(1)
+    // Das Plugin kommt später dazu. Der Zwischenspeicher dafür gilt fünf Minuten, ein neuer Client fragt gleich.
+    lidarrState.deezer = true
+    await other.inject({ method: 'PUT', url: '/api/lidarr/config', headers, payload: { url: `http://127.0.0.1:${port(servers[0]!)}`, apiKey: 'mock-key' } })
+    expect((await until(read, (x) => x.albums.length === 1)).albums[0]).toMatchObject({ id: '9002@deezer', title: 'Lună plină', artist: 'Doina Lunca' })
+    lidarrState.deezer = false
+    await other.close()
+    deezer.close()
   })
   it('meldet unlesbare Dateien verständlich', async () => {
     const res = await call('POST', '/api/transfers', admin, { text: 'quatsch' })

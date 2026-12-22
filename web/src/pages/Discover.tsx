@@ -1,12 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Check, ExternalLink, Play, RotateCw, UserSearch } from 'lucide-react'
-import { useState } from 'react'
+import { Check, ExternalLink, Play, Plus, RotateCw, UserSearch } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Cover, ErrorNote, Loading } from '../components/bits'
 import { CoverPicker } from '../components/CoverPicker'
 import { RequestButton } from '../components/RequestButton'
-import { api, fmtTime, fmtTotal, songCount, type DiscoverGroup } from '../lib/api'
-import { useDiscoverAlbum, useDiscoverArtist, useMe } from '../lib/queries'
+import { api, type Bulk, fmtTime, fmtTotal, songCount, type DiscoverGroup } from '../lib/api'
+import { queryClient, useDiscoverAlbum, useDiscoverArtist, useMe } from '../lib/queries'
 import { toastError } from '../lib/ui'
 
 const KIND: Record<DiscoverGroup['kind'], string> = { album: 'Album', ep: 'EP', single: 'Single', live: 'Live', compilation: 'Sammlung', other: 'Sonstiges' }
@@ -45,7 +45,7 @@ export function DiscoverArtistPage() {
         <div><span className="kind">Künstler</span><h1 className={a.name.length > 18 ? 'mid' : ''}>{a.name}</h1>
           <p>{[a.note, a.country, years].filter(Boolean).join(' · ')}{own > 0 && <><br />{own} davon in deiner Bibliothek</>}</p></div>
       </header>
-      {!isDeezer(a.id) && <div className="actions"><RequestButton kind="artist" id={a.id} title={a.name} requested={a.requested} label="Alle Alben anfragen" /></div>}
+      {!isDeezer(a.id) && <div className="actions"><RequestButton kind="artist" id={a.id} title={a.name} requested={a.requested} label="Ganzen Künstler anfragen" /></div>}
       {from && me?.isAdmin && me.source === 'eigen' && <p className="more-at"><span className="muted">Das ist jemand anderes?</span><button className="pill" onClick={() => setWrong(true)}><UserSearch size={16} />Künstler neu zuordnen</button></p>}
       {wrong && from && <CoverPicker id={from.id} name={from.name} round changed={false} start="wer" close={() => setWrong(false)} onIdentity={(chosen) => navigate(chosen ? `/entdecken/kuenstler/${chosen}` : `/artist/${from.id}`, { replace: true, state: { from } })} />}
       {!active ? <p className="muted">Zu diesem Künstler sind keine Veröffentlichungen bekannt.</p> : (
@@ -53,6 +53,7 @@ export function DiscoverArtistPage() {
           <div className="chips discover-chips">
             {filters.map((f) => <button key={f.id} className="chip" aria-pressed={f === active} onClick={() => setChosen(f.id)}>{f.label} {f.groups.length}</button>)}
           </div>
+          {active.id !== 'live' && active.id !== 'rest' && <AskAll artist={a.id} kind={active.id} label={active.label} open={active.groups.filter((g) => !state(g)).length} />}
           <div className="grid" key={active.id}>
             {active.groups.map((g) => {
               const s = state(g)
@@ -70,6 +71,29 @@ export function DiscoverArtistPage() {
       )}
       {!isDeezer(a.id) && <MoreAtDeezer name={a.name} />}
       <Source path="artist" id={a.id} />
+    </div>
+  )
+}
+
+/** Fragt alle Singles, EPs oder Alben an, die noch fehlen. Läuft auf dem Server weiter, auch wenn man die Seite verlässt. */
+function AskAll({ artist, kind, label, open }: { artist: string; kind: 'album' | 'ep' | 'single'; label: string; open: number }) {
+  const key = ['bulk', artist]
+  const path = `/api/discover/artist/${artist}/request`
+  const { data } = useQuery({ queryKey: key, staleTime: 0, refetchInterval: (q) => (Object.values(q.state.data ?? {}).some((b) => b?.running) ? 2000 : false), queryFn: () => api.get<Record<string, Bulk | null>>(path) })
+  const ask = useMutation({ mutationFn: () => api.post(path, { kind }), onError: toastError, onSettled: () => queryClient.invalidateQueries({ queryKey: key }) })
+  const b = data?.[kind]
+  const running = !!b?.running
+  const was = useRef(false)
+  useEffect(() => {
+    // Fertig: Jetzt stimmen die Häkchen an den Covern wieder.
+    if (was.current && !running) for (const k of ['discover', 'requests']) void queryClient.invalidateQueries({ queryKey: [k] })
+    was.current = running
+  }, [running])
+  if (running) return <p className="muted" role="status">{b!.done} von {b!.total} geprüft, {b!.added} angefragt. Das läuft auch weiter, wenn du die Seite schließt.</p>
+  return (
+    <div className="ask-all">
+      {b && <p role="status">{b.added} angefragt{b.unknown > 0 && `, ${b.unknown} kann Lidarr nicht laden`}.{b.error && ` ${b.error}`}</p>}
+      {open > 1 && <button className="pill" disabled={ask.isPending} onClick={() => { if (confirm(`${open} ${label} anfragen? Das kann viel Speicherplatz brauchen.`)) ask.mutate() }}><Plus size={16} />Alle {open} {label} anfragen</button>}
     </div>
   )
 }

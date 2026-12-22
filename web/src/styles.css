@@ -256,6 +256,8 @@ svg { display: block; flex: none; }
 .preview-tracks li:hover { background: #ffffff12; } .preview-tracks li > span, .preview-tracks time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .92rem; } .preview-tracks li > span { text-align: right; } .preview-tracks b { font-weight: 500; }
 .rights a { text-decoration: underline; } .lidarr h3 { margin: 28px 0 0; }
 .more-at { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .more-at .pill { min-height: 40px; }
+.ask-all { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; } .ask-all p { margin: 0; } .ask-all .pill { min-height: 40px; }
+.hint { margin: 0; padding: 12px 14px; border-radius: 8px; background: #ffffff12; font-size: .92rem; }
 .not-yet { flex: 1; min-width: 0; } .not-yet .pill { white-space: nowrap; }
 .done { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; white-space: nowrap; }
 .request-list { margin: 0 -8px; }

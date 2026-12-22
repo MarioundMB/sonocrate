@@ -27,10 +27,12 @@ export type LoginResult = Me & { token?: string; mediaToken?: string }
 export interface ServerInfo { app: string; source: Me['source']; setup: boolean; demo: { username: string; password: string } | null }
 export interface LidarrConfig {
   connected: boolean; url: string; fromEnv: boolean; autoApprove: boolean; demo: boolean
+  /** Plugin mit Deezer aktiv. `hidesSingles`: Das Profil lässt Singles oder EPs weg */
+  knowsDeezer: boolean; hidesSingles: boolean | null
   rootFolder: string; qualityProfileId: number | null; metadataProfileId: number | null
 }
 export interface LidarrOptions {
-  version: string; rootFolders: string[]
+  version: string; rootFolders: string[]; withoutSingles: number[]
   qualityProfiles: { id: number; name: string }[]; metadataProfiles: { id: number; name: string }[]
 }
 export interface MusicFolder { path: string; songs: number; writable: boolean; error: string | null }
@@ -70,6 +72,7 @@ export interface DiscoverArtist {
   id: string; name: string; note?: string; type?: string; country?: string; from?: string; to?: string
   requested: string | null; more: boolean; groups: DiscoverGroup[]; cover?: string
 }
+export interface Bulk { done: number; total: number; added: number; unknown: number; error: string | null; running: boolean }
 export interface DiscoverAlbum extends DiscoverGroup {
   artist: string; artistId?: string; date?: string; label?: string
   discs: { title?: string; tracks: { number: string; title: string; artist?: string; seconds?: number }[] }[]

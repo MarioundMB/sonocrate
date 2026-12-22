@@ -25,7 +25,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner, in der App gewählt. `MUSIC_DIR` ist nur ein Startwert), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `server/musicbrainz.ts`: Künstler- und Albumseiten vor der Anfrage (`/api/discover`). Höchstens eine Abfrage je Sekunde, sonst sperrt MusicBrainz alle, deshalb Warteschlange und 14 Tage Zwischenspeicher. `scripts/musicbrainz-live.ts` prüft gegen den echten Dienst, auf GitHub im Ablauf „MusicBrainz live“, dort auch mit eigener Songliste
-- `server/deezer.ts`: zweite Datenbank für alles, was MusicBrainz nicht kennt (Regionales, etwa Rumänisches). IDs tragen „dz-“ davor und gehen nie an Lidarr. `/api/discover/match` sucht das passende Album bei MusicBrainz, erst mit dessen ID wird angefragt. Bisher nur gegen den Mock getestet
+- `server/deezer.ts`: zweite Datenbank für alles, was MusicBrainz nicht kennt (Regionales, etwa Rumänisches). IDs tragen „dz-“ davor und gehen nie an Lidarr. `/api/discover/match` sucht das passende Album bei MusicBrainz, erst mit dessen ID wird angefragt. Hat Lidarr das Plugin Tubifarry mit Deezer und MetaMix (`knowsDeezer()`), geht das Album sonst als „123@deezer“ direkt hin (`addFromDeezer()`). Bisher nur gegen den Mock getestet
 - `server/library/online.ts`: ergänzt fehlende Cover, Künstlerbilder und Songtexte. `server/web-sources.ts`: die Abfragen dazu. In Tests immer `ONLINE=false` oder eigene Quellen
 - `server/library/chosen.ts`: von Hand gewählte und automatisch berichtigte Bilder, liegen in `data/bilder/gewaehlt` und gehen vor. Cover-IDs bekommen dann `~<Stand>` angehängt, damit der Browser neu lädt, `~0` ist immer das Original. `coverArt` deshalb nur über `chosen.coverId()` ausgeben
 - `server/library/names.ts`: Künstler mit mehreren Namen. `resolve()` beim Gruppieren im Scanner, `shown()` für Anzeigen, `all()` für Suchen bei anderen Diensten. Album-IDs entstehen weiter aus dem Namen in der Datei, damit Favoriten und Cover das Zusammenlegen überleben. `chosen()` ist die Zuordnung von Hand zu MusicBrainz oder Deezer und geht vor jeder automatischen
@@ -59,6 +59,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - **Rechte auf dem Server prüfen** (`requireUser`, `requireAdmin`). Einen Knopf auszublenden reicht nicht.
 - Von Lidarr-Anfragen kommt nur `kind` und die MusicBrainz-ID aus dem Browser. Alles Weitere holt der Server frisch bei Lidarr.
 - Lidarr übergeht `searchForNewAlbum`, wenn der Künstler neu ist. Deshalb stößt `lookForFinished()` die Suche für jedes Album ohne `lastSearchTime` einmal selbst an, höchstens 15 je Runde.
+- Lidarrs Profil „Standard“ blendet Singles und EPs aus. Einzeln angefragt bleiben sie trotzdem, weil sie als von Hand hinzugefügt gelten. Alle auf einmal: `POST /api/discover/artist/:id/request`.
 - Eine Album-Anfrage darf nie die ganze Diskografie auslösen (`addOptions.monitor: 'none'`).
 - Neuer Endpunkt heißt: Mock ergänzen und Test schreiben.
 - Neue Pakete nur, wenn es ohne deutlich aufwendiger wäre.

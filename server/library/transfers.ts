@@ -78,6 +78,11 @@ export class Transfers {
     this.running = true
     void this.work().catch(() => {}).finally(() => { this.running = false })
   }
+  /** Es gibt eine neue Quelle: Alles, was bisher unbekannt war, noch einmal suchen */
+  retry() {
+    this.db.prepare('UPDATE transfer_songs SET searched = 0 WHERE songId IS NULL AND mbAlbum IS NULL').run()
+    this.search()
+  }
   stop() { this.stopped = true }
 
   private async work() {

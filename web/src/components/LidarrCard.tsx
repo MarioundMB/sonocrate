@@ -45,6 +45,8 @@ function Form({ config }: { config: LidarrConfig }) {
         {config.connected && <button className="pill" disabled={drop.isPending} onClick={() => { if (confirm('Lidarr trennen? Suche und Anfragen verschwinden für alle Nutzer. In Lidarr selbst ändert sich nichts.')) drop.mutate() }}>Trennen</button>}
       </div>
       <p className="muted">{config.connected ? `Verbunden${config.fromEnv ? ' über die .env. Was du hier speicherst, geht vor.' : '.'}` : 'Optional. Damit können Nutzer fehlende Musik anfragen. Ohne Lidarr taucht davon nichts auf.'}</p>
+      {config.hidesSingles && !options && <SinglesHint />}
+      {config.connected && <p className="muted">{config.knowsDeezer ? 'Deezer ist in Lidarr aktiv. Sonocrate kann damit auch Alben anfragen, die MusicBrainz nicht kennt.' : 'Lidarr kennt nur, was bei MusicBrainz steht. Mit dem Plugin Tubifarry (Deezer und MetaMix eingeschaltet) kann Sonocrate auch Alben und Singles von Deezer anfragen.'}</p>}
       <form className="set-form" onSubmit={(e) => { e.preventDefault(); save.reset(); test.mutate() }}>
         <label>Adresse<input value={v.url} onChange={(e) => { change({ url: e.target.value }); setOptions(undefined) }} inputMode="url" autoCapitalize="none" autoComplete="off" placeholder="http://192.168.0.10:8686" required /></label>
         <label>API-Key<input value={v.apiKey} onChange={(e) => { change({ apiKey: e.target.value }); setOptions(undefined) }} type="password" autoComplete="off" placeholder={config.connected ? 'gespeichert' : ''} required={!config.connected} /></label>
@@ -59,6 +61,7 @@ function Form({ config }: { config: LidarrConfig }) {
             <Pick label="Musikordner" value={v.rootFolder} list={options.rootFolders.map((f) => [f, f])} onChange={(rootFolder) => change({ rootFolder })} />
             <Pick label="Qualität" value={String(v.qualityProfileId ?? '')} list={options.qualityProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ qualityProfileId: Number(id) })} />
             <Pick label="Metadaten" value={String(v.metadataProfileId ?? '')} list={options.metadataProfiles.map((p) => [String(p.id), p.name])} onChange={(id) => change({ metadataProfileId: Number(id) })} />
+            {v.metadataProfileId !== null && options.withoutSingles.includes(v.metadataProfileId) && <SinglesHint />}
             <div className="set-row pick-row"><span><b>Ohne Freigabe</b><small>Anfragen aller Nutzer gehen sofort an Lidarr.</small></span><Toggle on={v.autoApprove} label="Ohne Freigabe" onChange={(autoApprove) => change({ autoApprove })} /></div>
           </div>
           <button className="pill accent" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Verbinde…' : 'Speichern und verbinden'}</button>
@@ -67,6 +70,10 @@ function Form({ config }: { config: LidarrConfig }) {
     </section>
   )
 }
+
+const SinglesHint = () => (
+  <p className="hint" role="note"><b>Lidarr blendet Singles und EPs aus.</b> Dann fehlen viele Songs, wenn du einen ganzen Künstler anfragst. Schalte sie in Lidarr ein: Settings, Profiles, Metadata Profiles, dein Profil öffnen, „Single“ und „EP“ anhaken.</p>
+)
 
 const Pick = ({ label, value, list, onChange }: { label: string; value: string; list: [string, string][]; onChange: (v: string) => void }) => (
   <div className="set-row pick-row"><span><b>{label}</b></span>
