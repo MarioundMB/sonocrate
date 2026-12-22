@@ -10,6 +10,7 @@ import { importNavidrome } from './library/import.ts'
 import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { isDirect, LocalRoute } from './local.ts'
+import { Deezer, deezerId } from './deezer.ts'
 import { DiscoverError, MusicBrainz } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
@@ -51,8 +52,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   const store = new Store(cfg.dataDir)
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
   const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
+  const deezer = new Deezer(store, cfg.deezerUrl)
   const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, ...JSON.parse(store.setting('online') ?? '{}') })
-  const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover) : undefined
+  const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover, deezer) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
     find: (q) => musicbrainz.albumOf(q, (a, b) => plainTitle(a) === plainTitle(b)), wanted: () => !!lidarr,
   }, cfg.inboxWaitMinutes * 60_000) : null
@@ -655,6 +657,12 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   app.get<{ Params: { id: string } }>('/api/discover/artist/:id', async (req) => {
     await requireUser(req)
     needLidarr()
+    const dz = deezerId(req.params.id)
+    if (dz) {
+      const artist = await deezer.artist(dz)
+      const marks = await mark(req, artist.name, undefined, artist.groups)
+      return { ...artist, requested: null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
+    }
     const artist = await musicbrainz.artist(mbid(req.params.id))
     const marks = await mark(req, artist.name, artist.id, artist.groups)
     return { ...artist, requested: store.byForeignId(artist.id)?.decision ?? null, groups: artist.groups.map((g, i) => ({ ...g, ...marks[i] })) }
@@ -662,9 +670,32 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
   app.get<{ Params: { id: string } }>('/api/discover/album/:id', async (req) => {
     await requireUser(req)
     needLidarr()
+    const dz = deezerId(req.params.id)
+    if (dz) {
+      const album = await deezer.album(dz)
+      const [marks] = await mark(req, album.artist, undefined, [album])
+      return { ...album, ...marks }
+    }
     const album = await musicbrainz.album(mbid(req.params.id))
     const [marks] = await mark(req, album.artist, album.artistId, [album])
     return { ...album, ...marks }
+  })
+  /** Suche in Deezer, für alles, was Lidarr und damit MusicBrainz nicht kennt */
+  app.get<{ Querystring: { term?: string } }>('/api/discover/search', async (req) => {
+    await requireUser(req)
+    needLidarr()
+    const term = String(req.query.term ?? '').trim().slice(0, 200)
+    return { items: term.length < 2 ? [] : (await deezer.search(term)).map((i) => ({ ...i, requested: null })) }
+  })
+  /** Kennt MusicBrainz dieses Deezer-Album auch? Nur dann kann Lidarr es laden. */
+  app.get<{ Params: { id: string }; Querystring: { fresh?: string } }>('/api/discover/match/:id', async (req) => {
+    await requireUser(req)
+    needLidarr()
+    const dz = deezerId(req.params.id)
+    if (!dz) throw new HttpError(400, 'Ungültige Adresse')
+    const album = await deezer.album(dz)
+    const id = await musicbrainz.match({ title: album.title, artists: album.artists, kind: album.kind, barcode: album.barcode }, (a, b) => plainTitle(a) === plainTitle(b), req.query.fresh === '1')
+    return { id, requested: (id && store.byForeignId(id)?.decision) || null }
   })
   const findArtist = async (name: string) => {
     const id = library?.names.idOf(library.names.resolve(name))
@@ -675,12 +706,23 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web')) {
     return found
   }
   /** Vom Künstler in der Bibliothek zu seinem Eintrag bei MusicBrainz. */
-  app.get<{ Querystring: { artist?: string } }>('/api/discover/find', async (req) => {
+  app.get<{ Querystring: { artist?: string; in?: string } }>('/api/discover/find', async (req) => {
     await requireUser(req)
     needLidarr()
     const name = String(req.query.artist ?? '').trim().slice(0, 200)
     if (!name) throw new HttpError(400, 'Der Name fehlt')
-    return { id: await findArtist(name) }
+    if (req.query.in === 'deezer') {
+      const other = await deezer.find([name])
+      if (!other) throw new DiscoverError(`Deezer kennt „${name}“ nicht`, 404)
+      return { id: other.id }
+    }
+    const id = await findArtist(name).catch(async (err) => {
+      if (!(err instanceof DiscoverError && err.status === 404)) throw err
+      const other = await deezer.find(library?.names.all(name) ?? [name]).catch(() => null)
+      if (!other) throw new DiscoverError(`Weder MusicBrainz noch Deezer kennen „${name}“`, 404)
+      return other.id
+    })
+    return { id }
   })
 
   app.get('/api/requests', async (req) => {

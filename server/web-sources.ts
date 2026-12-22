@@ -1,3 +1,4 @@
+import type { Deezer } from './deezer.ts'
 import { loose } from './library/db.ts'
 import type { CoverOption, OnlineSources } from './library/online.ts'
 import { DiscoverError, type MusicBrainz } from './musicbrainz.ts'
@@ -25,7 +26,7 @@ const nothing = (err: unknown) => {
 const plainTitle = (s: string) => loose(s.replace(/\s*[([][^)\]]*[)\]]|\s+-\s+.*(remaster|version|edit|mix).*$/gi, '')) || loose(s)
 
 /** Alles, was die eigene Bibliothek aus dem Internet ergänzen kann. */
-export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: string }, lidarrImage: (mbid: string) => Promise<string | undefined>): OnlineSources {
+export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: string }, lidarrImage: (mbid: string) => Promise<string | undefined>, deezer?: Deezer): OnlineSources {
   /** Künstlerbilder hat MusicBrainz nicht, aber einen Verweis zu Wikimedia Commons, oft über Wikidata. */
   async function commons(mbid: string): Promise<string | null> {
     const links = await mb.links(mbid)
@@ -39,21 +40,31 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
     return file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${file}?width=1000` : null
   }
   return {
-    async albumImage({ title, artist, names, mbid }) {
+    async albumImage({ title, artist, names, mbid, missing }) {
       const id = mbid ?? (await mb.findAlbum(title, names ?? [artist], same).catch(nothing))
-      return id ? image(`${urls.coverart}/release-group/${id}/front-1200`) : null
+      const official = id ? await image(`${urls.coverart}/release-group/${id}/front-1200`) : null
+      if (official || !missing || !deezer) return official
+      const url = await deezer.albumCover(title, names ?? [artist]).catch(nothing)
+      return url ? image(url) : null
     },
     async artistImage({ name, names, mbid }) {
       const id = mbid ?? (await mb.find(names ?? [name], same).catch(nothing))
-      if (!id) return null
-      // Lidarr hat meist schönere Bilder. Ist es nicht da, geht es ohne.
-      const fromLidarr = await lidarrImage(id).catch(() => undefined)
-      const first = fromLidarr && (await image(fromLidarr).catch(() => null))
-      if (first) return first
-      const url = await commons(id).catch(nothing)
-      return url ? image(url) : null
+      if (id) {
+        // Lidarr hat meist schönere Bilder. Ist es nicht da, geht es ohne.
+        const fromLidarr = await lidarrImage(id).catch(() => undefined)
+        const first = fromLidarr && (await image(fromLidarr).catch(() => null))
+        if (first) return first
+        const url = await commons(id).catch(nothing)
+        const second = url && (await image(url))
+        if (second) return second
+      }
+      const last = (await deezer?.find(names ?? [name], true).catch(nothing))?.picture
+      return last ? image(last) : null
     },
     async options({ kind, title, artist, names, mbid, query }) {
+      const more: CoverOption[] = ((await deezer?.search(query || (kind === 'album' ? `${artist === 'Verschiedene Künstler' ? '' : artist} ${title}`.trim() : title)).catch(() => [])) ?? [])
+        .filter((x) => x.kind === kind && x.cover).slice(0, 8)
+        .map((x) => ({ key: `deezer-${kind}:${x.foreignId.slice(3)}`, title: x.title, note: kind === 'album' ? `${x.artist} · Deezer` : 'Deezer', image: x.cover! }))
       if (kind === 'album') {
         const main = query ? undefined : (mbid ?? (await mb.findAlbum(title, artist === 'Verschiedene Künstler' ? ['Various Artists'] : (names ?? [artist]), same).catch(nothing)) ?? undefined)
         const [editions, found] = [main ? await mb.editions(main).catch(nothing) : null, await mb.searchAlbums(query || `${artist} ${title}`)]
@@ -62,6 +73,7 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
           ...(main ? [option('release-group', main, title, 'Offizielles Cover')] : []),
           ...(editions ?? []).slice(0, 15).map((e) => option('release', e.id, e.title, e.note || 'Andere Auflage')),
           ...found.filter((g) => g.id !== main).map((g) => option('release-group', g.id, g.title, [g.artist, g.year].filter(Boolean).join(' · '))),
+          ...more,
         ]
       }
       const found = await mb.searchArtists(query || title)
@@ -74,9 +86,14 @@ export function webSources(mb: MusicBrainz, urls: { coverart: string; lrclib: st
         if (a) list.push({ key: `lidarr:${p.id}`, title: p.name, note: p.note ?? 'Lidarr', image: a })
         if (b) list.push({ key: `commons:${p.id}`, title: p.name, note: p.note ?? 'Wikimedia', image: b })
       }
-      return list
+      return [...list, ...more]
     },
     async pick(key) {
+      const [, dz, number] = /^deezer-(album|artist):(\d{1,12})$/.exec(key) ?? []
+      if (dz && number) {
+        const url = await deezer?.image(dz as 'album' | 'artist', number)
+        return url ? image(url) : null
+      }
       const [, type, id] = /^(release-group|release|lidarr|commons):([0-9a-f-]{36})$/i.exec(key) ?? []
       if (!type || !id) return null
       const url = type === 'lidarr' ? await lidarrImage(id) : type === 'commons' ? await commons(id) : `${urls.coverart}/${type}/${id}/front-1200`

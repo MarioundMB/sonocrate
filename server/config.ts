@@ -19,6 +19,8 @@ export interface Config {
   /** Woher Künstler- und Albumseiten vor einer Anfrage kommen */
   musicbrainzUrl: string
   coverartUrl: string
+  /** Zweite Datenbank für alles, was MusicBrainz nicht kennt */
+  deezerUrl: string
   lrclibUrl: string
   /** Falsch: Bilder und Songtexte nie aus dem Internet ergänzen */
   online: boolean
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         : null,
     musicbrainzUrl: trim(env.MUSICBRAINZ_URL || 'https://musicbrainz.org'),
     coverartUrl: trim(env.COVERART_URL || 'https://coverartarchive.org'),
+    deezerUrl: trim(env.DEEZER_URL || 'https://api.deezer.com'),
     lrclibUrl: trim(env.LRCLIB_URL || 'https://lrclib.net'),
     online: env.ONLINE !== 'false',
     lidarrPollSeconds: num(env.LIDARR_POLL_SECONDS) ?? 60,

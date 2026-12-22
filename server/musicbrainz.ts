@@ -56,9 +56,9 @@ export class MusicBrainz {
   constructor(private store: Store, private url: string, private gap = GAP) {}
 
   /** Aus dem Speicher, wenn frisch. Ist MusicBrainz weg, hilft auch ein alter Stand. */
-  private async get<T = any>(path: string): Promise<T> {
+  private async get<T = any>(path: string, fresh = false): Promise<T> {
     const known = this.store.cached(path)
-    if (known && Date.now() - known.at < FRESH) return known.data as T
+    if (!fresh && known && Date.now() - known.at < FRESH) return known.data as T
     let job = this.running.get(path)
     if (!job) {
       job = this.queued(path).then((data) => {
@@ -144,6 +144,28 @@ export class MusicBrainz {
       same(g.title, title) && names.some((n) => same(credit(g['artist-credit']), n) || g['artist-credit']?.some((c: any) => same(c.artist?.name ?? '', n) || same(c.name ?? '', n))))
     if (!hit) throw new DiscoverError(`MusicBrainz kennt „${title}“ nicht`, 404)
     return hit.id
+  }
+
+  /**
+   * Dasselbe Album, das eine andere Datenbank nennt: am Strichcode, sonst an Titel, Künstler und Art.
+   * `fresh` fragt auch dann neu, wenn die letzte Antwort noch im Speicher liegt. Vielleicht hat es gerade jemand eingetragen.
+   */
+  async match(q: { title: string; artists: string[]; kind: DiscoverGroup['kind']; barcode?: string }, same: (a: string, b: string) => boolean, fresh = false): Promise<string | null> {
+    if (q.barcode) {
+      // Mal mit, mal ohne führende Null
+      const codes = [...new Set([q.barcode, q.barcode.replace(/^0+/, '')])].map((c) => `barcode:${c}`).join(' OR ')
+      const { releases = [] } = await this.get(`release?query=${encodeURIComponent(codes)}&limit=5`, fresh)
+      const hit = releases.find((r: any) => r['release-group']?.id)
+      if (hit) return hit['release-group'].id
+    }
+    const names = q.artists.slice(0, 5)
+    const by = names.flatMap((n) => [`artist:${quote(n)}`, `artistname:${quote(n)}`, `creditname:${quote(n)}`]).join(' OR ')
+    const found = await this.get(`release-group?query=${encodeURIComponent(`(${spellings(q.title).map((t) => `releasegroup:${quote(t)}`).join(' OR ')}) AND (${by})`)}&limit=25`, fresh)
+    // Eine Single heißt oft wie das Album. Lieber nichts finden als das Falsche laden.
+    const short = (kind: string) => ['single', 'ep'].includes(kind)
+    const hit = (found['release-groups'] ?? []).find((g: any) => same(g.title, q.title) && short(group(g).kind) === short(q.kind)
+      && names.some((n) => same(credit(g['artist-credit']), n) || g['artist-credit']?.some((c: any) => same(c.artist?.name ?? '', n) || same(c.name ?? '', n))))
+    return hit?.id ?? null
   }
 
   /**

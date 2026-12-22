@@ -1,10 +1,12 @@
-import { Check, Play } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Check, ExternalLink, Play, RotateCw } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Cover, ErrorNote, Loading } from '../components/bits'
 import { RequestButton } from '../components/RequestButton'
-import { fmtTime, fmtTotal, songCount, type DiscoverGroup } from '../lib/api'
+import { api, fmtTime, fmtTotal, songCount, type DiscoverGroup } from '../lib/api'
 import { useDiscoverAlbum, useDiscoverArtist } from '../lib/queries'
+import { toastError } from '../lib/ui'
 
 const KIND: Record<DiscoverGroup['kind'], string> = { album: 'Album', ep: 'EP', single: 'Single', live: 'Live', compilation: 'Sammlung', other: 'Sonstiges' }
 const FILTER = [
@@ -12,8 +14,11 @@ const FILTER = [
   { id: 'live', label: 'Live', kinds: ['live'] }, { id: 'rest', label: 'Mehr', kinds: ['compilation', 'other'] },
 ] as const
 
-const Source = ({ path }: { path: string }) => (
-  <p className="rights">Daten von <a href={`https://musicbrainz.org/${path}`} target="_blank" rel="noreferrer">MusicBrainz</a>, Cover aus dem Cover Art Archive</p>
+const isDeezer = (id: string) => id.startsWith('dz-')
+const Source = ({ path, id }: { path: 'artist' | 'album'; id: string }) => isDeezer(id) ? (
+  <p className="rights">Daten und Bilder von <a href={`https://www.deezer.com/${path}/${id.slice(3)}`} target="_blank" rel="noreferrer">Deezer</a></p>
+) : (
+  <p className="rights">Daten von <a href={`https://musicbrainz.org/${path === 'album' ? 'release-group' : path}/${id}`} target="_blank" rel="noreferrer">MusicBrainz</a>, Cover aus dem Cover Art Archive</p>
 )
 const state = (g: DiscoverGroup) => (g.libraryId ? 'In deiner Bibliothek' : g.requested ? 'Angefragt' : g.inLidarr ? 'In Lidarr' : null)
 
@@ -32,11 +37,11 @@ export function DiscoverArtistPage() {
   return (
     <div className="page">
       <header className="hero artist-hero">
-        <Cover src={picture ?? a.groups.find((g) => g.kind === 'album')?.cover} round />
+        <Cover src={picture ?? a.cover ?? a.groups.find((g) => g.kind === 'album')?.cover} round />
         <div><span className="kind">Künstler</span><h1 className={a.name.length > 18 ? 'mid' : ''}>{a.name}</h1>
           <p>{[a.note, a.country, years].filter(Boolean).join(' · ')}{own > 0 && <><br />{own} davon in deiner Bibliothek</>}</p></div>
       </header>
-      <div className="actions"><RequestButton kind="artist" id={a.id} title={a.name} requested={a.requested} label="Alle Alben anfragen" /></div>
+      {!isDeezer(a.id) && <div className="actions"><RequestButton kind="artist" id={a.id} title={a.name} requested={a.requested} label="Alle Alben anfragen" /></div>}
       {!active ? <p className="muted">Zu diesem Künstler sind keine Veröffentlichungen bekannt.</p> : (
         <section className="section">
           <div className="chips discover-chips">
@@ -57,8 +62,43 @@ export function DiscoverArtistPage() {
           {a.more && <p className="muted">Hier stehen die ersten {a.groups.length}. Weitere findest du über die Suche.</p>}
         </section>
       )}
-      <Source path={`artist/${a.id}`} />
+      {!isDeezer(a.id) && <MoreAtDeezer name={a.name} />}
+      <Source path="artist" id={a.id} />
     </div>
+  )
+}
+
+/** MusicBrainz kennt oft nur einen Teil, gerade bei regionaler Musik. */
+function MoreAtDeezer({ name }: { name: string }) {
+  const navigate = useNavigate()
+  const find = useMutation({
+    mutationFn: () => api.get<{ id: string }>(`/api/discover/find?in=deezer&artist=${encodeURIComponent(name)}`),
+    onSuccess: (r) => navigate(`/entdecken/kuenstler/${r.id}`), onError: toastError,
+  })
+  return <p className="more-at"><span className="muted">Fehlt hier etwas?</span><button className="pill" disabled={find.isPending} onClick={() => find.mutate()}>{find.isPending ? 'Suche…' : 'Bei Deezer nachsehen'}</button></p>
+}
+
+/** Lidarr lädt nur, was MusicBrainz kennt. Also erst dort nachsehen, sonst den Weg zum Eintragen zeigen. */
+function DeezerRequest({ id, title }: { id: string; title: string }) {
+  const [round, setRound] = useState(0)
+  const { data, isFetching, error, refetch } = useQuery({
+    queryKey: ['discover', 'match', id, round], retry: false, staleTime: 5 * 60_000,
+    queryFn: () => api.get<{ id: string | null; requested: string | null }>(`/api/discover/match/${id}${round ? '?fresh=1' : ''}`),
+  })
+  if (isFetching) return <p className="muted" role="status">Prüfe, ob Lidarr das Album laden kann…</p>
+  if (error) return <ErrorNote error={error} retry={() => refetch()} />
+  if (data?.id) return <RequestButton kind="album" id={data.id} title={title} requested={data.requested} label="Album anfragen" accent />
+  const add = `https://harmony.pulsewidth.org.uk/release?url=${encodeURIComponent(`https://www.deezer.com/album/${id.slice(3)}`)}&category=preferred`
+  return (
+    <section className="set-card not-yet">
+      <h2>Lidarr kennt das Album noch nicht</h2>
+      <p>Es fehlt bei MusicBrainz, und nur von dort weiß Lidarr, was es gibt. Du kannst es dort mit einem kostenlosen Konto eintragen. Harmony füllt das meiste aus, du prüfst es und schickst es ab.</p>
+      <p className="muted">Danach dauert es meist ein paar Stunden, bis Lidarr es findet.</p>
+      <div className="inbox-buttons">
+        <a className="pill solid" href={add} target="_blank" rel="noreferrer"><ExternalLink size={16} />Bei MusicBrainz eintragen</a>
+        <button className="pill" onClick={() => setRound((n) => n + 1)}><RotateCw size={16} />Nochmal prüfen</button>
+      </div>
+    </section>
   )
 }
 
@@ -80,6 +120,7 @@ export function DiscoverAlbumPage() {
       </header>
       <div className="actions">
         {a.libraryId ? <Link className="pill accent" to={`/album/${a.libraryId}`}><Play size={16} fill="currentColor" />In deiner Bibliothek öffnen</Link>
+          : isDeezer(a.id) ? <DeezerRequest id={a.id} title={a.title} />
           : <RequestButton kind="album" id={a.id} title={a.title} requested={a.requested} inLidarr={a.inLidarr} label="Album anfragen" accent />}
       </div>
       {!tracks.length && <p className="muted">Zu diesem Album ist noch keine Titelliste bekannt.</p>}
@@ -93,7 +134,7 @@ export function DiscoverAlbumPage() {
           </ol>
         </section>
       ))}
-      <Source path={`release-group/${a.id}`} />
+      <Source path="album" id={a.id} />
     </div>
   )
 }

@@ -141,7 +141,13 @@ export const useLidarrSearch = (term: string, enabled: boolean) =>
     queryKey: ['lidarr', term], enabled: enabled && term.length > 1, staleTime: 5 * 60_000, retry: false,
     queryFn: async () => (await api.get<{ items: LookupItem[] }>(`/api/lidarr/search?term=${encodeURIComponent(term)}`)).items,
   })
-/** Seiten aus MusicBrainz. Der Server merkt sie sich, die erste Abfrage dauert ein paar Sekunden. */
+/** Zweite Datenbank für alles, was Lidarr nicht kennt */
+export const useDeezerSearch = (term: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['deezer', term], enabled: enabled && term.length > 1, staleTime: 5 * 60_000, retry: false,
+    queryFn: async () => (await api.get<{ items: LookupItem[] }>(`/api/discover/search?term=${encodeURIComponent(term)}`)).items,
+  })
+/** Seiten aus MusicBrainz oder Deezer. Der Server merkt sie sich, die erste Abfrage dauert ein paar Sekunden. */
 export const useDiscoverArtist = (id: string) =>
   useQuery({ queryKey: ['discover', 'artist', id], retry: false, queryFn: () => api.get<DiscoverArtist>(`/api/discover/artist/${encodeURIComponent(id)}`) })
 export const useDiscoverAlbum = (id: string) =>

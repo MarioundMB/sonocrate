@@ -23,7 +23,8 @@ export interface OnlineSources {
   options(q: { kind: 'album' | 'artist'; title: string; artist: string; names?: string[]; mbid?: string; query?: string }): Promise<CoverOption[]>
   /** Lädt ein Bild aus der Auswahl. Unbekannte Schlüssel ergeben `null`. */
   pick(key: string): Promise<Uint8Array | null>
-  albumImage(q: { title: string; artist: string; names?: string[]; mbid?: string }): Promise<Uint8Array | null>
+  /** `missing`: Es gibt noch gar kein Cover. Dann darf es auch aus einer weniger genauen Quelle kommen. */
+  albumImage(q: { title: string; artist: string; names?: string[]; mbid?: string; missing?: boolean }): Promise<Uint8Array | null>
   artistImage(q: { name: string; names?: string[]; mbid?: string }): Promise<Uint8Array | null>
   lyrics(q: { title: string; artist: string; album?: string; seconds: number }): Promise<string | null>
 }
@@ -135,7 +136,7 @@ export class Online {
       const covered = mine.find((s) => s.hasCover)
       if (!image && covered && this.options().saveImages) image = await embedded(covered.path)
       if (!image && !covered) image = await fetchOnce(a.id, () => this.sources.albumImage({
-        title: a.name, artist, names: this.namesOf(artist), mbid,
+        title: a.name, artist, names: this.namesOf(artist), mbid, missing: true,
       }))
       if (this.stopped) return
       // Nur in Ordner, die allein diesem Album gehören. In einem Sammelordner träfe das Bild auch fremde Songs.

@@ -68,7 +68,7 @@ export interface DiscoverGroup {
 }
 export interface DiscoverArtist {
   id: string; name: string; note?: string; type?: string; country?: string; from?: string; to?: string
-  requested: string | null; more: boolean; groups: DiscoverGroup[]
+  requested: string | null; more: boolean; groups: DiscoverGroup[]; cover?: string
 }
 export interface DiscoverAlbum extends DiscoverGroup {
   artist: string; artistId?: string; date?: string; label?: string

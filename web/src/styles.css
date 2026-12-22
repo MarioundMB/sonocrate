@@ -1,6 +1,6 @@
 :root {
   /* Auf Android liefert Capacitor die Ränder selbst, sonst der Browser. */
-  --top: var(--safe-area-inset-top, env(safe-area-inset-top)); --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); --top: var(--safe-top); --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
   /* Farben zentral. Für eine andere Akzentfarbe reicht --accent. */
   --accent: #ffb224;
   --accent-hi: #ffc557;
@@ -254,7 +254,9 @@ svg { display: block; flex: none; }
 .have { position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; border-radius: 99px; background: #000000c9; font-size: .74rem; font-weight: 600; } .have.own { background: var(--text); color: #000; }
 .preview-tracks { list-style: none; margin: 0; padding: 0; } .preview-tracks li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 4px 8px; border-radius: 6px; }
 .preview-tracks li:hover { background: #ffffff12; } .preview-tracks li > span, .preview-tracks time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .92rem; } .preview-tracks li > span { text-align: right; } .preview-tracks b { font-weight: 500; }
-.rights a { text-decoration: underline; }
+.rights a { text-decoration: underline; } .lidarr h3 { margin: 28px 0 0; }
+.more-at { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .more-at .pill { min-height: 40px; }
+.not-yet { flex: 1; min-width: 0; } .not-yet .pill { white-space: nowrap; }
 .done { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; white-space: nowrap; }
 .request-list { margin: 0 -8px; }
 .status { font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--muted); }
@@ -263,7 +265,10 @@ svg { display: block; flex: none; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 176px; }
 
 /* Offline */
-.offline-bar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 var(--pad); background: #2e2e2e; font-size: .9rem; font-weight: 600; } .offline-bar button { margin-left: auto; min-height: 40px; padding: 0 4px; text-decoration: underline; font-weight: 600; }
+.offline-bar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; margin: 0; padding: calc(4px + var(--safe-top)) var(--pad) 4px; background: #2e2e2e; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.offline-bar svg { flex: none; } .offline-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .offline-bar .pill { flex: none; min-height: 40px; }
+/* Die Leiste liegt schon unter der Statuszeile. Was darunter kleben bleibt, rückt um ihre Höhe nach. */
+.offline-bar ~ * { --top: calc(48px + var(--safe-top)); }
 .download .ring { transform: rotate(-90deg); } .ring circle { fill: none; stroke: #ffffff40; stroke-width: 2.5; } .ring circle + circle { stroke: var(--accent); } .ring rect { fill: currentColor; }
 .icon-btn.download.on::after { content: none; }
 .by { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; } .by .artist { min-width: 0; } .saved { color: var(--accent); }
@@ -335,7 +340,7 @@ svg { display: block; flex: none; }
   .topbar, .sidebar, .player, .side-panel { display: none; }
   .shell { display: flex; flex-direction: column; padding: 0; gap: 0; }
   .main { flex: 1; min-height: 0; border-radius: 0; }
-  .page { padding-top: calc(16px + var(--top)); padding-bottom: 32px; }
+  .page { padding-top: calc(16px + var(--top)); padding-bottom: 32px; } .offline-bar ~ .page { padding-top: 16px; }
   .bottom { display: block; background: #000; padding-bottom: var(--bottom); }
   .mobile-nav { display: flex; height: 60px; }
   .mobile-nav a { position: relative; flex: 1; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: .72rem; color: var(--muted); }

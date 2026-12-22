@@ -1,0 +1,131 @@
+import { loose } from './library/db.ts'
+import type { LookupItem } from './lidarr.ts'
+import { DiscoverError, type DiscoverAlbum, type DiscoverArtist, type DiscoverGroup } from './musicbrainz.ts'
+import type { Store } from './store.ts'
+
+/**
+ * Zweite Datenbank neben MusicBrainz, vor allem für Regionales wie rumänische Musik. Braucht keinen Schlüssel.
+ * Lidarr versteht ihre IDs nicht, deshalb tragen sie hier ein „dz-“ davor und werden nie an Lidarr geschickt.
+ */
+
+const DAY = 86_400_000
+const FRESH = 7 * DAY
+/** Erlaubt sind 50 Abfragen in 5 Sekunden. */
+const GAP = 120
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const year = (date?: string) => Number(/^[12]\d{3}/.exec(date ?? '')?.[0]) || undefined
+export const deezerId = (id: unknown): string | null => /^dz-(\d{1,12})$/.exec(String(id))?.[1] ?? null
+/** Ohne Bild steht in der Adresse eine leere Stelle, dahinter kommt nur ein grauer Platzhalter. */
+const picture = (url?: string) => (url?.startsWith('https://') && !/\/images\/\w+\/\//.test(url) ? url : undefined)
+const KIND: Record<string, DiscoverGroup['kind']> = { album: 'album', ep: 'ep', single: 'single', compile: 'compilation' }
+const TYPE: Record<string, string> = { album: 'Album', ep: 'EP', single: 'Single', compile: 'Sammlung' }
+const group = (a: any, size: 'cover_medium' | 'cover_big' = 'cover_medium'): DiscoverGroup => ({
+  id: `dz-${a.id}`, title: a.title, year: year(a.release_date), kind: KIND[a.record_type] ?? 'other', cover: picture(a[size]) ?? '',
+})
+
+export class Deezer {
+  private tail: Promise<unknown> = Promise.resolve()
+  constructor(private store: Store, private url: string) {}
+
+  private async get(path: string): Promise<any> {
+    const key = `deezer:${path}`
+    const known = this.store.cached(key)
+    if (known && Date.now() - known.at < FRESH) return known.data
+    try {
+      const data = await this.load(path)
+      this.store.cache(key, data)
+      return data
+    } catch (err) {
+      if (known && !(err instanceof DiscoverError && err.status === 404)) return known.data
+      throw err
+    }
+  }
+  private async load(path: string): Promise<any> {
+    for (let attempt = 0; ; attempt++) {
+      const turn = this.tail
+      this.tail = turn.then(() => wait(GAP))
+      await turn
+      let data: any
+      try {
+        const res = await fetch(`${this.url}/${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+        if (!res.ok) throw new DiscoverError(`Deezer meldet HTTP ${res.status}`)
+        data = await res.json()
+      } catch (err) {
+        throw err instanceof DiscoverError ? err : new DiscoverError('Deezer ist nicht erreichbar')
+      }
+      // Fehler kommen mit HTTP 200.
+      if (!data?.error) return data
+      if (data.error.code === 800) throw new DiscoverError('Deezer kennt diesen Eintrag nicht', 404)
+      if (data.error.code !== 4 || attempt === 2) throw new DiscoverError(data.error.code === 4 ? 'Deezer ist gerade überlastet. Versuch es gleich noch einmal.' : 'Deezer hat die Abfrage abgelehnt', data.error.code === 4 ? 503 : 502)
+      await wait(2000)
+    }
+  }
+
+  async search(text: string): Promise<LookupItem[]> {
+    const q = encodeURIComponent(text)
+    const [artists, albums] = await Promise.all([this.get(`search/artist?q=${q}&limit=6`), this.get(`search/album?q=${q}&limit=18`)])
+    return [
+      ...(artists.data ?? []).map((a: any) => ({ kind: 'artist' as const, foreignId: `dz-${a.id}`, title: a.name, artist: a.name, cover: picture(a.picture_medium), inLidarr: false })),
+      ...(albums.data ?? []).map((a: any) => ({ kind: 'album' as const, foreignId: `dz-${a.id}`, title: a.title, artist: a.artist?.name ?? '', albumType: TYPE[a.record_type], cover: picture(a.cover_medium), inLidarr: false })),
+    ]
+  }
+
+  async artist(id: string): Promise<DiscoverArtist & { cover?: string }> {
+    const a = await this.get(`artist/${id}`)
+    const list: any[] = []
+    let total = 0
+    for (let index = 0; index < 300; index += 100) {
+      const page = await this.get(`artist/${id}/albums?limit=100&index=${index}`)
+      total = page.total ?? list.length
+      list.push(...(page.data ?? []))
+      if (!page.data?.length || list.length >= total) break
+    }
+    // Dasselbe Album steht oft mehrfach da, etwa mit und ohne Kennzeichnung für derbe Texte.
+    const groups = [...new Map(list.map((x) => group(x)).map((g) => [`${loose(g.title)}|${g.kind}|${g.year}`, g])).values()]
+    groups.sort((x, y) => (y.year ?? 0) - (x.year ?? 0) || x.title.localeCompare(y.title))
+    return { id: `dz-${a.id}`, name: a.name, cover: picture(a.picture_big), groups, more: total > list.length }
+  }
+
+  async album(id: string): Promise<DiscoverAlbum & { barcode?: string; artists: string[] }> {
+    const [a, tracks] = await Promise.all([this.get(`album/${id}`), this.get(`album/${id}/tracks?limit=300`)])
+    const artist = a.artist?.name ?? ''
+    const discs = Map.groupBy<number, any>(tracks.data ?? [], (t) => t.disk_number ?? 1)
+    return {
+      ...group(a, 'cover_big'), artist, artistId: a.artist?.id ? `dz-${a.artist.id}` : undefined, date: a.release_date || undefined, label: a.label || undefined,
+      barcode: /^\d{8,14}$/.test(a.upc ?? '') ? a.upc : undefined,
+      artists: [...new Set<string>([artist, ...(a.contributors ?? []).map((c: any) => c.name)].filter(Boolean))],
+      discs: [...discs].sort(([x], [y]) => x - y).map(([, list]) => ({
+        tracks: list.map((t, i) => ({
+          number: String(t.track_position ?? i + 1), title: t.title, artist: t.artist?.name && t.artist.name !== artist ? t.artist.name : undefined, seconds: t.duration || undefined,
+        })),
+      })),
+    }
+  }
+
+  /**
+   * Der Künstler mit genau diesem Namen. Gleichnamige sind häufig, dann zählt der mit den meisten Fans.
+   * `sure`: nur, wenn kein anderer in Frage kommt. Nötig, sobald ohne Nachfrage etwas übernommen wird.
+   */
+  async find(names: string[], sure = false): Promise<{ id: string; picture?: string } | null> {
+    for (const name of names.slice(0, 5)) {
+      const { data = [] } = await this.get(`search/artist?q=${encodeURIComponent(name)}&limit=25`)
+      const [first, second] = data.filter((a: any) => loose(a.name) === loose(name)).sort((a: any, b: any) => (b.nb_fan ?? 0) - (a.nb_fan ?? 0))
+      if (first && !(sure && second && (second.nb_fan ?? 0) * 10 > (first.nb_fan ?? 0))) return { id: `dz-${first.id}`, picture: picture(first.picture_xl) }
+    }
+    return null
+  }
+  /** Cover zu einem Album, nur wenn Titel und Künstler stimmen */
+  async albumCover(title: string, names: string[]): Promise<string | null> {
+    for (const name of names.slice(0, 3)) {
+      const { data = [] } = await this.get(`search/album?q=${encodeURIComponent(`${name} ${title}`)}&limit=25`)
+      const hit = data.find((a: any) => loose(a.title) === loose(title) && names.some((n) => loose(n) === loose(a.artist?.name ?? '')) && picture(a.cover_xl))
+      if (hit) return hit.cover_xl
+    }
+    return null
+  }
+  /** Bildadresse zu einem Eintrag aus der Auswahl von Hand */
+  async image(kind: 'album' | 'artist', id: string): Promise<string | null> {
+    const x = await this.get(`${kind}/${id}`)
+    return picture(kind === 'album' ? x.cover_xl : x.picture_xl) ?? null
+  }
+}

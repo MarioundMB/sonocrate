@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Library } from '../server/library/library.ts'
 import type { OnlineOptions, OnlineSources } from '../server/library/online.ts'
+import { DiscoverError } from '../server/musicbrainz.ts'
 import { webSources } from '../server/web-sources.ts'
 
 const picture = (color: string) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=300x300`, '-frames:v', '1', '-f', 'mjpeg', 'pipe:1'])
@@ -55,6 +56,30 @@ afterEach(async () => {
   await lib.close()
   rmSync(root, { recursive: true, force: true })
   rmSync(dataDir, { recursive: true, force: true })
+})
+
+describe('Deezer als zweite Bildquelle', () => {
+  it('springt nur ein, wo das offizielle Cover fehlt, und nur bei eindeutigen Namen', async () => {
+    const server = createServer((req, res) => {
+      if (req.url!.includes('front-1200')) { res.writeHead(req.url!.includes('/da/') ? 200 : 404); return res.end(req.url!.includes('/da/') ? RED : '') }
+      res.end(BLUE)
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const mb = { findAlbum: async (t: string) => (t === 'Da' ? 'da' : 'fehlt'), find: async () => { throw new DiscoverError('unbekannt', 404) } }
+    const finds: unknown[] = []
+    const deezer = { albumCover: async () => `${base}/blau.jpg`, find: async (names: string[], sure: boolean) => { finds.push(sure); return names[0] === 'Doina' ? { id: 'dz-1', picture: `${base}/blau.jpg` } : null } }
+    const web = webSources(mb as any, { coverart: base, lrclib: '' }, async () => undefined, deezer as any)
+    const size = async (p: Promise<Uint8Array | null>) => (await p)?.length ?? null
+    expect(await size(web.albumImage({ title: 'Da', artist: 'X', missing: true }))).toBe(RED.length)
+    expect(await size(web.albumImage({ title: 'Weg', artist: 'X', missing: true }))).toBe(BLUE.length)
+    // Beim Berichtigen vorhandener Cover zählt nur das offizielle.
+    expect(await size(web.albumImage({ title: 'Weg', artist: 'X' }))).toBeNull()
+    expect(await size(web.artistImage({ name: 'Doina' }))).toBe(BLUE.length)
+    expect(await size(web.artistImage({ name: 'Ian' }))).toBeNull()
+    expect(finds).toEqual([true, true])
+    server.close()
+  })
 })
 
 describe('Bilder ergänzen', () => {

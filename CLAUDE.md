@@ -25,6 +25,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/library/`: `scanner.ts` (Dateien und Tags), `db.ts` (SQLite), `folders.ts` (Musikordner, in der App gewählt. `MUSIC_DIR` ist nur ein Startwert), `library.ts` (Antworten), `media.ts` (Streaming, ffmpeg, Cover), `users.ts`, `import.ts` (Übernahme aus Navidrome)
 - `server/app.ts`: alle Routen. `navidrome.ts` und `lidarr.ts`: Clients. `session.ts`: verschlüsseltes Cookie. `store.ts`: Anfragen in SQLite (`node:sqlite`)
 - `server/musicbrainz.ts`: Künstler- und Albumseiten vor der Anfrage (`/api/discover`). Höchstens eine Abfrage je Sekunde, sonst sperrt MusicBrainz alle, deshalb Warteschlange und 14 Tage Zwischenspeicher. `scripts/musicbrainz-live.ts` prüft gegen den echten Dienst, auf GitHub im Ablauf „MusicBrainz live“, dort auch mit eigener Songliste
+- `server/deezer.ts`: zweite Datenbank für alles, was MusicBrainz nicht kennt (Regionales, etwa Rumänisches). IDs tragen „dz-“ davor und gehen nie an Lidarr. `/api/discover/match` sucht das passende Album bei MusicBrainz, erst mit dessen ID wird angefragt. Bisher nur gegen den Mock getestet
 - `server/library/online.ts`: ergänzt fehlende Cover, Künstlerbilder und Songtexte. `server/web-sources.ts`: die Abfragen dazu. In Tests immer `ONLINE=false` oder eigene Quellen
 - `server/library/chosen.ts`: von Hand gewählte und automatisch berichtigte Bilder, liegen in `data/bilder/gewaehlt` und gehen vor. Cover-IDs bekommen dann `~<Stand>` angehängt, damit der Browser neu lädt, `~0` ist immer das Original. `coverArt` deshalb nur über `chosen.coverId()` ausgeben
 - `server/library/names.ts`: Künstler mit mehreren Namen. `resolve()` beim Gruppieren im Scanner, `shown()` für Anzeigen, `all()` für Suchen bei anderen Diensten. Album-IDs entstehen weiter aus dem Namen in der Datei, damit Favoriten und Cover das Zusammenlegen überleben
@@ -85,6 +86,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 
 - Umgewandelte Streams (Tonqualität unter „Original“) kann man nicht per Range spulen. `player.ts` lädt sie mit `timeOffset` neu, die angezeigte Zeit ist `offset + currentTime`.
 - Navidrome meldet Fehler mit HTTP 200 und JSON, auch bei `stream`. Der Proxy macht daraus echte Statuscodes.
+- Unter der Leiste „Keine Verbindung“ ist `--top` größer, damit Klebendes darunter bleibt. Den echten Rand der Statuszeile liefert `--safe-top`.
 - Klassennamen in `styles.css` gelten überall. Vor einem neuen Namen kurz suchen, ob es ihn schon gibt.
 - Service Worker und Installation funktionieren nur über HTTPS oder auf `localhost`.
 - Vor einem `await` keine Variable festhalten, die sich währenddessen ändert (`liste.push(await x())` hat im Scanner schon Songs verschluckt).

@@ -124,6 +124,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
   if (version < 4) db.exec('ALTER TABLE inbox ADD COLUMN remove INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 4')
   // Liegen gebliebene Downloads ohne Künstlerangabe noch einmal ansehen
   if (version < 5) db.exec("DELETE FROM inbox_files WHERE state = 'problem'; PRAGMA user_version = 5")
+  // Seit Deezer dazugekommen ist, lohnt sich ein neuer Versuch für alles ohne Bild.
+  if (version < 6) db.exec('DELETE FROM no_image; PRAGMA user_version = 6')
   return db
 }
 

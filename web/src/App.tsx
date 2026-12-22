@@ -1,5 +1,5 @@
 import { WifiOff } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Menu } from './components/Menu'
 import { MobileNav, Sidebar, TopBar } from './components/Navigation'
@@ -75,14 +75,15 @@ function Shell({ user, own, lidarr, server }: { user: string; own: boolean; lida
     return () => removeEventListener('keydown', onKey)
   }, [])
 
+  const [trying, setTrying] = useState(false)
   return (
     <div className="shell">
       <TopBar />
       <Sidebar />
       <main ref={main} className="main">
         {offline && (
-          <p className="offline-bar" role="status"><WifiOff size={16} />{forced ? 'Offline-Modus' : 'Keine Verbindung zum Server'}
-            <button onClick={() => { if (forced) change({ offline: false }); void probe() }}>{forced ? 'Beenden' : 'Erneut versuchen'}</button></p>
+          <p className="offline-bar" role="status"><WifiOff size={16} /><span>{forced ? 'Offline-Modus' : 'Keine Verbindung'}</span>
+            <button className="pill" disabled={trying} onClick={() => { if (forced) change({ offline: false }); setTrying(true); void probe().finally(() => setTrying(false)) }}>{trying ? 'Prüfe…' : forced ? 'Beenden' : 'Erneut versuchen'}</button></p>
         )}
         {offline ? (
           <Routes key={`offline${pathname}`}>

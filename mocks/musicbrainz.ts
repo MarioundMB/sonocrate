@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { BARCODES } from './deezer.ts'
 import { catalog } from './lidarr.ts'
 
 /** Nachbau der benutzten MusicBrainz-Aufrufe, mit denselben Künstlern und IDs wie das nachgebaute Lidarr. */
@@ -28,6 +29,10 @@ export function startMusicBrainz(port: number): Promise<Server> {
     if (mbState.busy) return send({ error: 'rate limit' }, 503)
     const [kind, id] = url.pathname.replace('/ws/2/', '').split('/')
     const q = url.searchParams
+    if (kind === 'release' && !id) {
+      const hit = Object.entries(BARCODES).find(([code]) => q.get('query')!.includes(`barcode:${code}`))
+      return send({ releases: hit ? [{ id: 'x', 'release-group': { id: hit[1] } }] : [] })
+    }
     if (kind === 'artist' && !id) {
       const name = (q.get('dismax') ? q.get('query')! : /"(.*?)"/.exec(q.get('query') ?? '')?.[1] ?? '').toLowerCase()
       return send({ count: 1, artists: catalog.artists.filter((a) => a.artistName.toLowerCase().includes(name)).map((a) => ({ id: a.foreignArtistId, name: a.artistName, score: 100 })) })

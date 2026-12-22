@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { calls, catalog, resetLidarr, startLidarr } from '../mocks/lidarr.ts'
+import { deezerAlbums, deezerCalls, deezerState, startDeezer } from '../mocks/deezer.ts'
 import { mbCalls, mbState, startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
 import { buildApp } from '../server/app.ts'
@@ -14,6 +15,7 @@ import { loadConfig } from '../server/config.ts'
 let navidrome: Server
 let lidarr: Server
 let musicbrainz: Server
+let deezer: Server
 let app: FastifyInstance
 const port = (s: Server) => (s.address() as AddressInfo).port
 const make = (extra: Record<string, string> = {}) =>
@@ -23,6 +25,7 @@ const make = (extra: Record<string, string> = {}) =>
       LIDARR_URL: `http://127.0.0.1:${port(lidarr)}`,
       LIDARR_API_KEY: 'mock-key',
       MUSICBRAINZ_URL: `http://127.0.0.1:${port(musicbrainz)}`,
+      DEEZER_URL: `http://127.0.0.1:${port(deezer)}`,
       DATA_DIR: mkdtempSync(join(tmpdir(), 'pk-')),
       ...extra,
     }),
@@ -32,11 +35,13 @@ beforeAll(async () => {
   navidrome = await startNavidrome(0)
   lidarr = await startLidarr(0)
   musicbrainz = await startMusicBrainz(0)
+  deezer = await startDeezer(0)
 })
 afterAll(() => {
   navidrome.close()
   lidarr.close()
   musicbrainz.close()
+  deezer.close()
 })
 beforeEach(async () => {
   resetNavidrome()
@@ -276,6 +281,63 @@ describe('Ansehen vor dem Anfragen', () => {
     mbState.busy = false
     expect(other.statusCode).toBe(503)
     expect(other.json().error).toContain('überlastet')
+  })
+  it('zeigt über Deezer, was MusicBrainz nicht kennt', async () => {
+    const h = await login('gast')
+    const items = (await get(h, 'search?term=doina%20lunca')).json().items
+    expect(items.map((i: any) => [i.kind, i.foreignId, i.title])).toEqual([
+      ['artist', 'dz-501', 'Doina Lunca'], ['artist', 'dz-502', 'Doina Luncă'],
+      ['album', 'dz-9001', 'Drumul spre casă'], ['album', 'dz-9002', 'Lună plină'], ['album', 'dz-9003', 'Lună plină'],
+    ])
+    // Leere Bilder sind bei Deezer graue Platzhalter.
+    expect(items[1].cover).toBeUndefined()
+    // Aus der Bibliothek: Kennt MusicBrainz den Künstler nicht, geht es zu Deezer, dort zum bekannteren Namensvetter.
+    expect((await get(h, 'find?artist=Doina%20Lunca')).json()).toEqual({ id: 'dz-501' })
+    expect((await get(h, 'find?artist=Hafenkante')).json().id).toBe(artist('Hafenkante'))
+    expect((await get(h, 'find?in=deezer&artist=Hafenkante')).json()).toEqual({ id: 'dz-503' })
+    const a = (await get(h, 'artist/dz-501')).json()
+    expect(a.groups.map((g: any) => [g.title, g.year, g.kind])).toEqual([['Lună plină', 2024, 'single'], ['Drumul spre casă', 2021, 'album']])
+    const b = (await get(h, 'album/dz-9001')).json()
+    expect(b).toMatchObject({ artist: 'Doina Lunca', artistId: 'dz-501', label: 'Casa de Discuri', year: 2021, libraryId: null })
+    expect(b.discs.map((d: any) => d.tracks.length)).toEqual([2, 2])
+    expect(b.discs[0].tracks[1]).toEqual({ number: '2', title: 'Drumul spre casă, Teil 2', artist: 'Gast', seconds: 181 })
+  })
+  it('findet zu Deezer-Alben den Eintrag für Lidarr, aber nie einen falschen', async () => {
+    const h = await login('demo')
+    expect((await get(h, 'match/dz-9004')).json()).toEqual({ id: album('Ebbe'), requested: null })
+    // Anderer Titel, gleicher Strichcode
+    expect((await get(h, 'match/dz-9005')).json().id).toBe(album('Flut'))
+    expect((await get(h, 'match/dz-9001')).json()).toEqual({ id: null, requested: null })
+    // Eine Single, die so heißt wie das Album
+    const ebbe = deezerAlbums.find((x) => x.id === 9004)!
+    ebbe.record_type = 'single'
+    const fresh = await make()
+    expect((await get(await login('demo', fresh), 'match/dz-9004', fresh)).json().id).toBeNull()
+    ebbe.record_type = 'album'
+    await fresh.close()
+    // Nochmal prüfen fragt wirklich neu.
+    mbCalls.length = 0
+    await get(h, 'match/dz-9001')
+    expect(mbCalls).toHaveLength(0)
+    await get(h, 'match/dz-9001?fresh=1')
+    expect(mbCalls.length).toBeGreaterThan(0)
+    // Lidarr versteht diese IDs nicht.
+    expect((await ask(h, 'dz-9001')).statusCode).toBe(400)
+  })
+  it('kommt mit Deezers Fehlern klar und bleibt höflich', async () => {
+    const h = await login('gast')
+    expect((await get(h, 'album/dz-1')).statusCode).toBe(404)
+    for (const bad of ['album/dz-', 'album/dz-1x', 'album/dz-1%2F..', 'match/123']) expect((await get(h, bad)).statusCode).toBe(400)
+    deezerCalls.length = 0
+    deezerState.quota = 1
+    expect((await get(h, 'artist/dz-503')).statusCode).toBe(200)
+    await get(h, 'artist/dz-503')
+    expect(deezerCalls).toHaveLength(3)
+    expect((await get({}, 'search?term=doina')).statusCode).toBe(401)
+    const without = await make({ LIDARR_URL: '', LIDARR_API_KEY: '' })
+    const g = await login('gast', without)
+    for (const path of ['search?term=doina', 'artist/dz-501', 'match/dz-9001']) expect((await get(g, path, without)).statusCode).toBe(404)
+    await without.close()
   })
   it('gibt es nur mit Anmeldung, mit Lidarr und mit gültiger ID', async () => {
     const url = `artist/${artist('Hafenkante')}`
