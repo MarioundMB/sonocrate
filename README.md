@@ -57,6 +57,8 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Offline hören:** Alben, Playlists, Lieblingssongs und einzelne Songs lassen sich aufs Gerät laden. Ohne Verbindung läuft Sonocrate damit weiter. Im Browser geht das nur über HTTPS, in der Handy-App immer.
 
+**Tonqualität „Automatisch“:** Spielt das Original, solange die Verbindung reicht. Stockt es, geht es von selbst stufenweise bis 96 kbit/s herunter und beim nächsten Song wieder hoch.
+
 **Auf anderen Geräten abspielen:** Über den Geräteknopf im Player zieht die Musik an derselben Stelle auf ein anderes Gerät um, und du steuerst sie von überall. Dazu gehören Handys samt verbundener Bluetooth-Box, Browser und Lautsprecher im WLAN (Google Cast und DLNA). Die Lautsprecher gibt ein Admin unter „Server“ frei.
 
 **Falscher Künstler?** Unter „Bearbeiten“ und „Zuordnen“ legst du fest, wer gemeint ist. Danach stimmt auch „Was fehlt mir?“.

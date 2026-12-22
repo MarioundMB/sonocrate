@@ -40,7 +40,8 @@ public class PlaybackPlugin extends Plugin {
     protected void handleOnDestroy() {
         // Ohne die Oberfläche gibt es keinen Ton mehr, also auch keinen Dienst.
         if (instance == this) instance = null;
-        getContext().stopService(new Intent(getContext(), PlaybackService.class));
+        now = null;
+        PlaybackService.finish();
     }
 
     @PluginMethod
@@ -67,8 +68,15 @@ public class PlaybackPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         now = null;
-        getContext().stopService(new Intent(getContext(), PlaybackService.class));
+        PlaybackService.finish();
         call.resolve();
+    }
+
+    /** Warum die App zuletzt abgestürzt ist */
+    @PluginMethod
+    public void crash(PluginCall call) {
+        JSObject last = CrashLog.last(getContext());
+        call.resolve(last == null ? new JSObject() : last);
     }
 
     @PluginMethod

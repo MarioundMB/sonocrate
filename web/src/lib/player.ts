@@ -4,6 +4,7 @@ import { isOffline, probe } from './net'
 import { hasLocal, localAudio } from './offline'
 import { activeServer, isApp, isDirectRoute, onRoute } from './server'
 import { crossfade, decks, prepareDeck, setFade, wake, type Deck } from './audio'
+import { AUTO, choose, lower, Meter, need } from './quality'
 import { settings } from './settings'
 import { toast, toastError } from './ui'
 
@@ -23,8 +24,10 @@ interface PlayerState {
   volume: number
   shuffle: boolean
   repeat: Repeat
-  /** 0 = Original, sonst kbit/s */
+  /** Einstellung: -1 = automatisch, 0 = Original, sonst kbit/s */
   bitRate: number
+  /** Was gerade wirklich ankommt. `null`: heruntergeladen oder nichts geladen */
+  quality: number | null
   /** Woraus gerade gespielt wird, z. B. "/album/xyz" */
   source: string | null
   /** Richtung des letzten Wechsels, für die Animation */
@@ -52,9 +55,9 @@ function restore(): Partial<PlayerState> {
 }
 
 export const usePlayer = create<PlayerState>(() => ({
-  queue: [], index: 0, volume: 0.8, shuffle: false, repeat: 'off', bitRate: 0, source: null,
+  queue: [], index: 0, volume: 0.8, shuffle: false, repeat: 'off', bitRate: AUTO, source: null,
   ...restore(),
-  playing: false, time: 0, direction: 1, fading: false, sleep: null, blocked: false,
+  playing: false, time: 0, direction: 1, fading: false, sleep: null, blocked: false, quality: null,
 }))
 /** Gesetzt, solange ein anderes Gerät spielt und wir nur steuern */
 let remote: ((type: string, args: unknown[]) => void) | null = null
@@ -141,6 +144,7 @@ function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate, r
   const turn = ++d.turn
   if (d.url) URL.revokeObjectURL(d.url)
   d.url = undefined
+  if (bitRate === AUTO) bitRate = choose(q.song, meter.kbit)
   if (!remote && hasLocal(q.song.id)) {
     d.bitRate = 0
     d.offset = 0
@@ -164,6 +168,84 @@ function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate, r
   d.el.src = streamUrl(q.song.id, bitRate, d.offset)
   if (!bitRate && startAt) d.el.currentTime = startAt
 }
+/** Was tatsächlich läuft, für die Anzeige */
+const showQuality = () => set({ quality: deck().url || deck().ready ? null : deck().bitRate })
+
+// --- Automatische Tonqualität -----------------------------------------------------
+
+const meter = new Meter()
+let stuck = 0
+/** Lief der Song seit dem letzten Laden schon? */
+let flowing = false
+let probed: { id: string; at: number } | null = null
+/**
+ * Misst die Leitung mit dem Anfang eines Songs. Das Audio-Element selbst verrät nicht, wie schnell es lädt.
+ * Nach 400 KB oder gut einer Sekunde ist Schluss, damit unterwegs kaum Datenvolumen draufgeht.
+ */
+async function measure(song: Song | undefined, now = false) {
+  if (!song || remote || isOffline() || get().bitRate !== AUTO || hasLocal(song.id)) return
+  if (!now && probed && (probed.id === song.id || Date.now() - probed.at < 10_000)) return
+  probed = { id: song.id, at: Date.now() }
+  const stop = new AbortController()
+  const limit = setTimeout(() => stop.abort(), 6000)
+  let bytes = 0
+  let first = 0
+  try {
+    const res = await fetch(streamUrl(song.id, 0), { headers: { Range: 'bytes=0-409599' }, cache: 'no-store', signal: stop.signal })
+    if (!res.ok || !res.body) return
+    const reader = res.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      // Die Zeit bis zum ersten Stück ist Wartezeit, keine Geschwindigkeit.
+      if (first) bytes += value.length
+      else first = performance.now()
+      if (first && performance.now() - first > 1200) break
+    }
+  } catch { /* abgebrochen oder weg, was bis dahin kam, zählt trotzdem */ }
+  clearTimeout(limit)
+  const ms = first ? performance.now() - first : 6000
+  stop.abort()
+  // Kam alles in einem Rutsch, war es auf jeden Fall schnell genug.
+  meter.add(first && !bytes ? 400_000 : bytes, Math.max(20, ms))
+}
+const newNetwork = () => { meter.reset(); probed = null; if (get().playing) void measure(current()) }
+;(navigator as { connection?: EventTarget }).connection?.addEventListener?.('change', newNetwork)
+
+setInterval(() => {
+  const d = deck()
+  const { bitRate, playing, queue, time } = get()
+  const song = current()
+  if (remote || bitRate !== AUTO || !song || d.key !== item()!.key || d.url || d.ready) return
+  // Rechtzeitig vor dem Vorladen des nächsten Songs wissen, was geht. Beim allerersten gleich mitmessen.
+  if (playing && meter.kbit === null) void measure(song)
+  else if (playing && song.duration - time < settings().crossfade + 25) { const next = upcoming(); if (next >= 0) void measure(queue[next]!.song) }
+  // HAVE_FUTURE_DATA fehlt: Es müsste spielen, hat aber nichts mehr.
+  stuck = !d.el.paused && !d.el.ended && d.el.readyState < 3 ? stuck + 1 : 0
+  if (d.el.readyState >= 3) flowing = true
+  // Beim Anlaufen muss erst ein Vorrat her. Mitten im Song ist Stille dagegen gleich ein Zeichen.
+  if (stuck >= (flowing ? 2 : 5)) void stepDown(d, song)
+}, 1000)
+/** Hält den stockenden Song an, misst ungestört und macht an derselben Stelle mit der passenden Stufe weiter. */
+async function stepDown(d: Deck, song: Song) {
+  stuck = 0
+  const level = d.bitRate
+  if (lower(song, level, null) === null) return
+  const [key, mine, at] = [d.key, intent, d.offset + d.el.currentTime]
+  // `ready` heißt: lädt noch. So bleibt die Anzeige auf „spielt“, und Pause wirkt trotzdem.
+  d.ready = (async () => {
+    d.el.removeAttribute('src')
+    d.el.load()
+    meter.reset()
+    await measure(song, true)
+  })()
+  await d.ready
+  if (d !== deck() || d.key !== key || remote) return
+  const next = lower(song, level, meter.kbit)!
+  meter.stalled(need(song, level))
+  load(at, next)
+  if (mine === intent) void start()
+}
 
 const playDeck = (d: Deck): Promise<void> => (d.ready ? d.ready.then(() => d.el.play()) : d.el.play())
 
@@ -176,11 +258,14 @@ function settle() {
 }
 
 function load(startAt = 0, bitRate = get().bitRate, remote = false) {
+  stuck = 0
+  flowing = false
   const q = item()
   if (!q) return
   settle()
   if (deck().key !== q.key) scrobbled = false
   loadInto(deck(), q, startAt, bitRate, remote)
+  showQuality()
   set({ time: startAt })
   updateMediaSession(q.song)
 }
@@ -209,6 +294,7 @@ function handOver(index: number, seconds: number) {
   if (to.key !== q.key) loadInto(to, q)
   active = active === 0 ? 1 : 0
   scrobbled = false
+  showQuality()
   set({ index, time: 0, direction: 1 })
   updateMediaSession(q.song)
   persist()
@@ -356,6 +442,7 @@ function failed(d: Deck, song: Song) {
  * Andersherum bleibt der laufende Song, wo er ist, erst der nächste kommt über das Heimnetz.
  */
 onRoute((home) => {
+  newNetwork()
   if (home || remote) return
   if (!idle().url) idle().key = 0
   const d = deck()

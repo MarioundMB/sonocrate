@@ -33,6 +33,8 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `server/playlist-file.ts` liest exportierte Playlists, `server/library/transfers.ts` gleicht sie ab und setzt später angekommene Songs an ihren Platz. Sammelanfragen laufen nacheinander im Hintergrund
 - `web/src/lib/cover-art.ts`: zeichnet Playlist-Bilder auf dem Gerät, `PlaylistCover.tsx` ist der Editor dazu. Gespeichert wird über `chosen.ts` mit der Playlist-ID, das darf jeder Besitzer
 - `web/src/lib/audio.ts`: zwei Decks und die Klangkette (Angleichung, Blende, EQ, Mono). `player.ts`: Warteschlange und Steuerung. Nur diese beiden fassen Audio-Elemente an
+- `web/src/lib/quality.ts`: Tonqualität „Automatisch“. `measure()` in `player.ts` misst vor jedem Songwechsel mit einem Probestück (`buffered` taugt dafür nicht, Chrome zeigt immer nur 1,5 s). Die Wiedergabe geht beim Stocken im laufenden Song tiefer und erst beim nächsten Song wieder höher
+- `CrashLog.java`: Grund des letzten Absturzes, steht in der App unter Einstellungen. `MainActivity` baut die Oberfläche neu auf, wenn ihr Prozess wegbricht
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
 - `web/src/lib/api.ts`: Typen und Aufrufe. `queries.ts`: alle React-Query-Hooks. `ui.ts`: Menü, Toasts, Herzen
 - `web/src/lib/offline.ts`: Downloads in IndexedDB (Listen, Musik, Cover), Warteschlange und Abgleich. `net.ts`: ob der Server zu erreichen ist (`isOffline()`). Offline laden `fetchAlbum`, `fetchPlaylist` und `fetchStarred` aus den Downloads, `player.ts` überspringt alles andere. Decks warten bei lokalen Songs auf `deck.ready`
@@ -90,6 +92,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Umgewandelte Streams (Tonqualität unter „Original“) kann man nicht per Range spulen. `player.ts` lädt sie mit `timeOffset` neu, die angezeigte Zeit ist `offset + currentTime`.
 - Navidrome meldet Fehler mit HTTP 200 und JSON, auch bei `stream`. Der Proxy macht daraus echte Statuscodes.
 - Unter der Leiste „Keine Verbindung“ ist `--top` größer, damit Klebendes darunter bleibt. Den echten Rand der Statuszeile liefert `--safe-top`.
+- `PlaybackService` nie mit `stopService` beenden, sondern über `finish()`. Wer ihn stoppt, bevor er `startForeground` gerufen hat, lässt die App abstürzen.
 - Klassennamen in `styles.css` gelten überall. Vor einem neuen Namen kurz suchen, ob es ihn schon gibt.
 - Service Worker und Installation funktionieren nur über HTTPS oder auf `localhost`.
 - Vor einem `await` keine Variable festhalten, die sich währenddessen ändert (`liste.push(await x())` hat im Scanner schon Songs verschluckt).

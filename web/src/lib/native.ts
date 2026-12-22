@@ -5,7 +5,8 @@ import { remoteCoverUrl } from './api'
 import { rename, setOutput, useConnect } from './connect'
 import { useOutputs } from './outputs'
 import { isRemote, placeKey, placeSavers, player, takePlace, usePlayer } from './player'
-import { useUi } from './ui'
+import { useCrash, type Crash } from './outputs'
+import { toast, useUi } from './ui'
 
 interface PlaybackPlugin {
   update(state: { title: string; artist: string; album: string; artwork: string; playing: boolean; position: number; duration: number }): Promise<void>
@@ -13,6 +14,7 @@ interface PlaybackPlugin {
   /** Speichert sofort auf dem Gerät. Der Speicher der Oberfläche schreibt oft erst nach einer Minute, und bis dahin kann die App beendet sein. */
   remember(entry: { key: string; value: string }): Promise<void>
   recall(entry: { key: string }): Promise<{ value?: string }>
+  crash(): Promise<Partial<Crash>>
   addListener(event: 'action', fn: (e: { action: 'play' | 'pause' | 'next' | 'prev' | 'seek'; position?: number }) => void): Promise<PluginListenerHandle>
 }
 const Playback = registerPlugin<PlaybackPlugin>('Playback')
@@ -27,6 +29,15 @@ void Playback.addListener('action', ({ action, position }) => {
 
 void Playback.recall({ key: placeKey }).then((r) => takePlace(r.value ?? null), () => {})
 placeSavers.push((value) => { void Playback.remember({ key: placeKey, value }).catch(() => {}) })
+
+void Playback.crash().then((c) => {
+  if (!c.time) return
+  useCrash.setState({ last: c as Crash })
+  const seen = Number(localStorage.getItem('sonocrate.absturz') ?? 0)
+  if (c.time <= seen || Date.now() - c.time > 3 * 86_400_000) return
+  localStorage.setItem('sonocrate.absturz', String(c.time))
+  toast('Sonocrate ist zuletzt abgestürzt. Den Grund findest du in den Einstellungen.')
+}, () => {})
 
 let shown = false
 usePlayer.subscribe((s, old) => {

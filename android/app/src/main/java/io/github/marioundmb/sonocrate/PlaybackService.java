@@ -42,6 +42,7 @@ public class PlaybackService extends Service {
     private PowerManager.WakeLock awake;
     private String coverUrl = "";
     private Bitmap cover;
+    private int lastStart;
 
     /** Falsch, wenn der Dienst noch nicht läuft. */
     static boolean refresh() {
@@ -49,6 +50,17 @@ public class PlaybackService extends Service {
         if (service == null) return false;
         service.main.post(service::show);
         return true;
+    }
+
+    /**
+     * Beendet den Dienst. Läuft er gerade erst an, tut er es selbst, sobald er sich bei Android gemeldet hat.
+     * Ihn vorher von außen zu stoppen, lässt Android die ganze App abstürzen.
+     */
+    static void finish() {
+        PlaybackService service = running;
+        if (service != null) service.main.post(() -> {
+            if (PlaybackPlugin.now == null && service.lastStart > 0) service.stopSelf(service.lastStart);
+        });
     }
 
     @Override
@@ -99,8 +111,9 @@ public class PlaybackService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStart = startId;
         show();
-        if (PlaybackPlugin.now == null) stopSelf();
+        if (PlaybackPlugin.now == null) stopSelf(startId);
         else MediaButtonReceiver.handleIntent(session, intent);
         return START_NOT_STICKY;
     }
@@ -125,6 +138,8 @@ public class PlaybackService extends Service {
     }
 
     private void show() {
+        // Zwischen Anstoßen und Ausführen kann der Dienst schon beendet worden sein.
+        if (running != this) return;
         PlaybackPlugin.Now now = PlaybackPlugin.now;
         if (now != null) {
             loadCover(now.artwork);
@@ -157,7 +172,12 @@ public class PlaybackService extends Service {
             if (now.playing) awake.acquire(6 * 60 * 60_000L);
             else if (awake.isHeld()) awake.release();
         }
-        ServiceCompat.startForeground(this, ID, notification(now), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        try {
+            ServiceCompat.startForeground(this, ID, notification(now), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } catch (IllegalStateException | SecurityException e) {
+            // Android erlaubt das aus dem Hintergrund nicht immer. Ohne Anzeige weiterspielen ist besser als abstürzen.
+            stopSelf();
+        }
     }
 
     private Notification notification(PlaybackPlugin.Now now) {
@@ -209,7 +229,7 @@ public class PlaybackService extends Service {
                 } finally {
                     connection.disconnect();
                 }
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 // Dann eben ohne Bild.
             }
             Bitmap loaded = bitmap;
