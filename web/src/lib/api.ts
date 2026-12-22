@@ -89,7 +89,10 @@ export interface DiscoverAlbum extends DiscoverGroup {
 export interface Transfer {
   id: string; name: string; total: number; found: number; searching: number; auto: boolean
   albums: { id: string; title: string; artist: string; songs: number; requested: string | null }[]
-  unknown: { title: string; artist: string }[]
+  /** `deezer`: Album dort, das Lidarr nicht laden kann */
+  unknown: { title: string; artist: string; deezer?: string }[]
+  /** Lidarr kann über das Plugin auch von Deezer laden */
+  plugin: boolean
   asking: { done: number; total: number; error: string | null; running: boolean } | null
 }
 export type RequestStatus =

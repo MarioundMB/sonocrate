@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Check, Download, FileUp, ListMusic } from 'lucide-react'
+import { Check, Download, FileUp, ListMusic, RotateCw } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ErrorNote, Loading } from '../components/bits'
@@ -99,9 +99,15 @@ export function TransferDetailPage() {
     mutationFn: (on: boolean) => api.put(`/api/transfers/${id}/auto`, { on }), onError: toastError,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['transfers', id] }),
   })
+  const again = useMutation({
+    mutationFn: () => api.post(`/api/transfers/${id}/search`, {}), onError: toastError,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['transfers', id] }),
+  })
   if (error) return <ErrorNote error={error} retry={() => refetch()} />
   if (isPending) return <Loading as="list" />
   const missing = t.total - t.found
+  const onlyDeezer = t.unknown.filter((s) => s.deezer)
+  const nowhere = t.unknown.filter((s) => !s.deezer)
   const open = t.albums.filter((a) => !a.requested)
   const chosen = open.filter((a) => !off.has(a.id))
   const busy = ask.isPending || !!t.asking?.running
@@ -144,9 +150,20 @@ export function TransferDetailPage() {
         </section>
       )}
       {t.unknown.length > 0 && (
-        <section className="set-card"><details className="set-details"><summary>{songCount(t.unknown.length)} nicht bei MusicBrainz gefunden</summary>
-          <p className="muted">Lidarr kennt nur, was dort steht. Lade diese Songs selbst herunter und leg sie in deinen Download- oder Musikordner. Sonocrate setzt sie dann von allein an ihren Platz in der Playlist.</p>
-          <ul>{t.unknown.map((s, i) => <li key={i}><Link to={`/suche?q=${encodeURIComponent(`${s.artist} ${s.title}`)}`}>{s.artist} – {s.title}</Link></li>)}</ul></details></section>
+        <section className="set-card"><details className="set-details"><summary>{songCount(t.unknown.length)} kann Lidarr nicht laden</summary>
+          {onlyDeezer.length > 0 && (
+            <>
+              <p className="muted">{songCount(onlyDeezer.length)} gibt es bei Deezer, aber nicht bei MusicBrainz. {me?.isAdmin && !t.plugin ? 'Mit dem Lidarr-Plugin Tubifarry (Deezer und MetaMix an) kann Lidarr auch das laden. Oder tippe auf den Song, um ihn bei MusicBrainz einzutragen.' : 'Tippe auf den Song, um ihn bei MusicBrainz einzutragen.'}</p>
+              <ul>{onlyDeezer.map((s, i) => <li key={i}><Link to={`/entdecken/album/${s.deezer}`}>{s.artist} – {s.title}</Link></li>)}</ul>
+            </>
+          )}
+          {nowhere.length > 0 && (
+            <>
+              <p className="muted">{songCount(nowhere.length)} {nowhere.length === 1 ? 'steht' : 'stehen'} weder bei MusicBrainz noch bei Deezer unter diesem Namen. Tippe darauf, um selbst zu suchen. Oder leg die Datei in deinen Download- oder Musikordner, dann kommt der Song von allein an seinen Platz.</p>
+              <ul>{nowhere.map((s, i) => <li key={i}><Link to={`/suche?q=${encodeURIComponent(`${s.artist} ${s.title}`)}`}>{s.artist} – {s.title}</Link></li>)}</ul>
+            </>
+          )}
+          {me?.lidarr && <button className="pill" disabled={again.isPending || t.searching > 0} onClick={() => again.mutate()}><RotateCw size={16} />Nochmal suchen</button>}</details></section>
       )}
     </div>
   )

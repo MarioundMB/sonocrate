@@ -140,6 +140,8 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
     CREATE INDEX song_artists_artist ON song_artists (artistId);
     UPDATE songs SET mtime = 0;
     PRAGMA user_version = 7`))
+  // Deezer wird jetzt immer gefragt. Alles bisher Unbekannte bekommt einen neuen Versuch.
+  if (version < 8) transaction(db, () => db.exec('ALTER TABLE transfer_songs ADD COLUMN deezer TEXT; UPDATE transfer_songs SET searched = 0 WHERE songId IS NULL AND mbAlbum IS NULL; PRAGMA user_version = 8'))
   return db
 }
 

@@ -4,7 +4,7 @@ import type { ListedPlaylist } from '../playlist-file.ts'
 import { loose, norm, transaction, type Row } from './db.ts'
 import type { Library } from './library.ts'
 
-export interface FoundAlbum { id: string; title: string; artist: string }
+export interface FoundAlbum { id: string; title: string; artist: string; /** Steht nur bei Deezer, Lidarr kann es nicht laden. Die ID beginnt dann mit „dz-“. */ only?: boolean }
 export type FindAlbum = (q: { title: string; artists: string[]; album?: string; albumArtists: string[] }) => Promise<FoundAlbum | null>
 export interface TransferAlbum { id: string; title: string; artist: string; songs: number }
 export interface Transfer {
@@ -12,7 +12,8 @@ export interface Transfer {
   /** So viele Songs warten noch darauf, dass ihr Album herausgesucht wird */
   searching: number
   albums: TransferAlbum[]
-  unknown: { title: string; artist: string }[]
+  /** `deezer`: Dort gibt es das Album, nur Lidarr kann es nicht laden */
+  unknown: { title: string; artist: string; deezer?: string }[]
   /** Fehlende Alben von allein anfragen */
   auto: boolean
 }
@@ -22,7 +23,9 @@ const RETRY = 15 * 86_400_000
 
 /** Ohne „(Remastered 2011)“, „- Radio Edit“ und „feat. X“ */
 export const plainTitle = (s: string) =>
-  loose(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+[^-]*(remaster|version|edit|mix|live|mono|stereo)[^-]*$/i, '').replace(/\s+(feat|ft)\.?\s.*$/i, '')) || loose(s)
+  loose(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+[^-]*(remaster|version|edit|mix|live|mono|stereo|acoustic|akustik)[^-]*$/i, '').replace(/\s+(feat|ft)\.?\s.*$/i, '')) || loose(s)
+/** Eine Akustikfassung ist eine eigene Aufnahme, egal ob „- Acoustic“ oder „(Acoustic)“ dahinter steht. */
+export const sameVersion = (a: string, b: string) => /acoustic|akustik/i.test(a) === /acoustic|akustik/i.test(b)
 /** „A, B“ kann zwei Künstler meinen oder einer sein wie „Tyler, The Creator“. Deshalb gelten beide Lesarten. */
 export const artistNames = (s = '') => [...new Set([s, ...s.split(/;|\s+(?:feat|ft)\.?\s+/i), ...s.split(/[;,&]|\s+(?:feat|ft)\.?\s+/i)].map((x) => x.trim()).filter(Boolean))]
 
@@ -83,6 +86,12 @@ export class Transfers {
     this.db.prepare('UPDATE transfer_songs SET searched = 0 WHERE songId IS NULL AND mbAlbum IS NULL').run()
     this.search()
   }
+  /** Auf Knopfdruck: noch einmal nach allem suchen, was in dieser Playlist unbekannt ist */
+  again(user: string, id: string) {
+    this.get(user, id) // wirft, wenn sie jemand anderem gehört
+    this.db.prepare('UPDATE transfer_songs SET searched = 0 WHERE playlistId = ? AND songId IS NULL AND mbAlbum IS NULL').run(id)
+    this.search()
+  }
   stop() { this.stopped = true }
 
   private async work() {
@@ -95,7 +104,7 @@ export class Transfers {
         const album = await this.findAlbum!({ title: row.title, artists: names(row.artist), album: row.album ?? undefined, albumArtists: names(row.albumArtist ?? row.artist) })
         if (this.stopped) return
         failures = 0
-        this.db.prepare('UPDATE transfer_songs SET searched = ?, mbAlbum = ?, foundTitle = ?, foundArtist = ? WHERE rowid = ?').run(Date.now(), album?.id ?? null, album?.title ?? null, album?.artist ?? null, row.rowid)
+        this.db.prepare('UPDATE transfer_songs SET searched = ?, mbAlbum = ?, deezer = ?, foundTitle = ?, foundArtist = ? WHERE rowid = ?').run(Date.now(), album && !album.only ? album.id : null, album?.only ? album.id : null, album?.title ?? null, album?.artist ?? null, row.rowid)
       } catch {
         // Der Dienst hakt gerade. Beim nächsten Einlesen geht es an dieser Stelle weiter.
         failures++
@@ -120,7 +129,7 @@ export class Transfers {
       id, name: list.name, total: rows.length, found: rows.length - open.length,
       searching: open.filter(waits).length,
       albums: [...albums.values()].sort((a, b) => b.songs - a.songs || a.artist.localeCompare(b.artist)),
-      unknown: open.filter((r) => !waits(r) && !r.mbAlbum).map((r) => ({ title: r.title, artist: r.artist })),
+      unknown: open.filter((r) => !waits(r) && !r.mbAlbum).map((r) => ({ title: r.title, artist: r.artist, ...(r.deezer && { deezer: r.deezer }) })),
     }
   }
   setAuto(user: string, id: string, on: boolean) {
@@ -145,7 +154,7 @@ export class Transfers {
 
 function match(index: Map<string, Row[]>, s: { title: string; artist: string; album?: string; seconds?: number }, all: (name: string) => string[]): string | null {
   const names = new Set(artistNames(s.artist).flatMap(all).map(loose))
-  const hits = (index.get(plainTitle(s.title)) ?? []).filter((x) => [x.mainArtist, ...artistNames(x.artist)].some((n) => names.has(loose(n))))
+  const hits = (index.get(plainTitle(s.title)) ?? []).filter((x) => sameVersion(x.title, s.title) && [x.mainArtist, ...artistNames(x.artist)].some((n) => names.has(loose(n))))
   // Gleicher Titel, aber deutlich andere Länge ist meist eine andere Aufnahme.
   const near = s.seconds ? hits.filter((x) => Math.abs(x.duration - s.seconds!) <= 12) : hits
   const score = (x: Row) => (norm(x.title) === norm(s.title) ? 2 : 0) + (s.album && norm(x.album ?? '') === norm(s.album) ? 1 : 0)

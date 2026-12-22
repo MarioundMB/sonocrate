@@ -455,6 +455,7 @@ svg { display: block; flex: none; }
 .set-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
 .set-form label { display: grid; gap: 6px; font-size: .85rem; font-weight: 600; min-width: 0; }
 .set-form input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid #6b6b6b; border-radius: 6px; background: #141414; font-size: 16px; } .set-form .pill { height: 40px; }
+.set-details > .pill { margin-top: 14px; } .set-details li a { display: inline-block; padding: 9px 0; text-decoration: underline; text-underline-offset: 3px; }
 .set-details summary { cursor: pointer; font-weight: 600; } .set-details ul { max-height: 240px; overflow: auto; padding: 10px 0 0 18px; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; } .stats dt { color: var(--muted); font-size: .85rem; } .stats dd { margin: 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .scan { position: relative; height: 32px; border-radius: 6px; background: #00000059; overflow: hidden; } .scan i { position: absolute; inset: 0; background: var(--accent); opacity: .45; transform-origin: left; transition: transform .9s linear; } .scan span { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }

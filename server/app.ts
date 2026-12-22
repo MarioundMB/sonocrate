@@ -17,7 +17,7 @@ import { Speakers } from './speakers/speakers.ts'
 import { DiscoverError, MusicBrainz, type DiscoverArtist, type DiscoverGroup } from './musicbrainz.ts'
 import { imageType, toJpeg } from './library/images.ts'
 import type { OnlineOptions } from './library/online.ts'
-import { plainTitle } from './library/transfers.ts'
+import { plainTitle, sameVersion } from './library/transfers.ts'
 import { UserError } from './library/users.ts'
 import { parsePlaylists, PlaylistFileError } from './playlist-file.ts'
 import { webSources } from './web-sources.ts'
@@ -59,15 +59,29 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   const navidrome = cfg.navidromeUrl ? new Navidrome(cfg.navidromeUrl) : null
   const musicbrainz = new MusicBrainz(store, cfg.musicbrainzUrl, cfg.musicbrainzUrl.includes('//127.0.0.1') ? 0 : undefined)
   const deezer = new Deezer(store, cfg.deezerUrl)
+  /** Unter welcher ID Lidarr ein Deezer-Album laden kann: am liebsten über MusicBrainz, sonst über das Plugin */
+  const loadable = async (dz: string, fresh = false): Promise<string | null> => {
+    const album = await deezer.album(dz)
+    const id = await musicbrainz.match({ title: album.title, artists: album.artists, kind: album.kind, barcode: album.barcode }, (a, b) => plainTitle(a) === plainTitle(b), fresh)
+    if (id) store.cache(`match:dz-${dz}`, id)
+    return id ?? ((await lidarr?.knowsDeezer()) ? pluginId(`dz-${dz}`) : null)
+  }
   const onlineOptions = (): OnlineOptions => ({ images: true, saveImages: false, lyrics: true, fixCovers: false, credits: true, ...JSON.parse(store.setting('online') ?? '{}') })
   const sources = cfg.online ? webSources(musicbrainz, { coverart: cfg.coverartUrl, lrclib: cfg.lrclibUrl }, async (id) => (await lidarr?.describe('artist', id))?.cover, deezer) : undefined
   const library = cfg.ownLibrary ? new Library(cfg.musicDir, cfg.dataDir, sources, onlineOptions, {
     find: async (q) => {
       const sameTitle = (a: string, b: string) => plainTitle(a) === plainTitle(b)
       const known = await musicbrainz.albumOf(q, sameTitle)
-      if (known || !(await lidarr?.knowsDeezer())) return known
-      const other = await deezer.songAlbum(q, sameTitle)
-      return other && { ...other, id: pluginId(other.id) }
+      if (known) return known
+      try {
+        const other = await deezer.songAlbum(q, (a, b) => sameTitle(a, b) && sameVersion(a, b))
+        const id = other && (await loadable(other.id.slice(3)))
+        return other && (id ? { ...other, id } : { ...other, only: true })
+      } catch (err) {
+        // Hakt nur Deezer, soll das die Suche bei MusicBrainz nicht aufhalten.
+        if (err instanceof DiscoverError) return null
+        throw err
+      }
     }, wanted: () => !!lidarr,
   }, cfg.inboxWaitMinutes * 60_000) : null
   const source: Source = library ?? navidrome!
@@ -791,13 +805,6 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     const known = store.cached(`match:${id}`)?.data
     return store.byForeignId(pluginId(id)) ?? (typeof known === 'string' ? store.byForeignId(known) : undefined)
   }
-  /** Unter welcher ID Lidarr ein Deezer-Album laden kann: am liebsten über MusicBrainz, sonst über das Plugin */
-  const loadable = async (dz: string, fresh = false): Promise<string | null> => {
-    const album = await deezer.album(dz)
-    const id = await musicbrainz.match({ title: album.title, artists: album.artists, kind: album.kind, barcode: album.barcode }, (a, b) => plainTitle(a) === plainTitle(b), fresh)
-    if (id) store.cache(`match:dz-${dz}`, id)
-    return id ?? ((await needLidarr().knowsDeezer()) ? pluginId(`dz-${dz}`) : null)
-  }
   const mark = async (req: FastifyRequest, artist: string, artistId: string | undefined, ids: { id: string; title: string }[]) => {
     const [have, watched] = await Promise.all([
       owned(requireSession(req), artist, artistId).catch(() => new Map<string, string>()),
@@ -1012,7 +1019,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   const asking = new Map<string, { done: number; total: number; error: string | null; running: boolean }>()
   const presentTransfer = (user: User, id: string) => {
     const t = needLibrary().transfers.get(user.username, id)
-    return { ...t, asking: asking.get(id) ?? null, albums: t.albums.map((a) => ({ ...a, requested: store.byForeignId(a.id)?.decision ?? null })) }
+    return { ...t, plugin: store.setting('lidarrDeezer') === '1', asking: asking.get(id) ?? null, albums: t.albums.map((a) => ({ ...a, requested: store.byForeignId(a.id)?.decision ?? null })) }
   }
   app.post<{ Body: { name?: unknown; text?: unknown; auto?: unknown } }>('/api/transfers', { bodyLimit: 20_000_000 }, async (req, reply) => {
     const { username } = await requireUser(req)
@@ -1039,6 +1046,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     if (!todo.length) throw new HttpError(user.isAdmin ? 400 : 429, user.isAdmin ? 'Es ist nichts mehr anzufragen' : 'Du hast schon zu viele offene Anfragen')
     askAlbums(user, id, todo)
     return reply.code(202).send({ count: todo.length })
+  })
+  /** Noch einmal nach allem suchen, was bisher nirgends zu finden war */
+  app.post<{ Params: { id: string } }>('/api/transfers/:id/search', async (req) => {
+    const user = await requireUser(req)
+    needLidarr()
+    needLibrary().transfers.again(user.username, req.params.id)
+    return { ok: true }
   })
   /** Fehlende Alben von allein anfragen, auch solche, die erst später gefunden werden */
   app.put<{ Params: { id: string }; Body: { on?: unknown } }>('/api/transfers/:id/auto', async (req) => {

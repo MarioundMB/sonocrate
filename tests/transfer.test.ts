@@ -11,7 +11,7 @@ import { calls, lidarrState, resetLidarr, startLidarr } from '../mocks/lidarr.ts
 import { startMusicBrainz } from '../mocks/musicbrainz.ts'
 import { buildApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
-import { plainTitle } from '../server/library/transfers.ts'
+import { plainTitle, sameVersion } from '../server/library/transfers.ts'
 import { MusicBrainz } from '../server/musicbrainz.ts'
 import { Store } from '../server/store.ts'
 import { parsePlaylists } from '../server/playlist-file.ts'
@@ -68,6 +68,9 @@ describe('Album zu einem Song', () => {
     expect(await find('Fahrtwind', 'Marla Venn', 'Fahrtwind - Rock')).toBe('Fahrtwind')
     // Ohne Album, und die Songsuche kennt ihn nicht: Dann hilft nur die Liste des Künstlers.
     expect(await find('Fahrtwind', 'Marla Venn')).toBe('Fahrtwind')
+    expect(plainTitle('Burn Me Beautiful - Acoustic')).toBe(plainTitle('Burn Me Beautiful (Acoustic)'))
+    expect(sameVersion('Burn Me Beautiful - Acoustic', 'Burn Me Beautiful (Acoustic)')).toBe(true)
+    expect(sameVersion('Burn Me Beautiful - Acoustic', 'Burn Me Beautiful')).toBe(false)
     expect(await find('Gibt es nicht', 'Marla Venn', 'Auch nicht')).toBeNull()
     expect(await find('Fahrtwind', 'Jemand anderes', 'Fahrtwind')).toBeNull()
     store.close()
@@ -188,6 +191,12 @@ describe('Playlists übertragen', () => {
     const { ids } = (await other.inject({ method: 'POST', url: '/api/transfers', headers, payload: { name: 'RO', text: 'Doina Lunca - Lună plină' } })).json()
     expect(ids).toHaveLength(1)
     const read = async () => (await other.inject({ url: `/api/transfers/${ids[0]}`, headers })).json()
+    // Ohne Plugin: Deezer kennt ihn, nur Lidarr kann ihn nicht laden.
+    const first = await until(read, (x) => !x.searching)
+    expect(first).toMatchObject({ plugin: false, albums: [], unknown: [{ title: 'Lună plină', deezer: 'dz-9002' }] })
+    const again = (id: string) => other.inject({ method: 'POST', url: `/api/transfers/${id}/search`, headers })
+    expect((await again(ids[0])).statusCode).toBe(200)
+    expect((await again('pl-fremd')).statusCode).toBe(404)
     expect((await until(read, (x) => !x.searching)).unknown).toHaveLength(1)
     // Das Plugin kommt später dazu. Der Zwischenspeicher dafür gilt fünf Minuten, ein neuer Client fragt gleich.
     lidarrState.deezer = true
