@@ -1,7 +1,7 @@
 import { Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, Cover, Empty, ErrorNote, Loading, PlayButton, Shelf, useOpen } from '../components/bits'
-import { AccountMenu } from '../components/Navigation'
+import { AccountButton } from '../components/Navigation'
 import { nd, type Album, type Playlist, type Song } from '../lib/api'
 import { fetchAlbum, useAlbums, useMe, usePlaylists, useStarred } from '../lib/queries'
 import { tr } from '../lib/i18n'
@@ -36,7 +36,7 @@ export function HomePage() {
 
   return (
     <div className="page home">
-      <header className="home-head"><h1>{greeting()}</h1><span className="mobile-only"><AccountMenu /></span></header>
+      <header className="home-head"><h1>{greeting()}</h1><span className="mobile-only"><AccountButton /></span></header>
       {newest.data.length === 0
         ? <NoMusic />
         : (

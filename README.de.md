@@ -44,7 +44,7 @@ Der Musikordner muss für alle lesbar sein (`chmod -R a+rX /pfad/zur/musik`), de
 
 **Musikordner wählen:** Am einfachsten bindest du die ganze Platte ein, zum Beispiel `/mnt/raid:/raid:ro`. Welche Ordner darin Musik enthalten, wählst du als Admin unter „Server und Nutzer“ bei „Musikordner“. Mehrere sind möglich. `MUSIC_DIR` ist nur ein Startwert für den ersten Ordner und kann fehlen.
 
-**Lidarr verbinden:** In der App als Admin oben rechts auf dein Konto, dann „Server und Nutzer“. Adresse und API-Key eintragen, prüfen, speichern. Ohne Lidarr sind Anfragen überall ausgeblendet. Alternativ geht es weiter über die `.env`; was in der App steht, geht vor.
+**Lidarr verbinden:** In der App als Admin oben rechts auf dein Profilbild, dann „Server und Nutzer“. Adresse und API-Key eintragen, prüfen, speichern. Ohne Lidarr sind Anfragen überall ausgeblendet. Alternativ geht es weiter über die `.env`; was in der App steht, geht vor.
 
 **Umstieg von „Plattenkiste“:** Vorher den alten Container stoppen (`docker compose down`, ohne `-v`), dann die Daten einmal kopieren. Den genauen Namen des alten Volumes zeigt `docker volume ls`.
 

@@ -1,7 +1,15 @@
+import { ArrowDownToLine, CirclePlay, Eye, Import, Info, Server, SlidersHorizontal, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link, Navigate, useParams } from 'react-router-dom'
+import { BackHead } from '../components/BackHead'
 import { Slider } from '../components/bits'
 import { CrossfadeView, Equalizer, SleepTimer, Toggle } from '../components/Sound'
+import { ConnectionSwitch } from '../components/ConnectionSwitch'
+import { api, type Me } from '../lib/api'
+import { useOffline } from '../lib/net'
 import { useMe } from '../lib/queries'
+import { activeServer, disconnect, hostOf, isApp, isDirectRoute } from '../lib/server'
+import { endSession } from '../lib/session'
 import { ImportCard, PasswordCard } from '../components/Account'
 import { LanguagePicker } from '../components/LanguagePicker'
 import { useCrash } from '../lib/outputs'
@@ -10,6 +18,7 @@ import { toast } from '../lib/ui'
 import { player, usePlayer } from '../lib/player'
 import { change, CROSSFADE_MAX, useSettings, type Loudness, type Settings } from '../lib/settings'
 import { locale, tr, trServer } from '../lib/i18n'
+import { DownloadSettings } from './Downloads'
 
 const LOUD: Record<Loudness, string> = { leise: tr('Leise'), normal: tr('Normal'), laut: tr('Laut') }
 
@@ -48,24 +57,16 @@ export function QualitySetting() {
   )
 }
 
-export function SettingsPage() {
-  const { normalize, loudness, motion } = useSettings()
-  const me = useMe().data
+type Section = 'profil' | 'sound' | 'wiedergabe' | 'downloads' | 'anzeige' | 'import' | 'info'
+
+function SoundSection() {
+  const { normalize, loudness, eq } = useSettings()
   return (
-    <div className="page settings">
-      <h1 className="page-title">{tr('Einstellungen')}</h1>
-
+    <>
       <section className="set-card">
-        <h2>{tr('Übergänge')}</h2>
-        <CrossfadeSetting />
-        <Switch name="autoplay" title={tr('Autoplay')} note={tr('Am Ende der Warteschlange geht es mit ähnlichen Songs weiter.')} />
-      </section>
-
-      <section className="set-card">
-        <div className="set-head"><h2>{tr('Equalizer')}</h2><Toggle on={useSettings((s) => s.eq)} label={tr('Equalizer')} onChange={(eq) => change({ eq })} /></div>
+        <div className="set-head"><h2>{tr('Equalizer')}</h2><Toggle on={eq} label={tr('Equalizer')} onChange={(v) => change({ eq: v })} /></div>
         <Equalizer />
       </section>
-
       <section className="set-card">
         <h2>{tr('Lautstärke und Klang')}</h2>
         <Switch name="normalize" title={tr('Lautstärke angleichen')} note={tr('Alle Songs gleich laut. Nutzt die ReplayGain-Werte in deinen Dateien.')} />
@@ -79,23 +80,117 @@ export function SettingsPage() {
         <Switch name="mono" title={tr('Mono')} note={tr('Beide Kanäle auf beiden Seiten. Praktisch mit nur einem Kopfhörer.')} />
         <QualitySetting />
       </section>
+    </>
+  )
+}
 
-      <section className="set-card"><h2>{tr('Sleep-Timer')}</h2><SleepTimer /></section>
+const PlaybackSection = () => (
+  <>
+    <section className="set-card">
+      <h2>{tr('Übergänge')}</h2>
+      <CrossfadeSetting />
+      <Switch name="autoplay" title={tr('Autoplay')} note={tr('Am Ende der Warteschlange geht es mit ähnlichen Songs weiter.')} />
+    </section>
+    <section className="set-card"><h2>{tr('Sleep-Timer')}</h2><SleepTimer /></section>
+  </>
+)
 
+function DisplaySection() {
+  const motion = useSettings((s) => s.motion)
+  return (
+    <>
       <section className="set-card">
-        <h2>{tr('Privatsphäre und Anzeige')}</h2>
+        <h2>{tr('Anzeige')}</h2>
         <Row title={tr('Sprache')} note={tr('Gilt auf diesem Gerät.')}><LanguagePicker /></Row>
-        <Switch name="privat" title={tr('Private Sitzung')} note={tr('Was du jetzt hörst, taucht nicht in „Zuletzt gehört“ auf.')} />
         <Row title={tr('Animationen')} note={tr('Aus schont Akku und Augen.')}>
           <Toggle on={motion === 'voll'} label={tr('Animationen')} onChange={(v) => change({ motion: v ? 'voll' : 'ruhig' })} />
         </Row>
       </section>
+      <section className="set-card">
+        <h2>{tr('Privatsphäre')}</h2>
+        <Switch name="privat" title={tr('Private Sitzung')} note={tr('Was du jetzt hörst, taucht nicht in „Zuletzt gehört“ auf.')} />
+      </section>
+    </>
+  )
+}
 
-      <CrashCard />
-      {me?.canImport && <ImportCard />}
-      {me?.source === 'eigen' && !(me.demo && !me.isAdmin) && <PasswordCard />}
+function ProfileSection({ me }: { me: Me }) {
+  const offline = useOffline()
+  const server = activeServer()
+  return (
+    <>
+      <section className="set-card profile">
+        <span className="avatar" aria-hidden="true">{me.username[0]?.toUpperCase()}</span>
+        <span className="text"><b>{me.username}</b><small>{me.isAdmin ? tr('Admin') : tr('Hörer')}</small></span>
+      </section>
+      {isApp && server && (
+        <section className="set-card">
+          <h2>{tr('Server')}</h2>
+          <Row title={hostOf(server.url)} note={offline ? tr('Offline') : isDirectRoute() ? tr('direkt im Heimnetz') : tr('über das Internet')}><button className="pill" onClick={disconnect}>{tr('Wechseln')}</button></Row>
+        </section>
+      )}
+      {me.source === 'eigen' && !(me.demo && !me.isAdmin) && !offline && <PasswordCard />}
+    </>
+  )
+}
+
+const ImportSection = ({ me }: { me: Me }) => (
+  <>
+    <section className="set-card">
+      <h2>{tr('Playlists übertragen')}</h2>
+      <p className="muted">{tr('Hol deine Playlists von Spotify, Apple Music, YouTube Music und anderen.')}</p>
+      <Link className="pill" to="/uebertragen">{tr('Öffnen')}</Link>
+    </section>
+    {me.canImport && <ImportCard />}
+  </>
+)
+
+const AboutSection = () => (
+  <>
+    <section className="set-card">
+      <h2>Sonocrate</h2>
       {/* Wer Sonocrate verändert und anderen anbietet, muss hier auf seinen eigenen Quellcode zeigen (AGPL, Abschnitt 13). */}
-      <p className="rights">{tr('Sonocrate ist freie Software unter der AGPL-3.0, ohne Garantie.')} <a href="https://github.com/MarioundMB/sonocrate" target="_blank" rel="noreferrer">{tr('Quellcode und Lizenz')}</a></p>
+      <p className="muted">{tr('Sonocrate ist freie Software unter der AGPL-3.0, ohne Garantie.')}</p>
+      <a className="pill" href="https://github.com/MarioundMB/sonocrate" target="_blank" rel="noreferrer">{tr('Quellcode und Lizenz')}</a>
+    </section>
+    <CrashCard />
+  </>
+)
+
+/** Übersicht mit Kategorien. Auf breiten Flächen steht der gewählte Bereich daneben, sonst füllt er die Seite. */
+export function SettingsPage() {
+  const me = useMe().data
+  const offline = useOffline()
+  const { section } = useParams()
+  if (!me) return null
+  const own = me.source === 'eigen'
+  const items: { id: Section; icon: ReactNode; title: string; sub: string; body: ReactNode }[] = [
+    { id: 'profil', icon: <UserRound />, title: tr('Profil'), sub: `${me.username} · ${me.isAdmin ? tr('Admin') : tr('Hörer')}`, body: <ProfileSection me={me} /> },
+    { id: 'sound', icon: <SlidersHorizontal />, title: tr('Sound'), sub: tr('Equalizer, Lautstärke, Tonqualität'), body: <SoundSection /> },
+    { id: 'wiedergabe', icon: <CirclePlay />, title: tr('Wiedergabe'), sub: tr('Übergänge, Autoplay, Sleep-Timer'), body: <PlaybackSection /> },
+    { id: 'downloads', icon: <ArrowDownToLine />, title: tr('Downloads & Offline'), sub: tr('Heruntergeladene Musik, WLAN, Qualität'), body: <DownloadSettings /> },
+    { id: 'anzeige', icon: <Eye />, title: tr('Anzeige & Privatsphäre'), sub: tr('Sprache, Animationen, private Sitzung'), body: <DisplaySection /> },
+    ...(own && !offline ? [{ id: 'import' as const, icon: <Import />, title: tr('Musik mitbringen'), sub: me.canImport ? tr('Playlists übertragen, aus Navidrome übernehmen') : tr('Playlists von anderen Diensten übertragen'), body: <ImportSection me={me} /> }] : []),
+    { id: 'info', icon: <Info />, title: tr('Über Sonocrate'), sub: tr('Lizenz, Quellcode'), body: <AboutSection /> },
+  ]
+  const open = items.find((i) => i.id === section)
+  if (section && !open) return <Navigate to="/einstellungen" replace />
+  const shown = open ?? items[0]!
+  return (
+    <div className={`page prefs ${open ? 'is-open' : ''}`}>
+      <div className="prefs-list">
+        <h1 className="page-title">{tr('Einstellungen')}</h1>
+        <nav aria-label={tr('Einstellungen')}>
+          {items.map((i) => <Link key={i.id} to={`/einstellungen/${i.id}`} state={{ list: !open }} replace={!!open} className="prefs-row" aria-current={i === shown ? 'page' : undefined}>{i.icon}<span className="text"><b>{i.title}</b><small>{i.sub}</small></span></Link>)}
+          {me.isAdmin && !offline && <Link to="/server" state={{ list: true }} className="prefs-row"><Server /><span className="text"><b>{own ? tr('Server und Nutzer') : tr('Server')}</b><small>{own ? tr('Musikordner, Lidarr, Einladungen') : 'Lidarr'}</small></span></Link>}
+        </nav>
+        <button className="pill" onClick={async () => { await api.post('/api/logout').catch(() => {}); endSession() }}>{tr('Abmelden')}</button>
+        <div className="prefs-foot"><ConnectionSwitch /></div>
+      </div>
+      <div className="prefs-body settings" key={shown.id}>
+        <BackHead>{shown.title}</BackHead>
+        {shown.body}
+      </div>
     </div>
   )
 }

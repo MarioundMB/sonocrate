@@ -73,6 +73,8 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
   const people = useUi((s) => s.people)
   const offline = useOffline()
   const forced = useSettings((s) => s.offline)
+  // Die Einstellungen bleiben beim Umschalten und zwischen ihren Bereichen stehen, sonst risse die Bewegung des Schalters ab.
+  const prefs = pathname.startsWith('/einstellungen')
   useEffect(() => { void claim(user) }, [user])
 
   useLayoutEffect(() => {
@@ -97,19 +99,19 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
       <TopBar />
       <Sidebar />
       <main ref={main} className="main">
-        {offline && (
+        {offline && !prefs && (
           <p className="offline-bar" role="status"><WifiOff size={16} /><span>{forced ? tr('Offline-Modus') : tr('Keine Verbindung')}</span>
             <button className="pill" disabled={trying} onClick={() => { if (forced) change({ offline: false }); setTrying(true); void probe().finally(() => setTrying(false)) }}>{trying ? tr('Prüfe…') : forced ? tr('Beenden') : tr('Erneut versuchen')}</button></p>
         )}
         {offline ? (
-          <Routes key={`offline${pathname}`}>
+          <Routes key={prefs ? 'prefs' : `offline${pathname}`}>
             <Route path="/album/:id" element={<AlbumPage />} />
             <Route path="/playlist/:id" element={<PlaylistPage />} />
             <Route path="/lieblingssongs" element={<LikedPage />} />
-            <Route path="/einstellungen" element={<SettingsPage />} />
+            <Route path="/einstellungen/:section?" element={<SettingsPage />} />
             <Route path="*" element={<DownloadsPage />} />
           </Routes>
-        ) : <Routes key={pathname}>
+        ) : <Routes key={prefs ? 'prefs' : pathname}>
           <Route path="/" element={<HomePage />} />
           <Route path="/suche" element={<SearchPage />} />
           <Route path="/bibliothek" element={<LibraryPage />} />
@@ -123,7 +125,7 @@ function Shell({ user, own, connect, lidarr, server }: { user: string; own: bool
           {lidarr && <Route path="/anfragen" element={<RequestsPage />} />}
           {own && <Route path="/uebertragen" element={<TransferPage />} />}
           {own && <Route path="/uebertragen/:id" element={<TransferDetailPage />} />}
-          <Route path="/einstellungen" element={<SettingsPage />} />
+          <Route path="/einstellungen/:section?" element={<SettingsPage />} />
           {server && <Route path="/server" element={<ServerPage />} />}
           <Route path="/downloads" element={<DownloadsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

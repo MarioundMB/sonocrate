@@ -68,7 +68,7 @@ export function PlayerBar() {
         <button className={`icon-btn ${panel === 'lyrics' ? 'on' : ''}`} aria-pressed={panel === 'lyrics'} aria-label={tr('Songtext')} onClick={() => togglePanel('lyrics')}><MicVocal size={18} /></button>
         <button className={`icon-btn ${panel === 'queue' ? 'on' : ''}`} aria-pressed={panel === 'queue'} aria-label={tr('Warteschlange')} onClick={() => togglePanel('queue')}><ListMusic size={18} /></button>
         <DeviceButton named />
-        <NavLink to="/einstellungen" className="icon-btn" aria-label={tr('Klang und Equalizer')}><SlidersHorizontal size={18} /></NavLink>
+        <NavLink to="/einstellungen/sound" className="icon-btn" aria-label={tr('Klang und Equalizer')}><SlidersHorizontal size={18} /></NavLink>
         <button className="icon-btn" aria-label={volume ? tr('Stumm schalten') : tr('Ton an')} onClick={() => {
           if (volume) before.current = volume
           player.setVolume(volume ? 0 : before.current)

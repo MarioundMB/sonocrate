@@ -65,7 +65,7 @@ export function NowPlaying() {
       <footer>
         {tab('lyrics', tr('Songtext'), <MicVocal size={22} />)}
         {tab('sleep', tr('Sleep-Timer'), <Moon size={22} />, view === 'sleep' || sleep !== null)}
-        <Link className="icon-btn" to="/einstellungen" aria-label={tr('Klang und Equalizer')} onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
+        <Link className="icon-btn" to="/einstellungen/sound" aria-label={tr('Klang und Equalizer')} onClick={() => useUi.setState({ fullscreen: false })}><SlidersHorizontal size={22} /></Link>
         <DeviceButton size={22} />
         {tab('queue', tr('Warteschlange'), <ListMusic size={22} />)}
       </footer>

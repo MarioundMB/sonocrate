@@ -1,12 +1,13 @@
-import { Search, Shuffle, Trash2, X } from 'lucide-react'
+import { ChevronRight, Search, Shuffle, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Cover, Empty, Loading } from '../components/bits'
-import { AccountMenu } from '../components/Navigation'
+import { AccountButton } from '../components/Navigation'
+import { ConnectionSwitch } from '../components/ConnectionSwitch'
 import { Toggle } from '../components/Sound'
 import { TrackList } from '../components/TrackList'
 import { songCount } from '../lib/api'
-import { probe, useOffline } from '../lib/net'
+import { useOffline } from '../lib/net'
 import { ready, remove, useDownloads } from '../lib/offline'
 import { player } from '../lib/player'
 import { isApp } from '../lib/server'
@@ -18,13 +19,10 @@ const size = (b: number) => comma((b >= 1e9 ? tr('{0} GB', (b / 1e9).toFixed(1))
 /** Alles, was auf dem Gerät liegt. Ohne Verbindung ist das zugleich die Startseite. */
 export function DownloadsPage() {
   const { lists, have, bytes, loading, note } = useDownloads()
-  const { offline: forced, downloadRate, downloadWifi } = useSettings()
   const offline = useOffline()
   const [opened, setOpened] = useState(false)
   const [query, setQuery] = useState('')
-  const [free, setFree] = useState<number>()
   useEffect(() => { void ready.then(() => setOpened(true)) }, [])
-  useEffect(() => { void navigator.storage?.estimate?.().then((e) => setFree((e.quota ?? 0) - (e.usage ?? 0)), () => {}) }, [bytes])
   if (!opened) return <Loading as="list" />
 
   const songs = [...new Map(lists.flatMap((l) => l.songs).map((s) => [s.id, s])).values()]
@@ -33,10 +31,9 @@ export function DownloadsPage() {
   const singles = (lists.find((l) => l.key === 'songs')?.songs ?? []).filter((s) => !offline || have.has(s.id))
   const words = query.trim().toLowerCase()
   const hits = words ? there.filter((s) => `${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(words)) : []
-  const shellOnly = !isApp && !navigator.serviceWorker
   return (
     <div className="page settings downloads">
-      <header className="home-head"><h1>{tr('Downloads')}</h1><span className="mobile-only"><AccountMenu /></span></header>
+      <header className="home-head"><h1>{tr('Downloads')}</h1><span className="mobile-only"><AccountButton /></span></header>
       {total === 0
         ? <Empty title={tr('Noch nichts heruntergeladen')}><p>{tr('Öffne ein Album oder eine Playlist und tippe auf den Pfeil nach unten. Einzelne Songs lädst du über das Menü mit den drei Punkten.')}</p></Empty>
         : (
@@ -72,10 +69,29 @@ export function DownloadsPage() {
             )}
           </>
         )}
+      <Link className="pill" to="/einstellungen/downloads">{tr('Download-Einstellungen')}</Link>
+    </div>
+  )
+}
+
+/** Steht in den Einstellungen unter „Downloads & Offline“. */
+export function DownloadSettings() {
+  const { have, bytes } = useDownloads()
+  const { downloadRate, downloadWifi } = useSettings()
+  const [free, setFree] = useState<number>()
+  useEffect(() => { void navigator.storage?.estimate?.().then((e) => setFree((e.quota ?? 0) - (e.usage ?? 0)), () => {}) }, [bytes])
+  const shellOnly = !isApp && !navigator.serviceWorker
+  return (
+    <>
       <section className="set-card">
-        <h2>{tr('Einstellungen')}</h2>
-        <div className="set-row"><span><b>{tr('Offline-Modus')}</b><small>{tr('Zeigt und spielt nur Heruntergeladenes und verbraucht kein Datenvolumen. Ohne Verbindung geht das von allein.')}</small></span>
-          <Toggle on={forced} label={tr('Offline-Modus')} onChange={(v) => { change({ offline: v }); if (!v) void probe() }} /></div>
+        <h2>{tr('Verbindung')}</h2>
+        <ConnectionSwitch />
+        <p className="muted">{tr('Offline zeigt und spielt Sonocrate nur Heruntergeladenes. Ohne Verbindung schaltet es von allein um.')}</p>
+        {shellOnly && <p className="muted">{tr('Im Browser öffnet sich Sonocrate ohne Netz nur über eine HTTPS-Adresse. In der Handy-App klappt es immer.')}</p>}
+      </section>
+      <section className="set-card">
+        <h2>{tr('Downloads')}</h2>
+        <Link className="set-row" to="/downloads"><span><b>{tr('Heruntergeladene Musik')}</b><small>{have.size ? `${songCount(have.size)} · ${size(bytes)}` : tr('Noch nichts heruntergeladen')}</small></span><ChevronRight size={20} /></Link>
         <div className="set-row"><span><b>{tr('Nur im WLAN laden')}</b><small>{tr('Mobile Daten bleiben für Downloads aus.')}</small></span>
           <Toggle on={downloadWifi} label={tr('Nur im WLAN laden')} onChange={(v) => change({ downloadWifi: v })} /></div>
         <div className="set-row"><span><b>{tr('Qualität')}</b><small>{tr('Gilt für neue Downloads. Original braucht am meisten Platz.')}</small></span>
@@ -83,8 +99,7 @@ export function DownloadsPage() {
             <option value={0}>{tr('Original')}</option><option value={320}>{tr('320 kbit/s')}</option><option value={192}>{tr('192 kbit/s')}</option><option value={128}>{tr('128 kbit/s')}</option>
           </select></div>
         {free !== undefined && free > 0 && <p className="muted">{tr('Auf diesem Gerät ist noch Platz für etwa {0}.', size(free))}</p>}
-        {shellOnly && <p className="muted">{tr('Im Browser öffnet sich Sonocrate ohne Netz nur über eine HTTPS-Adresse. In der Handy-App klappt es immer.')}</p>}
       </section>
-    </div>
+    </>
   )
 }

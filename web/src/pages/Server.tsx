@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { KeyRound, RefreshCw, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
+import { BackHead } from '../components/BackHead'
 import { ErrorNote, Loading } from '../components/bits'
 import { InviteBox } from '../components/InviteBox'
 import { FoldersCard } from '../components/FoldersCard'
@@ -25,7 +26,7 @@ export function ServerPage() {
   const { data, isPending, error, refetch } = useLibraryStatus(own)
   return (
     <div className="page settings">
-      <h1 className="page-title">{tr('Server')}</h1>
+      <BackHead>{tr('Server')}</BackHead>
       {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} />{data.folders.length > 0 && <InboxCard folders={data.folders} />}{data.online && <OnlineCard options={data.online} status={data} />}</>}
       <LidarrCard />
       <LocalCard />

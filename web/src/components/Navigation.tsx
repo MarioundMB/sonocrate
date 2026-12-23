@@ -1,13 +1,10 @@
-import { ArrowDownToLine, ArrowLeftRight, ChevronLeft, ChevronRight, Heart, House, Import, Inbox, Library, LogOut, Search, Server, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Heart, House, Inbox, Library, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { songCount, api } from '../lib/api'
-import { useOffline } from '../lib/net'
+import { songCount } from '../lib/api'
 import { useDownloads } from '../lib/offline'
 import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
-import { disconnect, isApp, isDirectRoute } from '../lib/server'
-import { endSession } from '../lib/session'
 import { Cover, Logo, useOpen } from './bits'
 import { tr } from '../lib/i18n'
 
@@ -58,46 +55,17 @@ export function TopBar() {
       </div>
       <div className="topbar-end">
         {me?.lidarr && <NavLink to="/anfragen" className="pill"><Inbox size={16} />{tr('Anfragen')}{pending > 0 && <i key={pending} className="badge">{pending}</i>}</NavLink>}
-        <AccountMenu />
+        <AccountButton />
       </div>
     </header>
   )
 }
 
-export function AccountMenu() {
+/** Das Profilbild führt zu den Einstellungen. */
+export function AccountButton() {
   const me = useMe().data
-  const offline = useOffline()
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    addEventListener('pointerdown', close)
-    addEventListener('keydown', close)
-    return () => { removeEventListener('pointerdown', close); removeEventListener('keydown', close) }
-  }, [open])
   if (!me) return null
-  return (
-    <div className="account" ref={ref}>
-      <button className="avatar" aria-label={tr('Konto')} aria-expanded={open} onClick={() => setOpen(!open)}>{me.username[0]?.toUpperCase()}</button>
-      {open && (
-        <div className="menu account-menu">
-          <p className="menu-title"><b>{me.username}</b>{me.isAdmin ? tr('Admin') : tr('Hörer')}{isApp && ` · ${offline ? 'offline' : isDirectRoute() ? tr('direkt im Heimnetz') : tr('über das Internet')}`}</p>
-          <Link to="/einstellungen" onClick={() => setOpen(false)}><SlidersHorizontal size={18} />{tr('Einstellungen und EQ')}</Link>
-          <Link to="/downloads" onClick={() => setOpen(false)}><ArrowDownToLine size={18} />{tr('Downloads und Offline')}</Link>
-          {me.source === 'eigen' && <Link to="/uebertragen" onClick={() => setOpen(false)}><Import size={18} />{tr('Playlists übertragen')}</Link>}
-          {me.isAdmin && <Link to="/server" onClick={() => setOpen(false)}><Server size={18} />{me.source === 'eigen' ? tr('Server und Nutzer') : tr('Server')}</Link>}
-          {isApp && <button onClick={disconnect}><ArrowLeftRight size={18} />{tr('Server wechseln')}</button>}
-          <button onClick={async () => {
-            await api.post('/api/logout').catch(() => {})
-            endSession()
-          }}><LogOut size={18} />{tr('Abmelden')}</button>
-        </div>
-      )}
-    </div>
-  )
+  return <Link className="avatar" to="/einstellungen" aria-label={tr('Profil und Einstellungen')}>{me.username[0]?.toUpperCase()}</Link>
 }
 
 type Filter = 'playlists' | 'alben' | 'künstler'

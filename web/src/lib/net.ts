@@ -9,6 +9,8 @@ const back = new Set<() => void>()
 export const onBack = (fn: () => void) => { back.add(fn) }
 
 export const isOffline = () => useNet.getState().lost || settings().offline
+/** Verbindung wirklich weg, unabhängig vom Schalter */
+export const isLost = () => useNet.getState().lost
 export const useOffline = () => {
   const lost = useNet((s) => s.lost)
   return useSettings((s) => s.offline) || lost
