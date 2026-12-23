@@ -1,6 +1,6 @@
 # Sonocrate
 
-Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Lizenz: AGPL-3.0-only, neue Pakete müssen dazu passen, der Quellcode-Link in den Einstellungen bleibt. Antworten auf Deutsch, Oberfläche auf Deutsch und Englisch, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
+Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht weiterhin als Quelle. Der Plan samt Apps steht in `docs/VISION.md`. Eigentümer: Lukas. Lizenz: AGPL-3.0-only, neue Pakete müssen dazu passen, der Quellcode-Link in den Einstellungen bleibt. Antworten auf Deutsch, Oberfläche in neun Sprachen, Code-Bezeichner auf Englisch, Kommentare auf Deutsch.
 
 ## Befehle
 
@@ -37,7 +37,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `web/src/lib/quality.ts`: Tonqualität „Automatisch“. `measure()` in `player.ts` misst vor jedem Songwechsel mit einem Probestück (`buffered` taugt dafür nicht, Chrome zeigt immer nur 1,5 s). Die Wiedergabe geht beim Stocken im laufenden Song tiefer und erst beim nächsten Song wieder höher
 - `CrashLog.java`: Grund des letzten Absturzes, steht in der App unter Einstellungen. `MainActivity` baut die Oberfläche neu auf, wenn ihr Prozess wegbricht
 - `web/src/lib/settings.ts`: Klang- und Anzeigeeinstellungen je Gerät. `motion.ts`: fliegende Cover, Wischgesten, Bass-Puls
-- `web/src/lib/i18n.ts`: Sprachen. Jeder sichtbare Text läuft durch `tr('Deutscher Text {0}', wert)`, der deutsche Text ist der Schlüssel, die Übersetzung steht in `web/src/lang/en.ts`. Der Server antwortet immer deutsch, `trServer()` übersetzt in `api.ts`. `tests/i18n.test.ts` meldet fehlende Übersetzungen. Beim Wechsel lädt die Seite neu, deshalb darf `tr()` auch in Konstanten stehen
+- `web/src/lib/i18n.ts`: Sprachen. Jeder sichtbare Text läuft durch `tr('Deutscher Text {0}', wert)`, der deutsche Text ist der Schlüssel, die Übersetzungen stehen in `web/src/lang/`, je Sprache eine Datei, geladen wird nur die eigene. Neuer Text heißt: in alle Dateien eintragen. Bei Polnisch und Rumänisch trennt `||` die Form für wenige von der für viele. Welche Sprachen es gibt, steht in `languages.ts`, das prüft auch der Server. Android selbst zeigt nur, was in `Words.java` steht. Der Server antwortet immer deutsch, `trServer()` übersetzt in `api.ts`. `tests/i18n.test.ts` meldet fehlende Übersetzungen. Beim Wechsel lädt die Seite neu, deshalb darf `tr()` auch in Konstanten stehen
 - `web/src/pages/Settings.tsx`: Einstellungen als Liste von Bereichen (`/einstellungen/:section?`), erreichbar über das Profilbild. Ab 800 px Fläche steht der Bereich daneben. Neue Einstellungen in den passenden Bereich, `DownloadSettings` steht in `Downloads.tsx`. `ConnectionSwitch.tsx`: Schalter Online/Offline mit den Kabeln
 - `web/src/pages/Setup.tsx`: Einrichtung nach dem ersten Start (`/einrichtung`), solange `wizard` in `/api/me` steht. Benutzt dieselben Karten wie die Server-Seite. Schritt 1, das Konto, steht in `Login.tsx`
 - `server/library/invites.ts`: Einladungen. In der Datenbank steht nur der Abdruck des Tokens, jede gilt einmal, sieben Tage und nur solange der Einladende Admin ist. `use()` muss in derselben Transaktion laufen wie das Anlegen des Kontos. `web/src/lib/invite.ts`: Link `/einladung#<Token>` und `sonocrate://einladung` für die App, `web/src/pages/Invite.tsx` die Seite dazu. Sie spricht nur mit dem Server aus der Einladung und schickt nie eine vorhandene Anmeldung mit. `server/app-file.ts`: die APK, die ein Admin für Eingeladene ablegt
@@ -83,7 +83,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Akzentfarbe nur für Abspielen, aktive Zustände und Freigaben.
 - Handy zuerst prüfen (390 px), dann 900 px und 1440 px. Umbruch bei 760 px. Tippflächen auf dem Handy mindestens 40 px.
 - Jede Ansicht braucht Lade-, Fehler- und Leerzustand (`Loading`, `ErrorNote`, `Empty`).
-- Texte kurz und in Du-Form. Neue Texte immer mit `tr()` und gleich auf Englisch dazu.
+- Texte kurz und in Du-Form. Neue Texte immer mit `tr()` und gleich in allen Sprachen dazu.
 
 ## Bewegung
 

@@ -71,7 +71,7 @@ On an iPhone or PC, install Sonocrate from the browser. That needs HTTPS.
 
 - Covers, artist pictures and credits come from MusicBrainz, the Cover Art Archive, Deezer and Wikimedia, lyrics from [LRCLIB](https://lrclib.net). Song, artist and album names are sent to these services. You can turn each of them off
 - Transcoding is audio only and needs no graphics card
-- The interface is available in English and German
+- The interface is available in Dutch, English, French, German, Italian, Polish, Portuguese, Romanian and Spanish. Spotted a clumsy translation? Every language is [one file](web/src/lang)
 - Third-party software in the image: [overview](docs/DRITTSOFTWARE.md)
 
 A detailed manual is available [in German](README.de.md).

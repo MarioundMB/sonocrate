@@ -22,6 +22,7 @@ import type { OnlineOptions } from './library/online.ts'
 import { AppFile, MAX_APP } from './app-file.ts'
 import { plainTitle, sameVersion } from './library/transfers.ts'
 import { UserError } from './library/users.ts'
+import { isLanguage } from '../web/src/lib/languages.ts'
 import { parsePlaylists, PlaylistFileError } from './playlist-file.ts'
 import { webSources } from './web-sources.ts'
 import { Navidrome } from './navidrome.ts'
@@ -240,8 +241,6 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   }
 
   const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo, ...profiles?.of(user.username), ...(user.isAdmin && store.setting('wizard') === '1' && { wizard: true }) })
-  /** Sprachen der Oberfläche, siehe web/src/lib/i18n.ts. Der Server selbst antwortet immer deutsch, die Oberfläche übersetzt. */
-  const isLanguage = (x: unknown): x is string => x === 'de' || x === 'en'
   const signIn = (req: FastifyRequest, reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
     if (req.headers['x-sonocrate-app'])
       return { ...describe(user), token: seal({ ...session, scope: 'app' }, key), mediaToken: seal({ ...session, scope: 'media' }, key) }

@@ -70,6 +70,7 @@ describe('Einrichtung und Nutzer', () => {
     expect((await put({ language: 'xx' })).statusCode).toBe(400)
     expect((await put({ language: 'en' }, {} as typeof admin)).statusCode).toBe(401)
     expect((await put({ language: 'en', wizard: false })).json()).toEqual({ language: 'en', wizard: false })
+    expect((await put({ language: 'xx' })).statusCode).toBe(400)
     expect((await get('/api/info', {})).json().language).toBe('en')
     expect((await get('/api/me', admin)).json().wizard).toBeUndefined()
   })
