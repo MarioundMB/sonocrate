@@ -1,0 +1,22 @@
+# Flatpak zum direkten Herunterladen, gebaut von GitHub Actions.
+# Nicht bei Flathub einreichen: Dort sind Dateien verboten, die mit KI entstanden sind.
+id: io.github.marioundmb.sonocrate
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: sonocrate
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+modules:
+  - name: sonocrate
+    buildsystem: cmake-ninja
+    subdir: linux/desktop
+    sources:
+      - type: dir
+        path: ../..
+        skip: [node_modules, dist, android, .git]

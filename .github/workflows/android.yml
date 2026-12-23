@@ -1,6 +1,7 @@
 name: Android-App
 
 # Baut eine installierbare Testversion. Sie liegt danach beim Lauf unter „Artifacts“.
+# Sobald die Secrets ANDROID_KEY und ANDROID_KEY_PASSWORD da sind, auch die Fassung für die Stores (docs/STORES.md).
 on:
   workflow_dispatch:
   push:
@@ -28,3 +29,24 @@ jobs:
       - run: mv android/app/build/outputs/apk/debug/app-debug.apk Sonocrate.apk
       - uses: actions/upload-artifact@v4
         with: { name: Sonocrate-Android, path: Sonocrate.apk, if-no-files-found: error }
+
+      # In `if` lassen sich Secrets nicht abfragen, deshalb dieser Zwischenschritt
+      - id: key
+        env: { KEY: '${{ secrets.ANDROID_KEY }}' }
+        run: |
+          [ -n "$KEY" ] || exit 0
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/store.p12"
+          echo "da=ja" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.da == 'ja'
+        working-directory: android
+        env:
+          STORE_KEY: ${{ runner.temp }}/store.p12
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          rm "$STORE_KEY"
+          mv app/build/outputs/apk/release/app-release.apk ../Sonocrate-Store.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../Sonocrate-Store.apk
+      - if: steps.key.outputs.da == 'ja'
+        uses: actions/upload-artifact@v4
+        with: { name: Sonocrate-Store, path: Sonocrate-Store.apk, if-no-files-found: error }

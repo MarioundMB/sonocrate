@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Sonocrate
+GenericName=Music Player
+GenericName[de]=Musikplayer
+Comment=Play the music from your own Sonocrate server
+Comment[de]=Spielt die Musik von deinem eigenen Sonocrate-Server
+Exec=sonocrate
+Icon=io.github.marioundmb.sonocrate
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;Network;
+Keywords=Music;Streaming;Selfhosted;Musik;
+StartupWMClass=sonocrate
+X-Purism-FormFactor=Workstation;Mobile;

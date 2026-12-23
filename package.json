@@ -15,7 +15,8 @@
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build:app": "tsc --noEmit && vite build --mode app && cap sync android"
+    "build:app": "tsc --noEmit && vite build --mode app && cap sync android",
+    "build:linux": "tsx linux/build.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
