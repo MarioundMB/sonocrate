@@ -67,6 +67,16 @@ The app connects to any Sonocrate server and adds background playback, lock scre
 
 On an iPhone or PC, install Sonocrate from the browser. That needs HTTPS.
 
+## Demo
+
+Try it without your own music. 40 generated songs are included:
+
+```
+docker run -d --name sonocrate-demo -p 4601:4600 marioundmb/sonocrate:demo
+```
+
+Open `http://localhost:4601` and choose "Try the demo". There is no admin account, and changes are reset every hour.
+
 ## Linux app
 
 A small native app (Qt, no browser inside) for Linux phones and desktops, with media keys, synced lyrics and queue. Open the latest run under **Actions > Linux-App** and download the package for Ubuntu Touch 24.04 (`.click`) or for everything else (`.flatpak`, `aarch64` for phones, `x86_64` for PCs). It does not do downloads, requests or server settings yet.

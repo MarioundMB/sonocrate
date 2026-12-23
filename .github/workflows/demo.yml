@@ -1,0 +1,51 @@
+name: Demo-Image
+
+# Baut nach jedem neuen Docker-Image den Demo-Server mit eigener Musik (`demo/`): Tag `demo` bei GitHub und Docker Hub.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Docker-Image]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: demo
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with: { context: demo, load: true, pull: true, tags: 'demo:test', cache-from: 'type=gha', cache-to: 'type=gha,mode=max' }
+      - name: Demo ausprobieren
+        run: |
+          set -euo pipefail
+          docker run -d --name probe -p 4601:4600 --cap-drop ALL --security-opt no-new-privileges demo:test
+          for i in $(seq 30); do curl -fs localhost:4601/api/health > /dev/null && break; sleep 1; done
+          json='content-type: application/json'
+          curl -fs -c jar -H "$json" -d "$(curl -fs localhost:4601/api/info | tee /dev/stderr | jq -c .demo)" localhost:4601/api/login
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$json" -d '{"username":"fremder","password":"fremder-fremder"}' localhost:4601/api/setup)" = 403
+          for i in $(seq 60); do n=$(curl -fs -b jar localhost:4601/api/rest/getPlaylists | jq '.playlists.playlist | length'); [ "$n" = 3 ] && break; sleep 1; done
+          test "$n" = 3
+          test "$(curl -fs -b jar 'localhost:4601/api/rest/getAlbumList2?type=newest&size=50' | jq '.albumList2.album | length')" = 10
+          docker logs probe
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      # QEMU braucht es nicht: Für ARM wird nur kopiert.
+      - uses: docker/build-push-action@v6
+        with: { context: demo, platforms: 'linux/amd64,linux/arm64', push: true, tags: 'ghcr.io/marioundmb/sonocrate:demo', cache-from: 'type=gha' }
+      - uses: docker/login-action@v3
+        if: vars.DOCKERHUB_USERNAME != ''
+        with: { username: '${{ vars.DOCKERHUB_USERNAME }}', password: '${{ secrets.DOCKERHUB_TOKEN }}' }
+      - if: vars.DOCKERHUB_USERNAME != ''
+        env: { HUB_USER: '${{ vars.DOCKERHUB_USERNAME }}' }
+        run: docker buildx imagetools create --tag "docker.io/$(echo "$HUB_USER" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')/sonocrate:demo" ghcr.io/marioundmb/sonocrate:demo

@@ -1,0 +1,11 @@
+# Stil|Künstler|Album|Jahr|Genre|Songs. Alles erfunden. Stile: siehe synth.c
+0|Kite & Compass|Maps We Drew|2024|Indie|Northbound;Paper Boats;Loose Change;The Long Way
+1|Velvet Static|Neon Garden|2023|Electronic|First Light;Afterglow;Night Bus;Circuit Bloom
+2|Nora Vale|Northern Rooms|2023|Folk|Woodsmoke;Two Lanterns;Slow River;Harvest
+3|Glass Parade|After the Rain|2025|Pop|Puddles;Good Weather;Balcony;Say It Twice
+4|Midnight Ferry|Harbour Lights|2019|Jazz|Last Crossing;Blue Railing;Low Tide;Harbour Lights
+5|Juno Hart|Golden Hour Radio|2025|Soul|Golden Hour;Sunday Best;Honey Slow;Stay a While
+6|Paper Lanterns|Slow Machines|2024|Ambient|Warm Circuits;Drift;Glasshouse;Sleep Mode
+7|The Long Weekend|Porch Songs|2020|Lo-Fi|Porch Light;Second Coffee;Rain Check;Nowhere to Be
+2|Ivy Marlow|Letters Home|2021|Folk|Dear Someone;Postmark;Kitchen Table;Yours, Always
+3|Aria Fields|Soft Collision|2022|Pop|Slow Motion;Undertow;Halfway;Bright Side

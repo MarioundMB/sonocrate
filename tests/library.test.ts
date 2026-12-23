@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeMusic } from '../mocks/music.ts'
 import { resetNavidrome, startNavidrome } from '../mocks/navidrome.ts'
 import { buildApp } from '../server/app.ts'
@@ -448,14 +448,20 @@ describe('Demo-Server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pk-demo-'))
     const demo = await buildApp(loadConfig({ DEEZER_URL: 'http://127.0.0.1:9', MUSIC_DIR: root, DATA_DIR: dir, SCAN_MINUTES: '0', ONLINE: 'false', DEMO: 'true', LIDARR_URL: 'http://127.0.0.1:1', LIDARR_API_KEY: 'x' }))
     const info = (await demo.inject('/api/info')).json()
-    expect(info).toMatchObject({ setup: true, demo: { username: 'demo' } })
-    const boss = cookieOf(await demo.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } }))
+    expect(info).toMatchObject({ setup: false, demo: { username: 'demo' } })
+    // Der erste Besucher darf sich nicht zum Admin machen.
+    expect((await demo.inject({ method: 'POST', url: '/api/setup', payload: { username: 'chef', password: 'geheim-genug' } })).statusCode).toBe(403)
     const visitor = await demo.inject({ method: 'POST', url: '/api/login', payload: info.demo })
     expect(visitor.json()).toMatchObject({ isAdmin: false, lidarr: false, demo: true, canImport: false })
     const h = cookieOf(visitor)
     expect((await demo.inject({ method: 'POST', url: '/api/password', headers: h, payload: { old: info.demo.password, password: 'neues-passwort' } })).statusCode).toBe(403)
     expect((await demo.inject({ url: '/api/lidarr/search?term=test', headers: h })).statusCode).toBe(404)
-    expect((await demo.inject({ method: 'PUT', url: '/api/lidarr/config', headers: boss, payload: { url: 'http://x', apiKey: 'y' } })).statusCode).toBe(403)
+    expect((await demo.inject({ method: 'PUT', url: '/api/lidarr/config', headers: h, payload: { url: 'http://x', apiKey: 'y' } })).statusCode).toBe(403)
+    await vi.waitFor(async () => {
+      const lists = (await demo.inject({ url: '/api/rest/getPlaylists', headers: h })).json().playlists.playlist
+      expect(lists.map((l: any) => l.name).sort()).toEqual(['Focus', 'Road Trip', 'Sunday Morning'])
+      expect((await demo.inject({ url: '/api/rest/getStarred2', headers: h })).json().starred2.song.length).toBeGreaterThan(0)
+    }, 10_000)
     await demo.close()
     rmSync(dir, { recursive: true })
   })

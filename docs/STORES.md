@@ -26,7 +26,7 @@ Danach bei GitHub unter *Settings > Secrets and variables > Actions* die beiden 
 
 ## 2. Demo-Server für die Prüfer
 
-Beide Stores öffnen die App und brauchen einen Server mit Testkonto, sonst sehen sie nur das Adressfeld. Dafür gibt es `docker-compose.demo.yml`: eigener Ordner, eigene Daten, keine Anfragen. Er muss über HTTPS im Internet stehen und darf **nur Musik enthalten, die du zeigen darfst**, etwa mit Creative-Commons-Lizenz. Deine eigene Sammlung gehört dort nicht hin.
+Beide Stores öffnen die App und brauchen einen Server mit Testkonto, sonst sehen sie nur das Adressfeld. Dafür ist das fertige Image `marioundmb/sonocrate:demo` da, mit eigener Musik unter CC0 (siehe `docker-compose.demo.yml`). Er muss während der Prüfung über HTTPS im Internet stehen.
 
 ## 3. Datenschutzerklärung
 

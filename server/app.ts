@@ -89,7 +89,6 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     }, wanted: () => !!lidarr,
   }, cfg.inboxWaitMinutes * 60_000) : null
   const source: Source = library ?? navidrome!
-  library?.watch(cfg.scanMinutes)
   const jellyfinUrl = () => (cfg.demo ? null : store.setting('jellyfin'))
   const profiles = library && new Profiles(library.db, library.chosen, { hide: (t) => encrypt(t, key), show: (t) => decrypt(t, key) }, jellyfinUrl)
   const profileTimer = setInterval(() => void profiles?.syncAll().catch(() => {}), 10 * 60_000)
@@ -101,8 +100,13 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     if (known?.isAdmin) throw new Error('DEMO_USER darf kein Admin sein')
     if (!known) await library.users.create(username, password, false)
     else await library.users.setPassword(username, password)
-    demoTimer = setInterval(() => library.clearUserData(username), 60 * 60_000)
+    // Einmal nach dem ersten Scan und dann jede Stunde: alles von Besuchern weg, Beispiele wieder hin
+    const reset = () => { library.clearUserData(username); library.fillDemo(username) }
+    library.onScanned = () => { library.onScanned = () => {}; reset() }
+    demoTimer = setInterval(reset, 60 * 60_000)
   }
+
+  library?.watch(cfg.scanMinutes)
 
   // Was in der App eingetragen ist, geht vor der .env. `off` heißt: dort bewusst getrennt.
   interface SavedLidarr extends LidarrConfig { autoApprove?: boolean; off?: boolean }
@@ -252,7 +256,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
 
   /** Ohne Anmeldung lesbar, deshalb nur das Nötigste. */
   app.get('/api/info', async () => ({
-    app: 'sonocrate', version: 1, source: source.kind, setup: !!library && library.users.needsAdmin(),
+    app: 'sonocrate', version: 1, source: source.kind, setup: !!library && !cfg.demo && library.users.needsAdmin(),
     language: store.setting('language'), demo: cfg.demo,
   }))
 
@@ -287,6 +291,8 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   })
 
   app.post<{ Body: Credentials & { language?: unknown } }>('/api/setup', async (req, reply) => {
+    // Sonst gehört ein frisch gestarteter Demo-Server dem ersten Besucher, der vorbeikommt.
+    if (cfg.demo) throw new HttpError(403, 'Das geht im Demokonto nicht')
     if (!library || !library.users.needsAdmin()) throw new HttpError(409, 'Die Einrichtung ist schon abgeschlossen')
     const { username, password } = credentials(req.body)
     await library.users.create(username, password, true, true)

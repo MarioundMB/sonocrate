@@ -1,29 +1,20 @@
-# Öffentlicher Demo-Server: eigener Musikordner, eigene Daten, kein Lidarr, keine Anfragen.
-#   DEMO_MUSIC_PATH=/pfad/zur/demo-musik docker compose -f docker-compose.demo.yml up -d --build
-# Danach einmal öffnen und das Admin-Konto anlegen, erst dann freigeben.
+# Öffentlicher Demo-Server mit eigener Musik. Kein Admin-Konto, keine Anfragen, kein Zugriff auf andere Ordner.
+#   docker compose -f docker-compose.demo.yml up -d
+# Danach im Reverse Proxy oder bei Cloudflare auf Port 4601 zeigen lassen.
 name: sonocrate-demo
 services:
   sonocrate-demo:
-    build: .
-    image: sonocrate
+    image: marioundmb/sonocrate:demo
     container_name: sonocrate-demo
     restart: unless-stopped
     ports:
       - "4601:4600"
-    environment:
-      DEMO: "true"
-      DEMO_USER: demo
-      # Steht öffentlich auf der Anmeldeseite. Nirgends sonst verwenden.
-      DEMO_PASSWORD: sonocrate-demo
-      MUSIC_DIR: /music
-      DATA_DIR: /data
-      # Der Demo-Server gehört hinter HTTPS (Reverse Proxy oder Cloudflare).
-      COOKIE_SECURE: "true"
-      TRUST_PROXY: "true"
-    volumes:
-      - ${DEMO_MUSIC_PATH:?DEMO_MUSIC_PATH fehlt}:/music:ro
-      - data:/data
-
-volumes:
-  data:
-    name: sonocrate-demo-data
+    # Hier kommen Fremde vorbei. Mehr als das bekommt der Container nicht.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2
+    mem_limit: 1g
+    pids_limit: 200
+    # Eigene Musik statt der eingebauten:
+    # volumes:
+    #   - /pfad/zur/demo-musik:/music:ro

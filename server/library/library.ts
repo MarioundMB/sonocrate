@@ -73,10 +73,14 @@ export class Library implements Source {
       this.online?.afterScan(changed)
       this.credits.start()
       if (changed) this.touch()
+      this.onScanned()
     }
     this.chosen.onChange = () => this.touch()
     this.covers = new Covers(this.db, join(dataDir, 'cover'), this.chosen, this.online)
   }
+
+  /** Nach jedem Scan */
+  onScanned: () => void = () => {}
 
   /** Sagt allen verbundenen Geräten, dass es etwas Neues gibt. */
   touch() {
@@ -329,6 +333,26 @@ export class Library implements Source {
       for (const [table, column] of [['playlists', 'owner'], ['stars', 'username'], ['plays', 'username']])
         this.db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(user)
     })
+  }
+
+  /** Legt dem Gastkonto des Demo-Servers etwas zum Anschauen hin: Playlists, Favoriten und einen Hörverlauf. */
+  fillDemo(user: string) {
+    const songs = this.db.prepare('SELECT s.id, s.albumId, a.name AS album FROM songs s JOIN albums a ON a.id = s.albumId WHERE s.missing = 0 ORDER BY a.name, s.track, s.path').all() as Row[]
+    const albums = [...new Set(songs.map((s) => s.albumId as string))]
+    if (!songs.length) return
+    // Aus jedem Album den n-ten Song, damit die Listen gemischt sind
+    const nth = (n: number) => albums.flatMap((id) => songs.filter((s) => s.albumId === id).slice(n, n + 1)).map((s) => s.id as string)
+    this.createPlaylist(user, 'Sunday Morning', nth(1))
+    this.createPlaylist(user, 'Road Trip', nth(0).reverse())
+    this.createPlaylist(user, 'Focus', nth(2))
+    const now = Date.now()
+    transaction(this.db, () => {
+      const star = this.db.prepare('INSERT OR IGNORE INTO stars VALUES (?, ?, ?, ?)')
+      const play = this.db.prepare('INSERT OR IGNORE INTO plays VALUES (?, ?, ?, ?)')
+      songs.forEach((s, i) => { if (i % 5 === 0) star.run(user, 'song', s.id, now - i * 60_000) })
+      albums.slice(0, 6).forEach((id, i) => songs.filter((s) => s.albumId === id).forEach((s) => play.run(user, s.id, 9 - i, now - (i + 1) * 3_600_000)))
+    })
+    this.touch()
   }
 
   /** Alle Beteiligten eines Songs. Fehlen die Angaben noch, wird kurz nachgeschlagen. */

@@ -103,9 +103,15 @@ Eine kleine native App (Qt, kein Browser darin) für Linux-Handys und PCs, mit M
 
 ## Demo-Server
 
-`docker-compose.demo.yml` startet einen zweiten, getrennten Server: eigener Musikordner, eigene Daten, kein Lidarr. Auf der Anmeldeseite steht „Demo ausprobieren“. Das Gastkonto kann sein Passwort nicht ändern, und seine Playlists und Favoriten verschwinden jede Stunde.
+Zum Ausprobieren ohne eigene Musik, mit 40 erzeugten Songs darin:
 
-Leg dort nur Musik hinein, die du öffentlich streamen darfst, zum Beispiel unter CC0 oder CC BY. Musik von NCS gehört nicht dazu. Bei CC BY musst du Künstler und Lizenz nennen: Trag beides in den Copyright-Tag der Dateien ein, dann steht es unter dem Album.
+```
+docker run -d --name sonocrate-demo -p 4601:4600 marioundmb/sonocrate:demo
+```
+
+Auf der Anmeldeseite steht „Demo ausprobieren“. Ein Admin-Konto gibt es nicht, und niemand kann eines anlegen. Was Besucher ändern, wird jede Stunde zurückgesetzt. Für einen öffentlichen Server nimm `docker-compose.demo.yml`, dort sind auch Rechte, Speicher und Prozessor begrenzt.
+
+Die Musik entsteht beim Bauen aus `demo/synth.c`, Künstler und Alben sind erfunden, alles steht unter CC0. Wer eigene Musik einbindet, darf nur nehmen, was er öffentlich streamen darf. Bei CC BY musst du Künstler und Lizenz nennen: Trag beides in den Copyright-Tag der Dateien ein, dann steht es unter dem Album.
 
 ## Entwickeln
 
