@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { coverUrl, nd, ndWrite, streamUrl, type Song } from './api'
+import { cachedFor, cacheOn, cacheSong, forgetCached, hasCached, isCaching, mayCache, metered, readCached, stopCaching } from './cache'
+import { plain } from './cache-rules'
 import { isOffline, probe } from './net'
 import { hasLocal, localAudio } from './offline'
 import { activeServer, isApp, isDirectRoute, onRoute } from './server'
@@ -146,11 +148,11 @@ function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate, r
   if (d.url) URL.revokeObjectURL(d.url)
   d.url = undefined
   if (bitRate === AUTO) bitRate = choose(q.song, meter.kbit)
-  if (!remote && hasLocal(q.song.id)) {
+  if (!remote && (hasLocal(q.song.id) || cachedFor(q.song, bitRate))) {
     d.bitRate = 0
     d.offset = 0
     prepareDeck(d, q.song)
-    d.ready = localAudio(q.song.id).then((blob) => {
+    d.ready = (hasLocal(q.song.id) ? localAudio : readCached)(q.song.id).then((blob) => {
       if (d.turn !== turn) return
       d.ready = null
       if (!blob) return loadInto(d, q, startAt, bitRate, true)
@@ -162,6 +164,8 @@ function loadInto(d: Deck, q: QueueItem, startAt = 0, bitRate = get().bitRate, r
     d.el.pause()
     return
   }
+  // Denselben Song nicht doppelt laden
+  stopCaching(q.song.id)
   d.ready = null
   d.bitRate = bitRate
   d.offset = bitRate ? Math.floor(startAt) : 0
@@ -184,7 +188,7 @@ let probed: { id: string; at: number } | null = null
  * Nach 400 KB oder gut einer Sekunde ist Schluss, damit unterwegs kaum Datenvolumen draufgeht.
  */
 async function measure(song: Song | undefined, now = false) {
-  if (!song || remote || isOffline() || get().bitRate !== AUTO || hasLocal(song.id)) return
+  if (!song || remote || isOffline() || get().bitRate !== AUTO || hasLocal(song.id) || cachedFor(song, 0)) return
   if (!now && probed && (probed.id === song.id || Date.now() - probed.at < 10_000)) return
   probed = { id: song.id, at: Date.now() }
   const stop = new AbortController()
@@ -247,6 +251,37 @@ async function stepDown(d: Deck, song: Song) {
   load(at, next)
   if (mine === intent) void start()
 }
+
+// --- Vorausladen ------------------------------------------------------------------
+
+/**
+ * Holt die nächsten Songs in den Zwischenspeicher, während der laufende spielt. Unterwegs erst gegen Ende und nur
+ * den einen, der gleich kommt. Im WLAN danach auch den laufenden selbst, damit er beim nächsten Mal schon hier liegt.
+ */
+setInterval(() => {
+  const { playing, queue, index, time, repeat, bitRate } = get()
+  const song = current()
+  if (remote || !playing || !song || isOffline() || !cacheOn()) return
+  const d = deck()
+  const streaming = !d.url
+  // Was gerade zu hören ist, geht immer vor.
+  if (d.ready || (streaming && (stuck > 0 || d.el.readyState < 3))) return stopCaching()
+  if (isCaching() || (streaming && time < 8)) return
+  const careful = metered()
+  if (careful && song.duration - time > 90) return
+  const next = queue.slice(index + 1, index + (careful ? 2 : 4)).map((q) => q.song)
+  if (repeat === 'all' && next.length === 0 && queue[0]) next.push(queue[0].song)
+  const wish = repeat === 'one' ? [song] : careful ? next : [...next, song]
+  const level = (s: Song) => (!plain(s) && bitRate <= 0 ? 320 : bitRate === AUTO ? choose(s, meter.kbit) : bitRate)
+  const target = wish.find((s) => !hasLocal(s.id) && mayCache(s.id) && !cachedFor(s, level(s)))
+  if (!target) return
+  if (bitRate === AUTO) {
+    if (meter.kbit === null) return void measure(target)
+    // Beides zugleich muss durch die Leitung passen.
+    if (streaming && meter.kbit < (need(song, d.bitRate) + need(target, level(target))) * 1.2) return
+  }
+  void cacheSong(target, level(target), new Set([song.id, ...next.map((s) => s.id)]))
+}, 2000)
 
 const playDeck = (d: Deck): Promise<void> => (d.ready ? d.ready.then(() => d.el.play()) : d.el.play())
 
@@ -327,7 +362,8 @@ function go(index: number, play = true) {
 }
 
 /** Ohne Verbindung läuft nur Heruntergeladenes. Alles andere wird übersprungen. */
-const playable = (i: number) => !isOffline() || hasLocal(get().queue[i]!.song.id)
+const there = (id: string) => hasLocal(id) || hasCached(id)
+const playable = (i: number) => !isOffline() || there(get().queue[i]!.song.id)
 const upcoming = () => {
   const { queue, index, repeat } = get()
   for (let i = index + 1; i < queue.length; i++) if (playable(i)) return i
@@ -396,7 +432,8 @@ function tick(d: Deck) {
   const fade = settings().crossfade
   if (left < fade + 15) {
     if (next < 0) { if (settings().autoplay && repeat === 'off') void extend(); return }
-    if (idle().key !== queue[next]!.key) loadInto(idle(), queue[next]!)
+    // Ist der nächste Song schon fast ganz da, lohnt sich das Warten darauf.
+    if (idle().key !== queue[next]!.key && !(isCaching(queue[next]!.song.id) && left > fade + 6)) loadInto(idle(), queue[next]!)
   }
   if (next >= 0 && fade > 0 && left <= fade && left > 0.4 && length > fade * 2)
     handOver(next, Math.max(0.3, left - 0.1))
@@ -428,6 +465,7 @@ for (const d of decks) {
   })
 }
 function failed(d: Deck, song: Song) {
+  if (d.url) void forgetCached([song.id])
   // Formate wie ALAC spielt nicht jeder Browser. Dann wandelt der Server um.
   if (!d.bitRate && !isOffline()) {
     load(get().time, 320, true)
@@ -500,7 +538,7 @@ const local = {
     if (!songs.length) return
     if (isOffline()) {
       const first = songs[start]
-      songs = songs.filter((s) => hasLocal(s.id))
+      songs = songs.filter((s) => there(s.id))
       if (!songs.length) return toast(tr('Offline geht nur, was du heruntergeladen hast'))
       start = Math.max(0, songs.indexOf(first!))
     }

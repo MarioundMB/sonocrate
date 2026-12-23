@@ -2,6 +2,8 @@ import { ArrowDownToLine, CirclePlay, Eye, Import, Info, Server, SlidersHorizont
 import type { ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { BackHead } from '../components/BackHead'
+import { JellyfinLink } from '../components/JellyfinCard'
+import { ProfileCard } from '../components/ProfileCard'
 import { Slider } from '../components/bits'
 import { CrossfadeView, Equalizer, SleepTimer, Toggle } from '../components/Sound'
 import { ConnectionSwitch } from '../components/ConnectionSwitch'
@@ -117,19 +119,18 @@ function DisplaySection() {
 function ProfileSection({ me }: { me: Me }) {
   const offline = useOffline()
   const server = activeServer()
+  const editable = me.source === 'eigen' && !(me.demo && !me.isAdmin) && !offline
   return (
     <>
-      <section className="set-card profile">
-        <span className="avatar" aria-hidden="true">{me.username[0]?.toUpperCase()}</span>
-        <span className="text"><b>{me.username}</b><small>{me.isAdmin ? tr('Admin') : tr('Hörer')}</small></span>
-      </section>
+      <ProfileCard me={me} editable={editable} />
+      {editable && <JellyfinLink me={me} />}
       {isApp && server && (
         <section className="set-card">
           <h2>{tr('Server')}</h2>
           <Row title={hostOf(server.url)} note={offline ? tr('Offline') : isDirectRoute() ? tr('direkt im Heimnetz') : tr('über das Internet')}><button className="pill" onClick={disconnect}>{tr('Wechseln')}</button></Row>
         </section>
       )}
-      {me.source === 'eigen' && !(me.demo && !me.isAdmin) && !offline && <PasswordCard />}
+      {editable && <PasswordCard />}
     </>
   )
 }
@@ -165,10 +166,10 @@ export function SettingsPage() {
   if (!me) return null
   const own = me.source === 'eigen'
   const items: { id: Section; icon: ReactNode; title: string; sub: string; body: ReactNode }[] = [
-    { id: 'profil', icon: <UserRound />, title: tr('Profil'), sub: `${me.username} · ${me.isAdmin ? tr('Admin') : tr('Hörer')}`, body: <ProfileSection me={me} /> },
+    { id: 'profil', icon: <UserRound />, title: tr('Profil'), sub: `${me.name || me.username} · ${me.isAdmin ? tr('Admin') : tr('Hörer')}`, body: <ProfileSection me={me} /> },
     { id: 'sound', icon: <SlidersHorizontal />, title: tr('Sound'), sub: tr('Equalizer, Lautstärke, Tonqualität'), body: <SoundSection /> },
     { id: 'wiedergabe', icon: <CirclePlay />, title: tr('Wiedergabe'), sub: tr('Übergänge, Autoplay, Sleep-Timer'), body: <PlaybackSection /> },
-    { id: 'downloads', icon: <ArrowDownToLine />, title: tr('Downloads & Offline'), sub: tr('Heruntergeladene Musik, WLAN, Qualität'), body: <DownloadSettings /> },
+    { id: 'downloads', icon: <ArrowDownToLine />, title: tr('Downloads & Offline'), sub: tr('Heruntergeladene Musik, WLAN, Zwischenspeicher'), body: <DownloadSettings /> },
     { id: 'anzeige', icon: <Eye />, title: tr('Anzeige & Privatsphäre'), sub: tr('Sprache, Animationen, private Sitzung'), body: <DisplaySection /> },
     ...(own && !offline ? [{ id: 'import' as const, icon: <Import />, title: tr('Musik mitbringen'), sub: me.canImport ? tr('Playlists übertragen, aus Navidrome übernehmen') : tr('Playlists von anderen Diensten übertragen'), body: <ImportSection me={me} /> }] : []),
     { id: 'info', icon: <Info />, title: tr('Über Sonocrate'), sub: tr('Lizenz, Quellcode'), body: <AboutSection /> },
@@ -182,7 +183,7 @@ export function SettingsPage() {
         <h1 className="page-title">{tr('Einstellungen')}</h1>
         <nav aria-label={tr('Einstellungen')}>
           {items.map((i) => <Link key={i.id} to={`/einstellungen/${i.id}`} state={{ list: !open }} replace={!!open} className="prefs-row" aria-current={i === shown ? 'page' : undefined}>{i.icon}<span className="text"><b>{i.title}</b><small>{i.sub}</small></span></Link>)}
-          {me.isAdmin && !offline && <Link to="/server" state={{ list: true }} className="prefs-row"><Server /><span className="text"><b>{own ? tr('Server und Nutzer') : tr('Server')}</b><small>{own ? tr('Musikordner, Lidarr, Einladungen') : 'Lidarr'}</small></span></Link>}
+          {me.isAdmin && !offline && <Link to="/server" state={{ list: true }} className="prefs-row"><Server /><span className="text"><b>{own ? tr('Server und Nutzer') : tr('Server')}</b><small>{own ? tr('Musikordner, Lidarr, Jellyfin, Einladungen') : 'Lidarr'}</small></span></Link>}
         </nav>
         <button className="pill" onClick={async () => { await api.post('/api/logout').catch(() => {}); endSession() }}>{tr('Abmelden')}</button>
         <div className="prefs-foot"><ConnectionSwitch /></div>

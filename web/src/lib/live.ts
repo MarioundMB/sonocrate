@@ -8,7 +8,7 @@ import { usePlayer } from './player'
 import { queryClient } from './queries'
 
 /** Hängt nicht an der Bibliothek oder würde beim Neuladen nur durcheinanderspringen. */
-const KEEP = new Set(['me', 'info', 'users', 'browse', 'covers', 'lidarr', 'lyrics', 'artistInfo', 'inbox'])
+const KEEP = new Set(['info', 'users', 'browse', 'covers', 'lidarr', 'lyrics', 'artistInfo', 'inbox'])
 let seen: string | undefined
 
 function onVersion(version: string) {

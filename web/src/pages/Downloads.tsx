@@ -7,7 +7,9 @@ import { ConnectionSwitch } from '../components/ConnectionSwitch'
 import { Toggle } from '../components/Sound'
 import { TrackList } from '../components/TrackList'
 import { songCount } from '../lib/api'
+import { cacheLimit, clearCache, useCache } from '../lib/cache'
 import { useOffline } from '../lib/net'
+import { toast } from '../lib/ui'
 import { ready, remove, useDownloads } from '../lib/offline'
 import { player } from '../lib/player'
 import { isApp } from '../lib/server'
@@ -100,6 +102,28 @@ export function DownloadSettings() {
           </select></div>
         {free !== undefined && free > 0 && <p className="muted">{tr('Auf diesem Gerät ist noch Platz für etwa {0}.', size(free))}</p>}
       </section>
+      <CacheCard />
     </>
+  )
+}
+
+const LIMITS = [500e6, 1e9, 2e9, 5e9, 10e9]
+/** Verwaltet sich selbst. Wer will, setzt eine Grenze oder leert ihn. */
+function CacheCard() {
+  const { songs, bytes } = useCache()
+  const limit = useSettings((s) => s.cacheLimit)
+  const [most, setMost] = useState<number>()
+  useEffect(() => { void cacheLimit().then(setMost) }, [limit, bytes])
+  return (
+    <section className="set-card">
+      <h2>{tr('Zwischenspeicher')}</h2>
+      <p className="muted">{tr('Merkt sich gehörte Songs und lädt die nächsten im Voraus. So startet Musik sofort und kommt nicht jedes Mal neu vom Server. Wird es voll, geht zuerst, was du am längsten nicht gehört hast.')}</p>
+      <div className="set-row"><span><b>{songs ? `${songCount(songs)} · ${size(bytes)}` : tr('Leer')}</b>{limit !== 0 && most !== undefined && <small>{tr('Höchstens {0}', size(most))}</small>}</span>
+        <button className="pill" disabled={!songs} onClick={() => void clearCache().then(() => toast(tr('Zwischenspeicher geleert')))}>{tr('Leeren')}</button></div>
+      <div className="set-row"><span><b>{tr('Größe')}</b><small>{tr('Automatisch nimmt ein Zehntel des freien Platzes.')}</small></span>
+        <select value={limit} aria-label={tr('Größe des Zwischenspeichers')} onChange={(e) => change({ cacheLimit: Number(e.target.value) })}>
+          <option value={-1}>{tr('Automatisch')}</option>{LIMITS.map((l) => <option key={l} value={l}>{l < 1e9 ? tr('{0} MB', l / 1e6) : tr('{0} GB', l / 1e9)}</option>)}<option value={0}>{tr('Aus')}</option>
+        </select></div>
+    </section>
   )
 }

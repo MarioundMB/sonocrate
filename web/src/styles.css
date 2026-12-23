@@ -235,7 +235,8 @@ svg { display: block; flex: none; }
 .menu form { display: flex; gap: 6px; padding: 6px; }
 .menu input { flex: 1; min-width: 0; background: #3e3e3e; border: 0; border-radius: 4px; padding: 0 10px; }
 .menu form .pill { padding: 0 12px; }
-.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; outline: 5px solid var(--raise); }
+.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; flex: none; overflow: hidden; } .avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-link { border-radius: 50%; outline: 5px solid var(--raise); transition: transform .3s var(--spring); } .avatar-link:active { transform: scale(.88); }
 
 /* Suche, Anfragen */
 .genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
@@ -458,7 +459,12 @@ button.artist { padding: 0; text-align: left; overflow: hidden; text-overflow: e
 .prefs-foot { position: sticky; bottom: 0; z-index: 3; margin: auto calc(var(--pad) * -1) -48px; padding: 12px var(--pad); background: var(--raise); border-top: 1px solid var(--line); }
 .prefs-body { width: 100%; }
 .back-head { display: flex; align-items: center; gap: 6px; margin: 0 0 20px -8px; } .back-head h1 { font-size: 1.6rem; letter-spacing: -.02em; } .back-head .icon-btn { min-width: 44px; min-height: 44px; color: var(--text); }
-.profile { grid-template-columns: auto minmax(0, 1fr); align-items: center; } .profile .avatar { width: 64px; height: 64px; font-size: 1.6rem; outline: 0; } .profile b { font-size: 1.3rem; }
+.profile { display: flex; align-items: center; gap: 16px; } .profile .avatar { width: 88px; height: 88px; font-size: 2.1rem; } .profile b { font-size: 1.3rem; }
+.avatar-edit { position: relative; flex: none; border-radius: 50%; transition: transform .3s var(--spring); } .avatar-edit:active { transform: scale(.94); } .avatar-edit i { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--text); color: #000; outline: 3px solid var(--raise); }
+@media (min-width: 761px) { .set-form:has(> label:first-child + button:last-child) { grid-template-columns: minmax(0, 1fr) auto; } }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; } .profile-actions .pill { min-height: 44px; }
+.quick-code { display: block; padding: 14px; border-radius: 8px; background: #00000059; font-size: 2rem; font-weight: 700; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
+.user-row > .avatar { width: 40px; height: 40px; }
 @container (min-width: 800px) {
   .prefs { flex-direction: row; align-items: flex-start; gap: 32px; max-width: 1180px; margin: 0 auto; } .prefs.is-open .prefs-list, .prefs .prefs-list { display: flex; flex: 0 0 310px; position: sticky; top: var(--pad); } .prefs:not(.is-open) .prefs-body, .prefs-body { display: block; flex: 1; min-width: 0; margin: 0; }
   .prefs-list > .pill { order: 2; margin: 16px 0 0; }
@@ -576,8 +582,8 @@ button.artist { padding: 0; text-align: left; overflow: hidden; text-overflow: e
 .section { --i: 2; }
 
 /* Antippen und Überfahren */
-.icon-btn, .pill, .chip, .play-btn, .main-play, .avatar { transition: transform .3s var(--spring), color .15s, background .2s, border-color .2s; }
-.icon-btn:active, .pill:active, .chip:active, .play-btn:active, .main-play:active, .avatar:active { transform: scale(.88); }
+.icon-btn, .pill, .chip, .play-btn, .main-play { transition: transform .3s var(--spring), color .15s, background .2s, border-color .2s; }
+.icon-btn:active, .pill:active, .chip:active, .play-btn:active, .main-play:active { transform: scale(.88); }
 .main-play:hover:not(:disabled) { transform: scale(1.07); } .main-play:active:not(:disabled) { transform: scale(.92); }
 .skip-next svg, .skip-back svg { transition: transform .35s var(--spring); } .skip-next:active svg { transform: translateX(5px); } .skip-back:active svg { transform: translateX(-5px); }
 .tile, .card, .lib-row, .genres > a { transition: background .2s, transform .35s var(--ease), filter .2s; } .tile:active, .card:active, .lib-row:active, .genres > a:active { transform: scale(.97); }

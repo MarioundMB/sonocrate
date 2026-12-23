@@ -6,6 +6,7 @@ import { useDownloads } from '../lib/offline'
 import { usePlayer } from '../lib/player'
 import { useAlbums, useArtists, useMe, usePlaylists, useRequests } from '../lib/queries'
 import { Cover, Logo, useOpen } from './bits'
+import { Avatar } from './Avatar'
 import { tr } from '../lib/i18n'
 
 const usePending = () => {
@@ -65,7 +66,7 @@ export function TopBar() {
 export function AccountButton() {
   const me = useMe().data
   if (!me) return null
-  return <Link className="avatar" to="/einstellungen" aria-label={tr('Profil und Einstellungen')}>{me.username[0]?.toUpperCase()}</Link>
+  return <Link className="avatar-link" to="/einstellungen" aria-label={tr('Profil und Einstellungen')}><Avatar of={me} /></Link>
 }
 
 type Filter = 'playlists' | 'alben' | 'künstler'

@@ -9,6 +9,8 @@ import { FoldersCard } from '../components/FoldersCard'
 import { InboxCard } from '../components/InboxCard'
 import { OnlineCard } from '../components/OnlineCard'
 import { LocalCard } from '../components/LocalCard'
+import { Avatar } from '../components/Avatar'
+import { JellyfinCard } from '../components/JellyfinCard'
 import { LidarrCard } from '../components/LidarrCard'
 import { SpeakersCard } from '../components/SpeakersCard'
 import { Toggle } from '../components/Sound'
@@ -22,13 +24,16 @@ const size = (b: number) => comma((b >= 1e12 ? tr('{0} TB', (b / 1e12).toFixed(2
 const length = (s: number) => (s >= 172_800 ? tr('{0} Tage', nr(Math.round(s / 86_400))) : s >= 7200 ? tr('{0} Std.', nr(Math.round(s / 3600))) : tr('{0} Min.', Math.round(s / 60)))
 
 export function ServerPage() {
-  const own = useMe().data?.source === 'eigen'
+  const me = useMe().data
+  const own = me?.source === 'eigen'
+  const demo = !!me?.demo
   const { data, isPending, error, refetch } = useLibraryStatus(own)
   return (
     <div className="page settings">
       <BackHead>{tr('Server')}</BackHead>
       {!own ? null : error ? <ErrorNote error={error} retry={() => refetch()} /> : isPending ? <Loading as="list" /> : <><LibraryCard status={data} /><FoldersCard folders={data.folders} />{data.folders.length > 0 && <InboxCard folders={data.folders} />}{data.online && <OnlineCard options={data.online} status={data} />}</>}
       <LidarrCard />
+      {own && !demo && <JellyfinCard />}
       <LocalCard />
       {own && <SpeakersCard />}
       {own && <UsersCard />}
@@ -99,7 +104,8 @@ export function UsersCard() {
           const self = u.username === me?.username
           return (
             <div className="set-row user-row" key={u.username}>
-              <span><b>{u.username}{self && tr(' (du)')}</b><small>{u.isAdmin ? tr('Admin') : tr('Hörer')}{u.email && ` · ${u.email}`}</small></span>
+              <Avatar of={u} />
+              <span className="text"><b>{u.username}{self && tr(' (du)')}</b><small>{u.name && u.name !== u.username && `${u.name} · `}{u.isAdmin ? tr('Admin') : tr('Hörer')}{u.email && ` · ${u.email}`}</small></span>
               <span className="row-actions">
                 <Toggle on={u.isAdmin} label={tr('{0} ist Admin', u.username)} onChange={(isAdmin) => act.mutate(() => api.post(url(u), { isAdmin }).then(() => { if (self) void queryClient.invalidateQueries({ queryKey: ['me'] }) }))} />
                 {!self && (

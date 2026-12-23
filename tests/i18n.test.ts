@@ -19,7 +19,7 @@ describe('Übersetzung', () => {
     expect(Object.entries(en).filter(([k, v]) => holes(k) !== holes(v)).map(([k]) => k)).toEqual([])
   })
   it('kennt die Meldungen des Servers', () => {
-    const found = texts('server/**/*.ts').flatMap((s) => [...s.matchAll(/(?:HttpError\(\d+, |(?:User|Source|Lidarr|Discover|Device|Speaker)Error\(|note: |keep\()(?:'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`)/g)].map((m) => m[1] ?? numbered(m[2]!)))
+    const found = texts('server/**/*.ts').flatMap((s) => [...s.matchAll(/(?:HttpError\(\d+, |(?:User|Source|Lidarr|Discover|Device|Speaker|Jellyfin)Error\(|note: |keep\()(?:'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`)/g)].map((m) => m[1] ?? numbered(m[2]!)))
       .filter((s) => /\p{Lu}.*\p{L}{3}/u.test(s) && / /.test(s))
     expect(found.length).toBeGreaterThan(60)
     expect([...new Set(found)].filter((s) => trServer(s.replace(/\{(\d)\}/g, 'X$1'), en) === s.replace(/\{(\d)\}/g, 'X$1'))).toEqual([])

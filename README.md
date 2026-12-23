@@ -17,11 +17,12 @@
 - **Feels familiar.** Home, search, playlists, liked songs, queue and synced lyrics, on desktop and phone
 - **Sounds right.** Crossfade, 6-band equalizer, volume normalization, mono, sleep timer, autoplay and song radio
 - **Works anywhere.** Automatic quality adapts to your connection, downloads play offline, and at home the app talks to your server directly
+- **Starts instantly.** Songs you have played stay cached on your device and the next ones load ahead
 - **Any device.** Move playback between phone, browser, Google Cast and DLNA speakers and control it from everywhere
 - **Brings your music along.** Import playlists from Spotify, Apple Music, YouTube Music and others. Missing songs slip into place once they arrive
 - **Finds what is missing.** Browse full discographies and request albums or single songs through Lidarr. Entirely optional
 - **Keeps things tidy.** Fills in missing covers, artist pictures, lyrics and credits, and can sort finished downloads into your library
-- **Made for sharing.** Every listener gets their own account. Send an invitation link and they set it up themselves
+- **Made for sharing.** Every listener gets their own account, optionally with name and picture synced with Jellyfin. Send an invitation link and they set it up themselves
 - **Respects your files.** Sonocrate never changes or overwrites your music. It only adds files if you turn that on
 
 ![Home, album and search on a phone](docs/images/phone.jpg)

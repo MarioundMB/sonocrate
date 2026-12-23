@@ -155,6 +155,15 @@ export function openDb(dataDir: string, musicDir: string | null): DatabaseSync {
       created INTEGER NOT NULL, expires INTEGER NOT NULL, usedAt INTEGER, usedBy TEXT
     );
     PRAGMA user_version = 10`))
+  // Anzeigename und verbundene Jellyfin-Konten. Das Token liegt verschlüsselt, `pending`: Das Bild muss noch zu Jellyfin.
+  if (version < 11) transaction(db, () => db.exec(`
+    ALTER TABLE users ADD COLUMN name TEXT;
+    CREATE TABLE jellyfin_links (
+      username TEXT PRIMARY KEY COLLATE NOCASE REFERENCES users ON DELETE CASCADE,
+      url TEXT NOT NULL, userId TEXT NOT NULL, name TEXT NOT NULL, token TEXT NOT NULL,
+      tag TEXT, pending INTEGER NOT NULL DEFAULT 0, error TEXT
+    );
+    PRAGMA user_version = 11`))
   return db
 }
 

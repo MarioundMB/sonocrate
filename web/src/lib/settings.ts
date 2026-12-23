@@ -41,12 +41,14 @@ export interface Settings {
   /** kbit/s für Downloads, 0 = Original */
   downloadRate: number
   downloadWifi: boolean
+  /** Bytes für den Zwischenspeicher, -1 = automatisch, 0 = aus */
+  cacheLimit: number
 }
 
 const DEFAULTS: Settings = {
   crossfade: 0, autoplay: true, normalize: false, loudness: 'normal', mono: false,
   eq: false, eqBands: [0, 0, 0, 0, 0, 0], privat: false, motion: 'voll',
-  offline: false, downloadRate: 320, downloadWifi: true,
+  offline: false, downloadRate: 320, downloadWifi: true, cacheLimit: -1,
 }
 const STORAGE = 'sonocrate.settings'
 

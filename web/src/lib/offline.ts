@@ -1,6 +1,8 @@
 /** Heruntergeladene Musik. Liegt in der Datenbank des Browsers oder der App, je Server getrennt. */
 import { create } from 'zustand'
 import { ApiError, coverUrl, localCovers, streamUrl, type Album, type Playlist, type Song } from './api'
+import { clearCache, forgetCached, cachedFor, readCached } from './cache'
+import { plain } from './cache-rules'
 import { isOffline, onBack, probe } from './net'
 import { fetchAlbum, fetchPlaylist, fetchStarred, queryClient } from './queries'
 import { activeServer, isApp } from './server'
@@ -156,14 +158,10 @@ async function refresh() {
 
 // --- Herunterladen ----------------------------------------------------------
 
-/** Diese Formate spielt jeder Browser direkt. Alles andere kommt umgewandelt. */
-const PLAIN = new Set(['mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'])
 function rateFor(song: Song): number {
   const wanted = settings().downloadRate
   const now = song.bitRate ?? 0
-  // Apple Lossless steckt auch in m4a, spielt aber kaum ein Handy.
-  const plain = PLAIN.has(song.suffix ?? '') && !(song.suffix === 'm4a' && now > 400)
-  if (plain && (!wanted || (now > 0 && now <= wanted * 1.05))) return 0
+  if (plain(song) && (!wanted || (now > 0 && now <= wanted * 1.05))) return 0
   return wanted || 320
 }
 const onMobile = () => (navigator as { connection?: { type?: string } }).connection?.type === 'cellular'
@@ -185,6 +183,8 @@ async function run() {
     try {
       await fetchSong(song)
     } catch (err) {
+      // Downloads gehen vor: Erst muss der Zwischenspeicher weichen.
+      if ((err as DOMException).name === 'QuotaExceededError' && (await clearCache())) continue
       if ((err as DOMException).name === 'QuotaExceededError') return set({ note: tr('Der Speicher ist voll. Entferne ein paar Downloads.') })
       if (err instanceof ApiError) failed.add(song.id)
       else {
@@ -197,18 +197,24 @@ async function run() {
 }
 async function fetchSong(song: Song) {
   const rate = rateFor(song)
-  const res = await fetch(streamUrl(song.id, rate))
-  if (!res.ok) throw new ApiError(res.status, tr('Song nicht verfügbar'))
-  const blob = await res.blob()
-  const length = Number(res.headers.get('content-length')) || (rate ? rate * 125 * song.duration * 0.9 : 0)
-  // Bricht der Server mitten im Umwandeln ab, sähe die Datei sonst vollständig aus.
-  if (!blob.size || blob.size < Math.floor(length)) throw new ApiError(502, tr('Unvollständig'))
+  // Schon gehört und gut genug? Dann muss der Song nicht noch einmal über die Leitung.
+  const blob = (cachedFor(song, rate) && (await readCached(song.id))) || (await fetchAudio(song, rate))
   await saveCover(song.coverArt)
   // Inzwischen wieder abgewählt?
   if (!get().lists.some((l) => l.songs.some((s) => s.id === song.id))) return
   const info: Info = { id: song.id, bytes: blob.size }
   await write(['audio', 'info'], (s) => { s('audio').put(blob, song.id); s('info').put(info, song.id) })
   set({ have: new Set(get().have).add(song.id), bytes: get().bytes + blob.size })
+  void forgetCached([song.id])
+}
+async function fetchAudio(song: Song, rate: number): Promise<Blob> {
+  const res = await fetch(streamUrl(song.id, rate))
+  if (!res.ok) throw new ApiError(res.status, tr('Song nicht verfügbar'))
+  const blob = await res.blob()
+  const length = Number(res.headers.get('content-length')) || (rate ? rate * 125 * song.duration * 0.9 : 0)
+  // Bricht der Server mitten im Umwandeln ab, sähe die Datei sonst vollständig aus.
+  if (!blob.size || blob.size < Math.floor(length)) throw new ApiError(502, tr('Unvollständig'))
+  return blob
 }
 async function saveCover(id?: string) {
   if (!id || localCovers.has(id)) return
@@ -262,6 +268,7 @@ export async function claim(username: string) {
   const owner = await read<string>('owner', 'name').catch(() => undefined)
   if (owner === username) return
   if (owner) {
+    await clearCache()
     await write(['lists', 'info', 'audio', 'covers'], (s) => { for (const n of ['lists', 'info', 'audio', 'covers'] as const) s(n).clear() })
     localCovers.clear()
     set({ lists: [], have: new Set(), bytes: 0 })

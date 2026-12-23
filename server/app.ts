@@ -11,6 +11,8 @@ import { loose, norm } from './library/db.ts'
 import { Library } from './library/library.ts'
 import { isDirect, LocalRoute } from './local.ts'
 import { Deezer, deezerId } from './deezer.ts'
+import { Jellyfin, JellyfinError } from './jellyfin.ts'
+import { Profiles } from './library/profiles.ts'
 import { DeviceError, Devices } from './devices.ts'
 import { NET, type Net } from './speakers/scan.ts'
 import { Speakers } from './speakers/speakers.ts'
@@ -87,6 +89,9 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   }, cfg.inboxWaitMinutes * 60_000) : null
   const source: Source = library ?? navidrome!
   library?.watch(cfg.scanMinutes)
+  const jellyfinUrl = () => (cfg.demo ? null : store.setting('jellyfin'))
+  const profiles = library && new Profiles(library.db, library.chosen, { hide: (t) => encrypt(t, key), show: (t) => decrypt(t, key) }, jellyfinUrl)
+  const profileTimer = setInterval(() => void profiles?.syncAll().catch(() => {}), 10 * 60_000)
   let demoTimer: ReturnType<typeof setInterval> | undefined
   if (cfg.demo) {
     if (!library) throw new Error('DEMO braucht die eigene Bibliothek, also NAVIDROME_URL ohne MUSIC_DIR weglassen')
@@ -153,6 +158,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   app.addHook('onClose', async () => {
     clearInterval(demoTimer)
     clearInterval(requestTimer)
+    clearInterval(profileTimer)
     store.close()
     await library?.close()
   })
@@ -188,6 +194,8 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
       const status = ({ 10: 400, 40: 401, 41: 401, 50: 403, 70: 404 } as Record<number, number>)[err.code] ?? 502
       return reply.code(status).send({ error: err.message })
     }
+    // 401 hieße für die Oberfläche: in Sonocrate abgemeldet
+    if (err instanceof JellyfinError) return reply.code(err.status === 401 ? 400 : err.status).send({ error: err.message })
     if (err instanceof LidarrError) return reply.code(502).send({ error: err.message })
     const status = err.statusCode ?? 500
     if (status >= 500) app.log.error(err)
@@ -231,7 +239,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     return user
   }
 
-  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo, ...(user.isAdmin && store.setting('wizard') === '1' && { wizard: true }) })
+  const describe = (user: User) => ({ ...user, lidarr: !!lidarr, source: source.kind, canImport: !!library && !!navidrome && !cfg.demo, demo: !!cfg.demo, ...profiles?.of(user.username), ...(user.isAdmin && store.setting('wizard') === '1' && { wizard: true }) })
   /** Sprachen der Oberfläche, siehe web/src/lib/i18n.ts. Der Server selbst antwortet immer deutsch, die Oberfläche übersetzt. */
   const isLanguage = (x: unknown): x is string => x === 'de' || x === 'en'
   const signIn = (req: FastifyRequest, reply: FastifyReply, { session, user }: { session: Session; user: User }) => {
@@ -320,6 +328,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   app.get('/api/me', async (req) => {
     const user = await requireUser(req)
     if (user.isAdmin) local.learn(req.raw)
+    profiles?.look(user.username)
     return describe(user)
   })
   /** Sprache für neue Geräte, und ob die Einrichtung noch offen ist */
@@ -671,7 +680,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
 
   app.get('/api/users', async (req) => {
     await requireAdmin(req)
-    return { items: needLibrary().users.list() }
+    return { items: needLibrary().users.list().map((u) => ({ ...u, ...profiles!.of(u.username) })) }
   })
   app.post<{ Body: Credentials & { isAdmin?: unknown } }>('/api/users', async (req, reply) => {
     await requireAdmin(req)
@@ -690,6 +699,7 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
   app.delete<{ Params: { name: string } }>('/api/users/:name', async (req) => {
     const admin = await requireAdmin(req)
     if (admin.username.toLowerCase() === req.params.name.toLowerCase()) throw new HttpError(400, 'Dich selbst kannst du nicht löschen')
+    await profiles?.forget(req.params.name)
     needLibrary().users.remove(req.params.name)
     roles.clear()
     return { ok: true }
@@ -768,6 +778,89 @@ export async function buildApp(cfg: Config, webDir = resolve('dist/web'), speake
     await users.setPassword(username, password)
     roles.clear()
     return signIn(req, reply, await users.login(username, password))
+  })
+
+  // --- Profil und Jellyfin -------------------------------------------------
+
+  /** Das Demokonto teilen sich Fremde, dort bleibt das Profil, wie es ist. */
+  const ownProfile = async (req: FastifyRequest) => {
+    const user = await requireUser(req)
+    needLibrary()
+    if (cfg.demo && !user.isAdmin) throw new HttpError(403, 'Das geht im Demokonto nicht')
+    return { user, profiles: profiles! }
+  }
+  app.put<{ Body: { name?: unknown } }>('/api/profile', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    if (typeof req.body?.name !== 'string') throw new HttpError(400, 'Ungültige Angabe')
+    profiles.setName(user.username, req.body.name)
+    return describe(user)
+  })
+  app.put<{ Body: { image?: unknown } }>('/api/profile/picture', { bodyLimit: 20_000_000 }, async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    const raw = typeof req.body?.image === 'string' ? Buffer.from(req.body.image, 'base64') : null
+    const jpeg = raw && imageType(raw) ? await toJpeg(raw, 640) : null
+    if (!jpeg) throw new HttpError(400, 'Das ist kein lesbares Bild. Es geht JPG, PNG und WebP.')
+    await profiles.setPicture(user.username, jpeg)
+    return describe(user)
+  })
+  app.delete('/api/profile/picture', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    await profiles.setPicture(user.username, null)
+    return describe(user)
+  })
+
+  app.get('/api/jellyfin', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    return { available: !!jellyfinUrl(), ...(user.isAdmin && { url: jellyfinUrl() ?? '' }), account: profiles.account(user.username) }
+  })
+  /** Nur ein Admin sagt, welches Jellyfin gemeint ist. Sonst könnte jeder den Server auf fremde Ziele ansetzen. */
+  app.put<{ Body: { url?: unknown } }>('/api/jellyfin', async (req) => {
+    await requireAdmin(req)
+    const { profiles } = await ownProfile(req)
+    if (cfg.demo) throw new HttpError(403, 'Das geht im Demokonto nicht')
+    const url = typeof req.body?.url === 'string' ? req.body.url.trim().replace(/\/(web(\/.*)?)?$/, '').replace(/\/+$/, '') : ''
+    if (!/^https?:\/\/[^\s/]+(\/\S*)?$/i.test(url)) throw new HttpError(400, 'Die Adresse muss mit http:// oder https:// anfangen')
+    const info = await new Jellyfin(url).info()
+    if (url !== jellyfinUrl()) await profiles.unlinkAll()
+    store.setSetting('jellyfin', url)
+    return info
+  })
+  app.delete('/api/jellyfin', async (req) => {
+    await requireAdmin(req)
+    const { profiles } = await ownProfile(req)
+    await profiles.unlinkAll()
+    store.setSetting('jellyfin', '')
+    return { ok: true }
+  })
+  /** Das Passwort geht nur einmal an Jellyfin durch, gespeichert wird bloß das Token von dort. */
+  app.post<{ Body: Credentials }>('/api/jellyfin/link', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    const { username, password } = credentials(req.body)
+    const now = Date.now()
+    const who = `jellyfin ${user.username}`
+    const entry = failures.get(who)
+    const count = entry && entry.until > now ? entry.count : 0
+    if (count >= 8) throw new HttpError(429, 'Zu viele Versuche. Bitte in ein paar Minuten noch einmal.')
+    await profiles.login(user.username, username, password).catch((err) => {
+      if (!(err instanceof JellyfinError) || err.status !== 401) throw err
+      failures.set(who, { count: count + 1, until: now + LOCK_MS })
+      throw new HttpError(400, 'Jellyfin lehnt diese Anmeldung ab')
+    })
+    failures.delete(who)
+    return describe(user)
+  })
+  app.delete('/api/jellyfin/link', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    await profiles.unlink(user.username)
+    return { ok: true }
+  })
+  app.post('/api/jellyfin/quick', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    return profiles.quickStart(user.username)
+  })
+  app.post('/api/jellyfin/quick/check', async (req) => {
+    const { user, profiles } = await ownProfile(req)
+    return { done: await profiles.quickFinish(user.username) }
   })
 
   /** Die Adresse kommt nur aus der Konfiguration, damit niemand den Server auf fremde Ziele ansetzt. */

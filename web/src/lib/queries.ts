@@ -21,6 +21,11 @@ const ME = `sonocrate.me${isApp ? `:${activeServer()?.url}` : ''}`
 export function rememberMe(me: Me | null) {
   try { me ? localStorage.setItem(ME, JSON.stringify(me)) : localStorage.removeItem(ME) } catch { /* Speicher gesperrt */ }
 }
+/** Der Server schickt nach jeder Änderung am Profil das ganze Konto zurück. */
+export function applyMe(me: Me) {
+  rememberMe(me)
+  queryClient.setQueryData(['me'], me)
+}
 function rememberedMe(): Me | null {
   try { return JSON.parse(localStorage.getItem(ME) ?? 'null') } catch { return null }
 }

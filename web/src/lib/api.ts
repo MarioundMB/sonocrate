@@ -24,7 +24,7 @@ export interface Playlist {
   id: string; name: string; comment?: string; owner: string; songCount: number; duration: number
   coverArt?: string; entry?: Song[]
 }
-export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean; demo: boolean; /** Die Einrichtung ist noch offen */ wizard?: boolean }
+export interface Me { username: string; isAdmin: boolean; lidarr: boolean; source: 'eigen' | 'navidrome'; canImport: boolean; demo: boolean; /** Anzeigename und Profilbild (Cover-ID), nur mit eigener Bibliothek */ name?: string | null; picture?: string | null; /** Die Einrichtung ist noch offen */ wizard?: boolean }
 /** Die Token bekommt nur die Handy-App. */
 export type LoginResult = Me & { token?: string; mediaToken?: string }
 export interface ServerInfo { app: string; source: Me['source']; setup: boolean; /** Sprache für alle, die auf ihrem Gerät nichts gewählt haben */ language: Language | null; demo: { username: string; password: string } | null }
@@ -63,7 +63,8 @@ export interface LibraryStatus {
   broken: { path: string; reason: string }[]
   songs: number; albums: number; artists: number; duration: number; size: number; missing: number
 }
-export interface UserRow { username: string; email: string | null; isAdmin: boolean; created: number }
+export interface JellyfinStatus { available: boolean; url?: string; account: { name: string; error: string | null; pending: boolean; /** Jellyfin hat uns abgemeldet */ lost: boolean } | null }
+export interface UserRow { username: string; name: string | null; picture: string | null; email: string | null; isAdmin: boolean; created: number }
 export interface ImportResult { playlists: number; skipped: number; stars: number; plays: number; missing: string[] }
 export interface LookupItem {
   kind: 'album' | 'artist'; foreignId: string; title: string; artist: string; year?: number

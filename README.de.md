@@ -59,6 +59,10 @@ docker run --rm -v plattenkiste_plattenkiste-data:/alt:ro -v sonocrate-data:/neu
 
 **Einladungen:** Auf der Server-Seite unter „Nutzer“ erstellst du einen Link. Auf einem Android-Handy öffnet er die App, dort legt die eingeladene Person Name, E-Mail und Passwort selbst fest. Legst du die APK dort ab, bietet dein Server sie allen an, die sie noch nicht haben.
 
+**Profil und Jellyfin:** Unter Profilbild, Profil stellst du Bild und Anzeigename ein, beides erscheint auf allen Geräten. Trägt ein Admin unter „Server und Nutzer“ die Adresse von Jellyfin ein, kann jeder sein Konto dort verbinden, am einfachsten per Quick Connect. Name und Bild kommen dann von Jellyfin, und ein neues Bild ändert sich auf beiden Seiten.
+
+**Zwischenspeicher:** Gehörte Songs bleiben eine Weile auf dem Gerät, die nächsten lädt Sonocrate im Voraus. Grenze und Leeren stehen unter „Downloads & Offline“.
+
 **Mitwirkende:** Sonocrate schlägt im Hintergrund nach, wer an einem Song beteiligt ist (MusicBrainz, sonst Deezer). Jeder Künstler ist einzeln antippbar, Producer und Songwriter stehen im Songmenü unter „Mitwirkende“. Abschalten lässt sich das auf der Server-Seite.
 
 **Downloads einsortieren:** Unter „Server und Nutzer“ wählst du einen Download-Ordner. Sonocrate sieht alle fünf Minuten nach und legt fertige Musik als `Künstler/Album (Jahr)` in deinen Musikordner. Lidarr hat dabei Vorrang: Erst nach 15 Minuten Ruhe greift Sonocrate zu, und was schon da ist, wird übersprungen. Danach verschwindet der Download, auch wenn es den Song schon gab. Gelöscht wird nur, was nachweislich in der Bibliothek liegt, und nie eine Fassung in besserer Qualität. Wer Torrents weiter teilt, schaltet das ab. Beide Ordner müssen für die Nutzer-ID 1000 beschreibbar sein.
