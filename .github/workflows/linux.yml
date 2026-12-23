@@ -17,7 +17,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: pipx install clickable-ut
+      # Clickable nähme sonst Podman, und das kann das Image auf den Rechnern von GitHub nicht entpacken.
+      - run: sudo rm -f /usr/bin/podman && pipx install clickable-ut
       - run: jq -r .version ../package.json > VERSION && clickable build --arch all
         working-directory: linux
       - run: find linux/build -name '*.click' -exec mv {} sonocrate.click \;

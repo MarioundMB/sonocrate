@@ -13,6 +13,8 @@ android {
     defaultConfig {
         applicationId "io.github.marioundmb.sonocrate"
         minSdkVersion rootProject.ext.minSdkVersion
+        // Ohne diese Zeile nimmt Gradle die Nummer von compileSdk
+        targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
         versionName new groovy.json.JsonSlurper().parse(file('../../package.json')).version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
