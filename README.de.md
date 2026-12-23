@@ -95,6 +95,12 @@ Beim ersten Start fragt die App nach der Adresse deines Servers. Fest eingebaut 
 
 GitHub baut die Installationsdatei: unter **Actions > Android-App** den letzten Lauf öffnen und `Sonocrate-Android` herunterladen. Das ist eine Testversion, noch nichts für den Play Store. Selbst bauen: `npm run build:app` (Node 24), dann den Ordner `android` in Android Studio öffnen.
 
+## Linux-App
+
+Eine kleine native App (Qt, kein Browser darin) für Linux-Handys und PCs, mit Medientasten, mitlaufenden Songtexten und Warteschlange. Unter **Actions > Linux-App** den neuesten Lauf öffnen und das Paket für Ubuntu Touch 24.04 (`.click`) oder für alles andere (`.flatpak`, `aarch64` für Handys, `x86_64` für PCs) herunterladen. Downloads, Anfragen und Server-Einstellungen kann sie noch nicht.
+
+[Datenschutzerklärung](docs/PRIVACY.md#datenschutzerklärung-der-sonocrate-apps) für alle Apps. Wie sie in die Stores kommen, steht in [docs/STORES.md](docs/STORES.md).
+
 ## Demo-Server
 
 `docker-compose.demo.yml` startet einen zweiten, getrennten Server: eigener Musikordner, eigene Daten, kein Lidarr. Auf der Anmeldeseite steht „Demo ausprobieren“. Das Gastkonto kann sein Passwort nicht ändern, und seine Playlists und Favoriten verschwinden jede Stunde.

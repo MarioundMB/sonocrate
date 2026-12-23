@@ -1,0 +1,51 @@
+name: Linux-App
+
+# Baut die native Linux-App: ein Paket für Ubuntu Touch (.click) und eines für alle anderen (.flatpak).
+# Beide liegen danach beim Lauf unter „Artifacts“.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['linux/**', 'web/src/lang/**', '.github/workflows/linux.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-touch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Clickable nähme sonst Podman, und das kann das Image auf den Rechnern von GitHub nicht entpacken.
+      - run: sudo rm -f /usr/bin/podman && pipx install clickable-ut
+      - run: jq -r .version ../package.json > VERSION && clickable build --arch all
+        working-directory: linux
+      - run: find linux/build -name '*.click' -exec mv {} sonocrate.click \;
+      - uses: actions/upload-artifact@v4
+        with: { name: Sonocrate-Ubuntu-Touch, path: sonocrate.click, if-no-files-found: error }
+
+  flatpak:
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-latest }
+          # Linux-Handys
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for i in 1 2 3; do timeout -k 10 240 sudo sh -c 'apt-get update -q && apt-get install -yq flatpak flatpak-builder' && break; done
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - run: flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --repo=repo build linux/desktop/io.github.marioundmb.sonocrate.yml
+      # Startet die App einmal ohne Bildschirm. Fehlt etwas in der Laufzeit, fällt es hier auf.
+      - run: |
+          flatpak remote-add --user --no-gpg-verify probe repo && flatpak install --user -y probe io.github.marioundmb.sonocrate
+          timeout 15 dbus-run-session flatpak run --user --env=QT_QPA_PLATFORM=offscreen --env=QT_QUICK_BACKEND=software io.github.marioundmb.sonocrate > log.txt 2>&1 || test $? = 124
+          cat log.txt
+          ! grep -E 'is not installed|unavailable|ReferenceError|TypeError|failed to load' log.txt
+      - run: flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo Sonocrate-${{ matrix.arch }}.flatpak io.github.marioundmb.sonocrate
+      - uses: actions/upload-artifact@v4
+        with: { name: 'Sonocrate-Linux-${{ matrix.arch }}', path: '*.flatpak', if-no-files-found: error }

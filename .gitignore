@@ -5,3 +5,5 @@ data/
 *.log
 .DS_Store
 .data-mock/
+linux/VERSION
+linux/build/

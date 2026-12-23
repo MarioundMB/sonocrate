@@ -13,8 +13,10 @@ android {
     defaultConfig {
         applicationId "io.github.marioundmb.sonocrate"
         minSdkVersion rootProject.ext.minSdkVersion
+        // Ohne diese Zeile nimmt Gradle die Nummer von compileSdk
+        targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
-        versionName "1.0"
+        versionName new groovy.json.JsonSlurper().parse(file('../../package.json')).version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -24,18 +26,28 @@ android {
     }
     signingConfigs {
         // Fester Testschlüssel, damit sich neue Testversionen über alte installieren lassen.
-        // Für den Play Store braucht es einen eigenen, geheimen Schlüssel.
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Eigener, geheimer Schlüssel für die Stores. Siehe docs/STORES.md
+        release {
+            if (System.getenv('STORE_KEY')) {
+                storeFile file(System.getenv('STORE_KEY'))
+                storeType 'pkcs12'
+                storePassword System.getenv('STORE_PASSWORD')
+                keyAlias 'sonocrate'
+                keyPassword System.getenv('STORE_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Verkleinern bringt hier fast nichts, kann aber die Brücke zwischen Oberfläche und Java zerreißen.
+            minifyEnabled false
+            signingConfig System.getenv('STORE_KEY') ? signingConfigs.release : null
         }
     }
 }

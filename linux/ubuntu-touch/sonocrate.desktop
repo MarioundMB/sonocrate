@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Sonocrate
+Comment=Plays the music from your own Sonocrate server
+Comment[de]=Spielt die Musik von deinem eigenen Sonocrate-Server
+Exec=qmlscene %U Main.qml
+Icon=logo.svg
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;
+X-Lomiri-Touch=true
+X-Lomiri-Splash-Color=#000000

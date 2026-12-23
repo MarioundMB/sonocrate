@@ -46,6 +46,8 @@ Die Oberfläche spricht nur mit `/api`. Dahinter steht die Schnittstelle `Source
 - [ ] Einzelne Geräte abmelden (bisher nur alle auf einmal, über ein neues Passwort)
 - [x] Serveradresse einstellbar: `api.ts` und alle Medien-URLs laufen über eine Basisadresse
 - [x] Capacitor-Projekt für Android. Startbildschirm „Mit Server verbinden“, mehrere Server
+- [x] Native App für Ubuntu Touch, Linux-Handys und PCs
+- [ ] Linux-App: Downloads, Anfragen, andere Geräte steuern
 - [ ] Capacitor-Projekt für iOS
 - [ ] Auf echten Android-Geräten prüfen: Wiedergabe im Hintergrund über den Mediendienst des Systems, Sperrbildschirm, Kopfhörertasten
 - [ ] Tablet-Ansicht im Querformat, Offline-Speicher

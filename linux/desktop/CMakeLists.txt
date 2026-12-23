@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.21)
+project(sonocrate LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_AUTOMOC ON)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick DBus Svg Sql Multimedia)
+include(GNUInstallDirs)
+
+file(READ ${CMAKE_SOURCE_DIR}/../../package.json PACKAGE)
+string(JSON VERSION GET "${PACKAGE}" version)
+
+add_executable(sonocrate main.cpp mpris.h)
+target_compile_definitions(sonocrate PRIVATE QML_DIR="${CMAKE_INSTALL_FULL_DATADIR}/sonocrate" VERSION="${VERSION}")
+target_link_libraries(sonocrate PRIVATE Qt6::Quick Qt6::DBus Qt6::Svg)
+
+set(ID io.github.marioundmb.sonocrate)
+install(TARGETS sonocrate DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES Main.qml DESTINATION ${CMAKE_INSTALL_DATADIR}/sonocrate)
+install(DIRECTORY ../qml DESTINATION ${CMAKE_INSTALL_DATADIR}/sonocrate PATTERN qt5 EXCLUDE)
+install(FILES ${ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES ${ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+install(FILES ../logo.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME ${ID}.svg)

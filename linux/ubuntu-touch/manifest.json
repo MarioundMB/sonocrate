@@ -1,0 +1,12 @@
+{
+  "name": "sonocrate.marioundmb",
+  "title": "Sonocrate",
+  "description": "Native player for your own Sonocrate music server",
+  "version": "@VERSION@",
+  "architecture": "all",
+  "framework": "ubuntu-touch-24.04-1.x-qml",
+  "maintainer": "Lukas <MarioundMB@users.noreply.github.com>",
+  "hooks": {
+    "sonocrate": { "apparmor": "sonocrate.apparmor", "desktop": "sonocrate.desktop" }
+  }
+}

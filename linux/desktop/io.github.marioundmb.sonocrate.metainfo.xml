@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.marioundmb.sonocrate</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>Sonocrate</name>
+  <summary>Play music from your own server</summary>
+  <summary xml:lang="de">Musik von deinem eigenen Server hören</summary>
+  <developer id="io.github.marioundmb"><name>MarioundMB</name></developer>
+  <description>
+    <p>Sonocrate plays the music collection on your own Sonocrate server. Browse albums, artists and playlists, search, like songs, follow synced lyrics and manage your queue.</p>
+    <p xml:lang="de">Sonocrate spielt die Musiksammlung von deinem eigenen Sonocrate-Server. Mit Alben, Künstlern, Playlists, Suche, Lieblingssongs, mitlaufenden Songtexten und Warteschlange.</p>
+    <p>You need a running Sonocrate server.</p>
+    <p xml:lang="de">Du brauchst einen eigenen Sonocrate-Server.</p>
+  </description>
+  <launchable type="desktop-id">io.github.marioundmb.sonocrate.desktop</launchable>
+  <url type="homepage">https://github.com/MarioundMB/sonocrate</url>
+  <url type="bugtracker">https://github.com/MarioundMB/sonocrate/issues</url>
+  <url type="vcs-browser">https://github.com/MarioundMB/sonocrate</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/MarioundMB/sonocrate/main/docs/store/linux-pc.jpg</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/MarioundMB/sonocrate/main/docs/store/linux-handy.jpg</image></screenshot>
+  </screenshots>
+  <branding><color type="primary" scheme_preference="dark">#4a3209</color><color type="primary" scheme_preference="light">#ffb224</color></branding>
+  <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
+  <requires><display_length compare="ge">340</display_length><internet>always</internet></requires>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.0.1" date="2026-12-23"/></releases>
+</component>

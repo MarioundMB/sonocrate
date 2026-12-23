@@ -10,6 +10,7 @@ Eigener Musikserver mit Web-App (PWA) und Anfragen an Lidarr. Navidrome geht wei
 - `npm test`, `npm run typecheck`, `npm run build`
 
 - `npm run build:app`: Oberfläche für die Handy-App bauen und nach `android/` kopieren. Braucht Node 24. Die APK baut GitHub Actions
+- `npm run build:linux`: Texte und Icons der Linux-App neu erzeugen, nach jeder Änderung an `linux/qml` oder `web/src/lang`
 
 Vor jedem Commit müssen alle drei letzten durchlaufen.
 
@@ -53,6 +54,8 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - `web/src/lib/server.ts`: `isApp`, gespeicherte Server, Token und Adressen der Handy-App. `native.ts`: Brücke zu Android, wird nur in der App geladen
 - `.github/workflows/image.yml`: baut bei jedem Push auf `main` das Docker-Image, probiert es aus und legt es unter `ghcr.io/marioundmb/sonocrate` ab und kopiert es zu Docker Hub. Neue Version: `version` in `package.json` anheben, dann Tag `v1.2.3`. `README.md` ist Englisch, `README.de.md` ausführlich auf Deutsch, `docs/DOCKERHUB.md` die Seite bei Docker Hub (von Hand einfügen). Port, `/media` und `/data` stehen auch in Hearths App Store, Änderungen dort nachziehen
 - `android/`: Capacitor-Projekt. `PlaybackService.java` hält die Wiedergabe im Hintergrund am Leben, den Ton macht die Oberfläche
+- `linux/`: native Linux-App in QML, ohne Browser. `qml/` ist der gemeinsame Kern, `ubuntu-touch/` und `desktop/` (Flatpak, C++ nur für MPRIS) sind die Hüllen. Sie läuft mit Qt 5.15 (Ubuntu Touch) und Qt 6, deshalb nur, was beide können. Den Ton machen `qt5/Backend.qml` und `qt6/Backend.qml` mit denselben Funktionen. `i18n.js` und `icons.js` erzeugt `build.ts`, Texte laufen durch `tr("…")`, Eigenes steht in `texts.ts`. Größen in Punkten, die Hülle skaliert. Bisher nur im virtuellen Bildschirm getestet, nicht auf einem Handy
+- `docs/STORES.md`: Weg in die Stores samt Texten. `scripts/android-schluessel.sh` erzeugt den Signaturschlüssel, er liegt nur in den Secrets von GitHub
 - `web/src/pages/`, `web/src/components/`: Oberfläche. `styles.css`: ein Stylesheet, Farben als Variablen oben
 - `mocks/`: nachgebautes Navidrome und Lidarr für Entwicklung und Tests
 
@@ -101,6 +104,7 @@ Browser ──/api──> server (Fastify) ──Source──┬─> eigene Bibl
 - Navidrome meldet Fehler mit HTTP 200 und JSON, auch bei `stream`. Der Proxy macht daraus echte Statuscodes.
 - Unter der Leiste „Keine Verbindung“ ist `--top` größer, damit Klebendes darunter bleibt. Den echten Rand der Statuszeile liefert `--safe-top`.
 - `PlaybackService` nie mit `stopService` beenden, sondern über `finish()`. Wer ihn stoppt, bevor er `startForeground` gerufen hat, lässt die App abstürzen.
+- QML mit Qt 5: Funktionen in `modelData` sind `undefined`, stattdessen in der Liste selbst nachschlagen. Namen wie `top` oder `data` gehören schon `Item`. `token` in `Client.qml` immer zuletzt setzen, damit geht die App los.
 - Klassennamen in `styles.css` gelten überall. Vor einem neuen Namen kurz suchen, ob es ihn schon gibt.
 - Service Worker und Installation funktionieren nur über HTTPS oder auf `localhost`.
 - Vor einem `await` keine Variable festhalten, die sich währenddessen ändert (`liste.push(await x())` hat im Scanner schon Songs verschluckt).

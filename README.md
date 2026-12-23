@@ -67,6 +67,12 @@ The app connects to any Sonocrate server and adds background playback, lock scre
 
 On an iPhone or PC, install Sonocrate from the browser. That needs HTTPS.
 
+## Linux app
+
+A small native app (Qt, no browser inside) for Linux phones and desktops, with media keys, synced lyrics and queue. Open the latest run under **Actions > Linux-App** and download the package for Ubuntu Touch 24.04 (`.click`) or for everything else (`.flatpak`, `aarch64` for phones, `x86_64` for PCs). It does not do downloads, requests or server settings yet.
+
+[Privacy policy](docs/PRIVACY.md) for all apps.
+
 ## Good to know
 
 - Covers, artist pictures and credits come from MusicBrainz, the Cover Art Archive, Deezer and Wikimedia, lyrics from [LRCLIB](https://lrclib.net). Song, artist and album names are sent to these services. You can turn each of them off
